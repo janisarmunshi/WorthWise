@@ -230,3 +230,39 @@ def test_upgrade_ahead_of_chain_keeps_central_iam_on_downgrade(db_url):
         assert "auth_org_id" in {c["name"] for c in insp.get_columns("household")}
     finally:
         eng.dispose()
+
+
+REV_0004 = "0004_central_iam"
+
+
+def _member_cols(eng) -> set[str]:
+    return {c["name"] for c in inspect(eng).get_columns("household_member")}
+
+
+def test_member_org_role_column_and_downgrade(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, "head")
+    eng = create_engine(db_url)
+    try:
+        assert "org_role" in _member_cols(eng)
+        command.downgrade(cfg, REV_0004)
+        assert "org_role" not in _member_cols(eng)
+        command.upgrade(cfg, "head")
+        assert "org_role" in _member_cols(eng)
+    finally:
+        eng.dispose()
+
+
+def test_member_org_role_preexisting_is_kept_on_downgrade(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0002)
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:  # production's manual ALTER, ahead of the chain
+            c.execute(text("ALTER TABLE household_member ADD COLUMN org_role varchar(32)"))
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+        command.downgrade(cfg, REV_0004)
+        assert "org_role" in _member_cols(eng)
+    finally:
+        eng.dispose()

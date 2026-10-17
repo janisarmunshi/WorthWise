@@ -39,6 +39,56 @@ SessionFactory = async_sessionmaker(
     class_=AsyncSession,
 )
 
+# System engine: used ONLY for the read-only household lookup by ``auth_org_id`` (and its
+# re-select after a creation race) in ``app.api.deps``. In production it connects as a BYPASSRLS
+# role, because under the RLS app role a household is invisible to a member on their first
+# request and to an acting-as product admin. Never use it for request work.
+system_engine: AsyncEngine = create_async_engine(
+    settings.system_database_url or settings.database_url,
+    echo=settings.db_echo,
+    pool_pre_ping=True,
+    future=True,
+)
+
+SystemSessionFactory = async_sessionmaker(
+    system_engine,
+    expire_on_commit=False,
+    class_=AsyncSession,
+)
+
+
+_system_role_verified = False
+
+
+@asynccontextmanager
+async def system_session() -> AsyncIterator[AsyncSession]:
+    """Short read-only session on the system (RLS-bypassing) connection.
+
+    On first use, verifies the connected role really bypasses RLS. A role subject to the policies
+    would see no households at all (no GUCs are set here), which would surface later as duplicate
+    creation attempts and confusing 500s, so fail fast with a configuration error instead.
+    """
+    global _system_role_verified
+    async with SystemSessionFactory() as session:
+        async with session.begin():
+            await session.execute(text("SET TRANSACTION READ ONLY"))
+            if not _system_role_verified:
+                bypass = (
+                    await session.execute(
+                        text(
+                            "SELECT rolsuper OR rolbypassrls FROM pg_roles "
+                            "WHERE rolname = current_user"
+                        )
+                    )
+                ).scalar()
+                if not bypass:
+                    raise RuntimeError(
+                        "WW_SYSTEM_DATABASE_URL (or WW_DATABASE_URL when unset) must connect as a "
+                        "BYPASSRLS or superuser role for the household-by-organization lookup"
+                    )
+                _system_role_verified = True
+            yield session
+
 
 async def set_rls_context(
     session: AsyncSession,

@@ -1,31 +1,43 @@
-"""FastAPI dependencies: token auth, JIT user, active household, RLS session, permission checks.
+"""FastAPI dependencies: token auth, JIT user, tenant from the token, RLS session, permissions.
 
-Request flow:
+Request flow (``get_context``):
 
 1. Verify the bearer access token against authYantra's JWKS (``get_claims``).
-2. Open a DB transaction and JIT-provision the local ``app_user`` (``app_user`` is global, not
-   household-scoped, so this happens before RLS context is applied).
-3. Resolve the **active household** from the ``X-Household-Id`` header or the user's default, load
-   the caller's membership, and apply the Postgres RLS GUCs for the rest of the request.
-4. Hand a ``RequestContext`` to the route.
+2. Pick the target organization: ``X-Act-As-Org`` for a product admin (audited), otherwise the
+   token's ``org_id``. ``X-Household-Id`` is no longer read; the tenant comes only from the token.
+3. Refuse revoked tokens (``token_revocation``), then tokens with no org role for the org.
+4. JIT-provision the local ``app_user``; find the household bound to the org (system lookup,
+   bypassing RLS) or, for the org's owner on their first request, create it.
+5. Apply the Postgres RLS GUCs for that household, upsert the caller's membership from the token
+   (or write an ``audit_log`` row when acting-as), and hand a ``RequestContext`` to the route.
+
+Permissions are the token's ``permissions`` claim; the local ``role`` table is no longer used.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.db import SessionFactory, set_rls_context
+from app.core.db import SessionFactory, set_rls_context, system_session
 from app.core.security import TokenClaims, TokenError, verify_access_token
-from app.models.household import HouseholdMember
+from app.models.audit_log import AuditLog
+from app.models.enums import MemberRelationship, MemberStatus
+from app.models.household import Household, HouseholdMember
+from app.models.token_revocation import TokenRevocation
 from app.models.user import AppUser
-from app.services.provisioning import get_or_create_user
+from app.services.provisioning import create_household, get_or_create_user
+
+ACT_AS_HEADER = "X-Act-As-Org"
 
 
 def get_claims(authorization: str | None = Header(default=None)) -> TokenClaims:
@@ -53,14 +65,17 @@ class RequestContext:
     user: AppUser
     member: HouseholdMember | None
     household_id: uuid.UUID | None
+    permissions: frozenset[str] = field(default_factory=frozenset)
+    # True when a product admin is acting-as an organization via ``X-Act-As-Org``.
+    acting_as: bool = False
 
     def has_permission(self, permission: str) -> bool:
-        if self.member is None or self.member.role is None:
-            return False
-        return permission in (self.member.role.permissions or [])
+        return self.acting_as or permission in self.permissions
 
     def can_view_shadow(self, project_id: uuid.UUID | None = None) -> bool:
-        """Effective shadow visibility = role permission AND member/project flag."""
+        """Effective shadow visibility = token permission AND member/project flag."""
+        if self.acting_as:
+            return True
         if self.member is None:
             return False
         if not self.has_permission("transaction.view_shadow"):
@@ -73,54 +88,209 @@ class RequestContext:
         return self.member.can_view_shadow
 
 
+@dataclass(frozen=True)
+class HouseholdRef:
+    id: uuid.UUID
+    owner_user_id: uuid.UUID
+
+
 async def get_context(
+    request: Request,
     claims: TokenClaims = Depends(get_claims),
-    x_household_id: str | None = Header(default=None),
 ) -> AsyncIterator[RequestContext]:
-    """Yield a per-request context with an RLS-scoped session."""
+    """Yield a per-request context, scoped to the token's organization, with an RLS session."""
+    target_org, acting_as = _resolve_target_org(request, claims)
+
     async with SessionFactory() as session:
         async with session.begin():
+            # Revocation first: a revoked token must never (re)create a membership row.
+            await _check_revocation(session, claims, target_org)
+            if not acting_as and claims.org_role is None:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="not a member of this organization",
+                )
+
             user = await get_or_create_user(session, claims)
+            user_id = user.id
+            await set_rls_context(session, household_id=None, user_id=str(user_id))
 
-            household_id = _resolve_household_id(x_household_id, user)
+            household = await _lookup_household(target_org)
+            if household is None:
+                if acting_as:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="organization not found",
+                    )
+                household_id = await _create_household_for_org(session, user, claims, target_org)
+            else:
+                household_id = household.id
 
-            # Apply the RLS context BEFORE loading membership. The household_member
-            # policy exposes a member row via ``user_id = app_current_user()``, so the
-            # GUCs must already be set — otherwise, under a non-superuser app role, the
-            # membership lookup sees nothing and every household request 403s.
-            await set_rls_context(
-                session,
-                household_id=str(household_id) if household_id else None,
-                user_id=str(user.id),
-            )
+            await set_rls_context(session, household_id=str(household_id), user_id=str(user_id))
 
             member: HouseholdMember | None = None
-            if household_id is not None:
-                member = await _load_member(session, household_id, user.id)
-                if member is None:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="not a member of the requested household",
+            if acting_as:
+                session.add(
+                    AuditLog(
+                        household_id=household_id,
+                        actor_sub=claims.subject,
+                        action="act_as",
+                        method=request.method[:10],
+                        path=request.url.path[:500],
+                        target_org_id=target_org,
                     )
+                )
+                await session.flush()
+            else:
+                assert claims.org_role is not None
+                member = await _upsert_member(session, household_id, user_id, claims.org_role)
 
             yield RequestContext(
                 db=session,
                 user=user,
                 member=member,
                 household_id=household_id,
+                permissions=claims.permissions,
+                acting_as=acting_as,
             )
 
 
-def _resolve_household_id(header_value: str | None, user: AppUser) -> uuid.UUID | None:
-    if header_value:
+def _resolve_target_org(request: Request, claims: TokenClaims) -> tuple[uuid.UUID, bool]:
+    """Return ``(target_org, acting_as)``.
+
+    ``X-Act-As-Org`` is honoured only for product admins. From anyone else it is ignored (the
+    request is served for the token's own org), so a stray header can never widen access.
+    """
+    header = request.headers.get(ACT_AS_HEADER)
+    if claims.product_admin and header:
         try:
-            return uuid.UUID(header_value)
+            return uuid.UUID(header), True
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="invalid X-Household-Id",
+                detail=f"invalid {ACT_AS_HEADER}",
             ) from exc
-    return user.default_household_id
+    if claims.org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="token has no organization",
+        )
+    return claims.org_id, False
+
+
+async def _check_revocation(
+    session: AsyncSession, claims: TokenClaims, target_org: uuid.UUID
+) -> None:
+    """401 if the token was issued strictly before the (sub, org) revocation marker.
+
+    Compared in whole UTC seconds (``not_before`` truncated): ``iat == not_before`` stays valid.
+    """
+    not_before = (
+        await session.execute(
+            select(TokenRevocation.not_before).where(
+                TokenRevocation.sub == claims.subject,
+                TokenRevocation.org_id == target_org,
+            )
+        )
+    ).scalar_one_or_none()
+    if not_before is None:
+        return
+    if not_before.tzinfo is None:
+        not_before = not_before.replace(tzinfo=UTC)
+    if claims.iat < int(not_before.timestamp()):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="token revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+async def _lookup_household(org_id: uuid.UUID) -> HouseholdRef | None:
+    """Find the household bound to ``org_id`` on the system (RLS-bypassing) connection.
+
+    Under the RLS app role the household is invisible to a member on their first request (no
+    membership row yet) and to an acting-as product admin, so this lookup cannot use the request
+    session. It is read-only and returns identifiers only.
+    """
+    async with system_session() as s:
+        row = (
+            await s.execute(
+                select(Household.id, Household.owner_user_id).where(
+                    Household.auth_org_id == org_id
+                )
+            )
+        ).first()
+    return HouseholdRef(id=row[0], owner_user_id=row[1]) if row else None
+
+
+async def _create_household_for_org(
+    session: AsyncSession,
+    user: AppUser,
+    claims: TokenClaims,
+    target_org: uuid.UUID,
+) -> uuid.UUID:
+    """Create the org's household on its owner's first request; anyone else gets 409.
+
+    Two concurrent first requests can both reach the INSERT. The unique ``auth_org_id`` makes the
+    loser fail inside its savepoint, which is rolled back before re-selecting the winner's row.
+    """
+    if target_org != claims.org_id or claims.org_role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="organization not initialised yet - ask the owner to sign in first",
+        )
+    try:
+        async with session.begin_nested():
+            household = await create_household(
+                session,
+                owner=user,
+                name=claims.name or claims.email or "My organization",
+                base_currency="INR",
+                auth_org_id=target_org,
+            )
+            return household.id
+    except IntegrityError:
+        existing = await _lookup_household(target_org)
+        if existing is None:
+            raise
+        # The savepoint rollback may have expired the user object; reload it explicitly (a lazy
+        # refresh is not possible under asyncio).
+        await session.refresh(user)
+        return existing.id
+
+
+async def _upsert_member(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    user_id: uuid.UUID,
+    org_role: str,
+) -> HouseholdMember:
+    """Make the caller an active member with the token's org role (the token is authoritative).
+
+    New members get no project access and no shadow visibility. ``ON CONFLICT DO NOTHING`` keeps
+    concurrent first requests from the same member from colliding.
+    """
+    member = await _load_member(session, household_id, user_id)
+    if member is None:
+        await session.execute(
+            pg_insert(HouseholdMember)
+            .values(
+                household_id=household_id,
+                user_id=user_id,
+                org_role=org_role,
+                status=MemberStatus.active,
+                relationship_type=MemberRelationship.collaborator,
+                can_view_shadow=False,
+            )
+            .on_conflict_do_nothing(index_elements=["household_id", "user_id"])
+        )
+        member = await _load_member(session, household_id, user_id)
+        assert member is not None
+    elif member.org_role != org_role or member.status != MemberStatus.active:
+        member.org_role = org_role
+        member.status = MemberStatus.active
+        await session.flush()
+    return member
 
 
 async def _load_member(
@@ -134,16 +304,13 @@ async def _load_member(
             HouseholdMember.household_id == household_id,
             HouseholdMember.user_id == user_id,
         )
-        .options(
-            selectinload(HouseholdMember.role),
-            selectinload(HouseholdMember.project_access),
-        )
+        .options(selectinload(HouseholdMember.project_access))
     )
     return result.scalar_one_or_none()
 
 
 def require_permission(permission: str):
-    """Dependency factory enforcing a role permission on the active household."""
+    """Dependency factory enforcing a token permission on the active household."""
 
     async def _checker(ctx: RequestContext = Depends(get_context)) -> RequestContext:
         if not ctx.has_permission(permission):
@@ -157,10 +324,10 @@ def require_permission(permission: str):
 
 
 def require_household(ctx: RequestContext = Depends(get_context)) -> RequestContext:
-    """Ensure an active household is selected for the request."""
-    if ctx.household_id is None or ctx.member is None:
+    """Ensure the request is scoped to a household (always true once ``get_context`` succeeds)."""
+    if ctx.household_id is None or (ctx.member is None and not ctx.acting_as):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="no active household; create one or pass X-Household-Id",
+            detail="no active household for this organization",
         )
     return ctx

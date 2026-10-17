@@ -68,7 +68,9 @@ async def _make_household_with_project(session, *, name: str) -> tuple[uuid.UUID
     session.add(owner)
     await session.flush()
     await set_rls_context(session, household_id=None, user_id=str(owner.id))
-    household = await create_household(session, owner=owner, name=name, base_currency="INR")
+    household = await create_household(
+        session, owner=owner, name=name, base_currency="INR", auth_org_id=uuid.uuid4()
+    )
     await set_rls_context(session, household_id=str(household.id), user_id=str(owner.id))
     project = Project(household_id=household.id, name=f"{name} Project")
     session.add(project)

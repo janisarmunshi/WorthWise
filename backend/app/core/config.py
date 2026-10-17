@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://worthwise:worthwise@localhost:5432/worthwise"
     database_url_sync: str = "postgresql+psycopg://worthwise:worthwise@localhost:5432/worthwise"
     db_echo: bool = False
+    # Connection for the narrow system lookups that must see a household regardless of RLS
+    # (household by auth_org_id, before the caller's membership exists). In production this is a
+    # BYPASSRLS role; unset, it falls back to ``database_url`` (dev/tests).
+    system_database_url: str | None = None
 
     # --- Redis ---
     redis_url: str = "redis://localhost:6379/0"

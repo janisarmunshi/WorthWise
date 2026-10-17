@@ -1,8 +1,9 @@
 """Just-in-time provisioning and household bootstrap.
 
 On first login WorthWise maps the authYantra ``sub`` to a local ``app_user`` row (creating it if
-absent). Creating a household seeds its data key, default roles, currencies, and the standard
-chart of accounts.
+absent). Creating a household (bound to one authYantra organization) seeds its data key,
+currencies, the owner's membership and the standard chart of accounts. Roles and permissions are
+not stored here: they come from the access token.
 """
 
 from __future__ import annotations
@@ -10,41 +11,42 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import generate_dek, wrap_dek
 from app.core.db import set_rls_context
 from app.core.security import TokenClaims
-from app.db.seed import (
-    CURRENCY_SEED,
-    DEFAULT_ROLES,
-    PERSONAL_COA_TEMPLATE,
-)
+from app.db.seed import CURRENCY_SEED, PERSONAL_COA_TEMPLATE
 from app.models.account import Account
 from app.models.currency import Currency
 from app.models.enums import MemberRelationship, MemberStatus
-from app.models.household import Household, HouseholdMember, Role
+from app.models.household import Household, HouseholdMember
 from app.models.user import AppUser
 
 
 async def get_or_create_user(session: AsyncSession, claims: TokenClaims) -> AppUser:
-    """Return the local user for the token's subject, creating/refreshing it as needed."""
-    result = await session.execute(
-        select(AppUser).where(AppUser.auth_subject == claims.subject)
-    )
-    user = result.scalar_one_or_none()
+    """Return the local user for the token's subject, creating/refreshing it as needed.
+
+    Race-safe: two concurrent first requests for the same subject both ``INSERT ... ON CONFLICT
+    DO NOTHING``; the loser waits for the winner's commit and then selects the winner's row.
+    """
+    stmt = select(AppUser).where(AppUser.auth_subject == claims.subject)
+    user = (await session.execute(stmt)).scalar_one_or_none()
     if user is None:
-        user = AppUser(
-            auth_subject=claims.subject,
-            email=claims.email,
-            email_verified=claims.email_verified,
-            phone=claims.phone_number,
-            display_name=claims.name,
-            avatar_url=claims.picture,
+        await session.execute(
+            pg_insert(AppUser)
+            .values(
+                auth_subject=claims.subject,
+                email=claims.email,
+                email_verified=claims.email_verified,
+                phone=claims.phone_number,
+                display_name=claims.name,
+                avatar_url=claims.picture,
+            )
+            .on_conflict_do_nothing(index_elements=[AppUser.auth_subject])
         )
-        session.add(user)
-        await session.flush()
-        return user
+        return (await session.execute(stmt)).scalar_one()
 
     # Keep the local mirror in sync with the IdP on each login (cheap, idempotent).
     user.email = claims.email or user.email
@@ -60,9 +62,16 @@ async def ensure_currencies(session: AsyncSession) -> None:
     existing = set(
         (await session.execute(select(Currency.code))).scalars().all()
     )
-    for code, name, symbol, decimals in CURRENCY_SEED:
-        if code not in existing:
-            session.add(Currency(code=code, name=name, symbol=symbol, decimals=decimals))
+    missing = [
+        {"code": code, "name": name, "symbol": symbol, "decimals": decimals}
+        for code, name, symbol, decimals in CURRENCY_SEED
+        if code not in existing
+    ]
+    if missing:
+        # ON CONFLICT: two first-ever households created concurrently must not collide here.
+        await session.execute(
+            pg_insert(Currency).values(missing).on_conflict_do_nothing(index_elements=["code"])
+        )
 
 
 async def create_household(
@@ -71,11 +80,14 @@ async def create_household(
     owner: AppUser,
     name: str,
     base_currency: str,
-    auth_org_id: uuid.UUID | None = None,
+    auth_org_id: uuid.UUID,
 ) -> Household:
-    """Create a household with its DEK, default roles, owner membership, and seeded COA.
+    """Create the household for authYantra org ``auth_org_id``: DEK, owner membership, COA.
 
     ``base_currency`` is required — there is no system-wide default (see design decision).
+    ``auth_org_id`` is required and unique; a concurrent creator for the same org gets an
+    ``IntegrityError`` on flush (callers wrap this in a savepoint, see ``app.api.deps``).
+    The caller must have set ``app.current_user`` to ``owner.id`` (household WITH CHECK).
     """
     await ensure_currencies(session)
 
@@ -83,7 +95,7 @@ async def create_household(
         name=name,
         owner_user_id=owner.id,
         base_currency=base_currency.upper(),
-        auth_org_id=auth_org_id or uuid.uuid4(),
+        auth_org_id=auth_org_id,
         wrapped_dek=wrap_dek(generate_dek()),
     )
     session.add(household)
@@ -93,25 +105,12 @@ async def create_household(
     # household_id WITH CHECK policies. (At request start there was no active household yet.)
     await set_rls_context(session, household_id=str(household.id), user_id=str(owner.id))
 
-    # Seed default roles and capture the Owner role for the owner membership.
-    owner_role: Role | None = None
-    for role_name, is_system, perms in DEFAULT_ROLES:
-        role = Role(
-            household_id=household.id,
-            name=role_name,
-            is_system=is_system,
-            permissions=list(perms),
-        )
-        session.add(role)
-        if role_name == "Owner":
-            owner_role = role
-    await session.flush()
-
     session.add(
         HouseholdMember(
             household_id=household.id,
             user_id=owner.id,
-            role_id=owner_role.id if owner_role else None,
+            role_id=None,
+            org_role="owner",
             relationship_type=MemberRelationship.owner,
             status=MemberStatus.active,
             can_view_shadow=True,

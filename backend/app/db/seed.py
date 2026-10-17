@@ -59,31 +59,3 @@ CURRENCY_SEED: list[tuple[str, str, str, int]] = [
     ("SGD", "Singapore Dollar", "S$", 2),
     ("JPY", "Japanese Yen", "¥", 0),
 ]
-
-# Default household roles seeded on creation. (name, is_system, permissions)
-DEFAULT_ROLES: list[tuple[str, bool, list[str]]] = [
-    (
-        "Owner",
-        True,
-        [
-            "project.manage",
-            "transaction.create",
-            "transaction.view_shadow",
-            "instrument.manage",
-            "vault.read",
-            "budget.manage",
-            "report.view",
-            "member.manage",
-        ],
-    ),
-    (
-        "Editor",
-        True,
-        ["transaction.create", "instrument.manage", "report.view"],
-    ),
-    (
-        "Viewer",
-        True,
-        ["report.view"],
-    ),
-]

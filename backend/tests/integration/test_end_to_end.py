@@ -79,14 +79,14 @@ async def engine():
 async def test_full_flow_split_and_redaction(engine):
     Session = async_sessionmaker(engine, expire_on_commit=False)
 
-    # --- provision an owner + household (seeds COA, roles, DEK) ---
+    # --- provision an owner + household (seeds COA, owner membership, DEK) ---
     async with Session() as s, s.begin():
         owner = AppUser(auth_subject=f"auth|{uuid.uuid4()}", email="owner@example.com")
         s.add(owner)
         await s.flush()
         await set_rls_context(s, household_id=None, user_id=str(owner.id))
         household = await create_household(
-            s, owner=owner, name="Munshi Family", base_currency="INR"
+            s, owner=owner, name="Munshi Family", base_currency="INR", auth_org_id=uuid.uuid4()
         )
         household_id = household.id
         owner_id = owner.id
@@ -189,11 +189,15 @@ async def test_create_household_flushes_seeded_rows_before_returning(engine):
         s.add_all([ua, ub])
         await s.flush()
         await set_rls_context(s, household_id=None, user_id=str(ua.id))
-        await create_household(s, owner=ua, name="A", base_currency="INR")
+        await create_household(
+            s, owner=ua, name="A", base_currency="INR", auth_org_id=uuid.uuid4()
+        )
         # Switching context before provisioning the next household must not blow up any rows
         # left pending by the first call.
         await set_rls_context(s, household_id=None, user_id=str(ub.id))
-        await create_household(s, owner=ub, name="B", base_currency="USD")
+        await create_household(
+            s, owner=ub, name="B", base_currency="USD", auth_org_id=uuid.uuid4()
+        )
 
 
 async def test_rls_blocks_cross_household(engine):
@@ -206,9 +210,13 @@ async def test_rls_blocks_cross_household(engine):
         s.add_all([ua, ub])
         await s.flush()
         await set_rls_context(s, household_id=None, user_id=str(ua.id))
-        ha = await create_household(s, owner=ua, name="A", base_currency="INR")
+        ha = await create_household(
+            s, owner=ua, name="A", base_currency="INR", auth_org_id=uuid.uuid4()
+        )
         await set_rls_context(s, household_id=None, user_id=str(ub.id))
-        hb = await create_household(s, owner=ub, name="B", base_currency="USD")
+        hb = await create_household(
+            s, owner=ub, name="B", base_currency="USD", auth_org_id=uuid.uuid4()
+        )
         ha_id, hb_id, ua_id = ha.id, hb.id, ua.id
 
     async with Session() as s, s.begin():

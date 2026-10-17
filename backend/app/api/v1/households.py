@@ -1,14 +1,14 @@
-"""Households: list the caller's households and create a new one (becomes its owner)."""
+"""Households: list the caller's households. Creation moved to authYantra (organizations)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
-from app.api.deps import RequestContext, get_context
+from app.api.deps import RequestContext, get_claims, get_context
+from app.core.security import TokenClaims
 from app.models.household import Household, HouseholdMember
-from app.schemas.household import HouseholdCreate, HouseholdRead
-from app.services.provisioning import create_household
+from app.schemas.household import HouseholdRead
 
 router = APIRouter(tags=["households"])
 
@@ -24,20 +24,10 @@ async def list_households(ctx: RequestContext = Depends(get_context)) -> list[Ho
     return [HouseholdRead.model_validate(h) for h in result.scalars().all()]
 
 
-@router.post(
-    "/households",
-    response_model=HouseholdRead,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_household_endpoint(
-    payload: HouseholdCreate,
-    ctx: RequestContext = Depends(get_context),
-) -> HouseholdRead:
-    household = await create_household(
-        ctx.db,
-        owner=ctx.user,
-        name=payload.name,
-        base_currency=payload.base_currency,
+@router.post("/households", status_code=status.HTTP_410_GONE)
+async def create_household_endpoint(_claims: TokenClaims = Depends(get_claims)) -> None:
+    """Gone: a household is created on its authYantra organization owner's first request."""
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="organizations are created in authYantra",
     )
-    await ctx.db.flush()
-    return HouseholdRead.model_validate(household)

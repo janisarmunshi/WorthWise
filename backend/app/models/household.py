@@ -53,7 +53,9 @@ class Household(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class Role(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """Household-scoped role carrying a flat list of permission strings.
+    """Legacy household-scoped role (unused: permissions now come from the authYantra token).
+
+    The table is kept for migration safety; nothing creates rows any more.
 
     Permission catalog (examples): ``transaction.create``, ``transaction.view_shadow``,
     ``project.manage``, ``vault.read``, ``report.view``, ``instrument.manage``, ``budget.manage``.
@@ -94,11 +96,15 @@ class HouseholdMember(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         nullable=False,
         index=True,
     )
+    # Legacy per-household role; no longer written (authorization comes from the token's
+    # permissions). Kept nullable for migration safety.
     role_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("role.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # The authYantra org role from the caller's latest token (owner/admin/editor/viewer...).
+    org_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
     relationship_type: Mapped[MemberRelationship] = mapped_column(
         Enum(MemberRelationship, name="member_relationship"),
         default=MemberRelationship.owner,
