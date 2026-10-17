@@ -11,6 +11,7 @@ once before failing.
 from __future__ import annotations
 
 import time
+import uuid
 from dataclasses import dataclass
 
 import httpx
@@ -24,20 +25,67 @@ class TokenError(Exception):
     """Raised when an access token is missing, malformed, or fails verification."""
 
 
+_OWNER_PERMS = (
+    "project.manage",
+    "transaction.create",
+    "transaction.view_shadow",
+    "instrument.manage",
+    "vault.read",
+    "vault.manage",
+    "budget.manage",
+    "report.view",
+    "member.manage",
+)
+
+# Permissions granted to ``dev:`` tokens per role (mirrors authYantra's role mapping).
+DEV_ROLE_PERMISSIONS: dict[str, list[str]] = {
+    "owner": list(_OWNER_PERMS),
+    "admin": list(_OWNER_PERMS),
+    "editor": ["transaction.create", "instrument.manage", "report.view"],
+    "viewer": ["report.view"],
+}
+
+
 @dataclass(frozen=True)
 class TokenClaims:
     """The subset of OIDC claims WorthWise relies on."""
 
-    subject: str  # authYantra ``sub`` â€” the stable identity key
+    subject: str  # authYantra ``sub`` — the stable identity key
     email: str | None
     email_verified: bool
     phone_number: str | None
     name: str | None
     picture: str | None
     raw: dict
+    org_id: uuid.UUID | None = None
+    org_role: str | None = None
+    permissions: frozenset[str] = frozenset()
+    product_admin: bool = False
+    iat: int = 0
 
     @classmethod
     def from_payload(cls, payload: dict) -> TokenClaims:
+        raw_org = payload.get("org_id")
+        org_id: uuid.UUID | None = None
+        if raw_org is not None:
+            try:
+                org_id = uuid.UUID(str(raw_org))
+            except ValueError as exc:
+                raise TokenError("malformed org_id claim") from exc
+
+        perms = payload.get("permissions")
+        if perms is None:
+            permissions: frozenset[str] = frozenset()
+        elif isinstance(perms, list) and all(isinstance(p, str) for p in perms):
+            permissions = frozenset(perms)
+        else:
+            raise TokenError("malformed permissions claim")
+
+        try:
+            iat = int(payload.get("iat", 0))
+        except (TypeError, ValueError) as exc:
+            raise TokenError("malformed iat claim") from exc
+
         return cls(
             subject=payload["sub"],
             email=payload.get("email"),
@@ -46,6 +94,11 @@ class TokenClaims:
             name=payload.get("name"),
             picture=payload.get("picture"),
             raw=payload,
+            org_id=org_id,
+            org_role=payload.get("org_role"),
+            permissions=permissions,
+            product_admin=payload.get("product_admin") is True,
+            iat=iat,
         )
 
 
@@ -82,14 +135,29 @@ def verify_access_token(token: str) -> TokenClaims:
     if not token:
         raise TokenError("missing token")
 
-    # Dev/test only: accept "dev:<subject>[:<email>]" so the API can be exercised
-    # locally (Swagger, curl) without a running authYantra. Never enabled in prod.
+    # Dev/test only: accept "dev:<sub>[:<email>[:<org_id>[:<role>]]]" so the API can be exercised
+    # locally without a running authYantra. Requires WW_DEV_AUTH_BYPASS=true AND a dev/test env.
     if settings.dev_auth_enabled and token.startswith("dev:"):
         parts = token.split(":")
         subject = parts[1] if len(parts) > 1 and parts[1] else "dev-user"
         email = parts[2] if len(parts) > 2 and parts[2] else "dev@localhost"
+        org_id = parts[3] if len(parts) > 3 and parts[3] else None
+        role = parts[4] if len(parts) > 4 and parts[4] else "owner"
+        if org_id is None:
+            org_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "ww-dev:" + subject))
         return TokenClaims.from_payload(
-            {"sub": subject, "email": email, "email_verified": True, "name": "Dev User"}
+            {
+                "sub": subject,
+                "email": email,
+                "email_verified": True,
+                "name": "Dev User",
+                "type": "access",
+                "org_id": org_id,
+                "org_role": role,
+                "permissions": DEV_ROLE_PERMISSIONS.get(role, []),
+                "product_admin": False,
+                "iat": int(time.time()),
+            }
         )
 
     try:
@@ -118,6 +186,9 @@ def verify_access_token(token: str) -> TokenClaims:
         )
     except JWTError as exc:
         raise TokenError(f"token verification failed: {exc}") from exc
+
+    if payload.get("type") != "access":
+        raise TokenError("not an access token")
 
     return TokenClaims.from_payload(payload)
 

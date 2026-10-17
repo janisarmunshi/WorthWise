@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     # leeway (seconds) for exp/iat clock skew when verifying tokens
     oidc_leeway: int = 30
 
+    authyantra_base_url: str = "https://auth.marketmantra.tech"
+    authyantra_webhook_secret: str = ""
+
+    # Local-dev only: enables the ``dev:<sub>`` token shortcut (also requires a dev/test env).
+    dev_auth_bypass: bool = False
+
     # --- Encryption ---
     master_key: str = ""  # base64-encoded 32-byte KEK; required outside tests
 
@@ -57,7 +63,12 @@ class Settings(BaseSettings):
     @property
     def dev_auth_enabled(self) -> bool:
         """Allow the ``dev:<subject>`` token shortcut (local dev/test only)."""
-        return self.env.lower() in {"development", "dev", "test", "testing"}
+        return self.dev_auth_bypass and self.env.lower() in {
+            "development",
+            "dev",
+            "test",
+            "testing",
+        }
 
 
 @lru_cache
