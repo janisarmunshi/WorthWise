@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import httpx
 from jose import jwt
-from jose.exceptions import JWTError
+from jose.exceptions import JOSEError
 
 from app.core.config import settings
 
@@ -50,7 +50,7 @@ DEV_ROLE_PERMISSIONS: dict[str, list[str]] = {
 class TokenClaims:
     """The subset of OIDC claims WorthWise relies on."""
 
-    subject: str  # authYantra ``sub`` — the stable identity key
+    subject: str  # authYantra ``sub`` - the stable identity key
     email: str | None
     email_verified: bool
     phone_number: str | None
@@ -65,6 +65,13 @@ class TokenClaims:
 
     @classmethod
     def from_payload(cls, payload: dict) -> TokenClaims:
+        subject = payload.get("sub")
+        if not subject or not isinstance(subject, str):
+            raise TokenError("missing sub")
+        org_role = payload.get("org_role")
+        if org_role is not None and not isinstance(org_role, str):
+            raise TokenError("malformed org_role claim")
+
         raw_org = payload.get("org_id")
         org_id: uuid.UUID | None = None
         if raw_org is not None:
@@ -87,7 +94,7 @@ class TokenClaims:
             raise TokenError("malformed iat claim") from exc
 
         return cls(
-            subject=payload["sub"],
+            subject=subject,
             email=payload.get("email"),
             email_verified=bool(payload.get("email_verified", False)),
             phone_number=payload.get("phone_number"),
@@ -95,7 +102,7 @@ class TokenClaims:
             picture=payload.get("picture"),
             raw=payload,
             org_id=org_id,
-            org_role=payload.get("org_role"),
+            org_role=org_role,
             permissions=permissions,
             product_admin=payload.get("product_admin") is True,
             iat=iat,
@@ -162,7 +169,7 @@ def verify_access_token(token: str) -> TokenClaims:
 
     try:
         unverified_header = jwt.get_unverified_header(token)
-    except JWTError as exc:  # malformed token
+    except JOSEError as exc:  # malformed token
         raise TokenError(f"malformed token: {exc}") from exc
 
     kid = unverified_header.get("kid")
@@ -179,12 +186,12 @@ def verify_access_token(token: str) -> TokenClaims:
         payload = jwt.decode(
             token,
             key,
-            algorithms=[unverified_header.get("alg", "RS256")],
+            algorithms=["RS256"],
             audience=settings.oidc_audience,
             issuer=settings.oidc_issuer,
             options={"leeway": settings.oidc_leeway},
         )
-    except JWTError as exc:
+    except JOSEError as exc:
         raise TokenError(f"token verification failed: {exc}") from exc
 
     if payload.get("type") != "access":

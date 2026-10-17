@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 
@@ -121,6 +122,35 @@ def test_empty_permissions_list():
 def test_wrong_audience_rejected():
     with pytest.raises(TokenError):
         verify_access_token(sign(aud="someone-else"))
+
+
+def _b64(d: dict) -> str:
+    import base64
+
+    return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+
+
+@pytest.mark.parametrize("alg", ["HS256", "none"])
+def test_forged_header_alg_is_token_error(alg):
+    tok = f"{_b64({'alg': alg, 'typ': 'JWT', 'kid': KID})}.{_b64({'sub': 'x', 'type': 'access'})}.c2ln"
+    with pytest.raises(TokenError):
+        verify_access_token(tok)
+
+
+@pytest.mark.parametrize("tok", ["garbage", "a.b.c", "....", "é.x.y"])
+def test_garbage_token_is_token_error(tok):
+    with pytest.raises(TokenError):
+        verify_access_token(tok)
+
+
+def test_missing_sub_is_token_error():
+    with pytest.raises(TokenError, match="missing sub"):
+        verify_access_token(sign(sub=None))
+
+
+def test_non_string_org_role_is_token_error():
+    with pytest.raises(TokenError):
+        verify_access_token(sign(org_role=5))
 
 
 # --- dev bypass -------------------------------------------------------------------------
