@@ -1,18 +1,13 @@
 import axios from 'axios'
-import { useSession } from './store'
-import { refreshAccessToken, signOut, tokenStore } from './auth'
+import { revokeAndSignOut, refreshAccessToken, tokenStore } from './auth'
 
 // Vite proxies /api -> the local worthWise backend (see vite.config.ts).
 export const api = axios.create({ baseURL: '/api/v1' })
 
 api.interceptors.request.use((config) => {
-  const { householdId } = useSession.getState()
   const accessToken = tokenStore.getAccessToken()
   if (accessToken) {
     config.headers.set('Authorization', `Bearer ${accessToken}`)
-  }
-  if (householdId) {
-    config.headers.set('X-Household-Id', householdId)
   }
   return config
 })
@@ -36,8 +31,7 @@ api.interceptors.response.use(
     const refreshed = await refreshInFlight
 
     if (!refreshed) {
-      signOut()
-      useSession.getState().signOut()
+      void revokeAndSignOut()
       return Promise.reject(error)
     }
     return api(config)
@@ -51,10 +45,26 @@ export interface Me {
   display_name: string | null
   default_household_id: string | null
 }
-export interface Household {
-  id: string
-  name: string
-  base_currency: string
+export type AccessLevel = 'none' | 'viewer' | 'editor' | 'manager'
+export interface MemberProjectAccess {
+  project_id: string
+  access_level: AccessLevel
+  can_view_shadow: boolean | null
+}
+export interface Member {
+  sub: string
+  email: string | null
+  display_name: string | null
+  org_role: string | null
+  is_active: boolean
+  has_signed_in: boolean
+  can_view_shadow: boolean
+  project_access: MemberProjectAccess[]
+  manage_url: string
+}
+export interface MemberAccessUpdate {
+  can_view_shadow?: boolean | null
+  project_access?: { project_id: string; access_level: AccessLevel; can_view_shadow?: boolean | null }[]
 }
 export interface Account {
   id: string
@@ -287,9 +297,9 @@ export interface VaultCreatePayload {
 // ── Endpoints ────────────────────────────────────────────────────────────────
 export const wwApi = {
   me: () => api.get<Me>('/me').then((r) => r.data),
-  listHouseholds: () => api.get<Household[]>('/households').then((r) => r.data),
-  createHousehold: (name: string, base_currency: string) =>
-    api.post<Household>('/households', { name, base_currency }).then((r) => r.data),
+  listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
+  updateMemberAccess: (sub: string, body: MemberAccessUpdate) =>
+    api.patch<Member>(`/members/${encodeURIComponent(sub)}/access`, body).then((r) => r.data),
   listAccounts: () => api.get<Account[]>('/accounts').then((r) => r.data),
   createAccount: (body: AccountCreatePayload) =>
     api.post<Account>('/accounts', body).then((r) => r.data),

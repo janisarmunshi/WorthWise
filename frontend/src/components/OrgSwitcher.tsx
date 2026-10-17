@@ -1,0 +1,60 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { LogOut } from 'lucide-react'
+import { useSession } from '@/lib/store'
+import { listMyOrgs, revokeAndSignOut, switchOrg, SwitchOrgError } from '@/lib/auth'
+
+export function OrgSwitcher() {
+  const qc = useQueryClient()
+  const { claims, orgId } = useSession()
+  const orgs = useQuery({ queryKey: ['my-orgs', claims?.sub, orgId], queryFn: listMyOrgs })
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const onSwitch = async (target: string) => {
+    if (!target || target === orgId) return
+    setError(null)
+    setBusy(true)
+    try {
+      await switchOrg(target)
+      // Drop everything cached for the previous org so no data leaks across the switch.
+      qc.clear()
+    } catch (err) {
+      setError(
+        err instanceof SwitchOrgError && err.status === 403
+          ? "This organization isn't set up for WorthWise"
+          : 'Could not switch organization',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const list = orgs.data ?? []
+  const current = list.find((o) => o.id === orgId)
+
+  return (
+    <div className="flex items-center gap-3">
+      {list.length > 1 ? (
+        <select
+          value={orgId ?? ''}
+          disabled={busy}
+          onChange={(e) => void onSwitch(e.target.value)}
+          className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
+        >
+          {!current && <option value="">select organization</option>}
+          {list.map((o) => (
+            <option key={o.id} value={o.id}>{o.name}</option>
+          ))}
+        </select>
+      ) : (
+        current && <span className="text-sm text-slate-600">{current.name}</span>
+      )}
+      {error && <span className="text-sm text-red-600">{error}</span>}
+      <span className="ml-2 text-sm text-slate-500">{claims?.name ?? claims?.email ?? claims?.sub}</span>
+      <button onClick={() => void revokeAndSignOut()} title="Sign out" className="text-slate-400 hover:text-slate-700">
+        <LogOut className="h-4 w-4" />
+      </button>
+    </div>
+  )
+}

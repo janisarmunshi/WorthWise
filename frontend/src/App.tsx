@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Wallet, LogOut, Plus } from 'lucide-react'
+import { Wallet } from 'lucide-react'
 import { useSession } from '@/lib/store'
-import { wwApi } from '@/lib/api'
-import { CallbackError, handleCallback, refreshAccessToken, signOut as authSignOut, tokenStore } from '@/lib/auth'
+import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { Login } from '@/components/Login'
 import { Accounts } from '@/components/Accounts'
 import { Instruments } from '@/components/Instruments'
@@ -14,6 +12,8 @@ import { Transactions } from '@/components/Transactions'
 import { Rules } from '@/components/Rules'
 import { Reports } from '@/components/Reports'
 import { Import } from '@/components/Import'
+import { Members } from '@/components/Members'
+import { OrgSwitcher } from '@/components/OrgSwitcher'
 
 const TABS = [
   { key: 'transactions', label: 'Transactions', Component: Transactions },
@@ -25,71 +25,15 @@ const TABS = [
   { key: 'import', label: 'Import', Component: Import },
   { key: 'instruments', label: 'Instruments', Component: Instruments },
   { key: 'vaults', label: 'Vaults', Component: Vaults },
+  { key: 'members', label: 'Members', Component: Members },
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
 
-function HouseholdBar() {
-  const qc = useQueryClient()
-  const { claims, householdId, setHousehold, signOut } = useSession()
-  const households = useQuery({ queryKey: ['households', claims?.sub], queryFn: wwApi.listHouseholds })
-  const [creating, setCreating] = useState(false)
-  const [name, setName] = useState('My Household')
-
-  // Auto-select the first household once loaded.
-  useEffect(() => {
-    if (!householdId && households.data?.length) setHousehold(households.data[0].id)
-  }, [households.data, householdId, setHousehold])
-
-  const create = useMutation({
-    mutationFn: () => wwApi.createHousehold(name, 'INR'),
-    onSuccess: (h) => {
-      setCreating(false)
-      qc.invalidateQueries({ queryKey: ['households'] })
-      setHousehold(h.id)
-    },
-  })
-
-  return (
-    <div className="flex items-center gap-3">
-      <select
-        value={householdId ?? ''}
-        onChange={(e) => setHousehold(e.target.value || null)}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
-      >
-        {!households.data?.length && <option value="">no household</option>}
-        {households.data?.map((h) => (
-          <option key={h.id} value={h.id}>{h.name} ({h.base_currency})</option>
-        ))}
-      </select>
-      {creating ? (
-        <>
-          <input value={name} onChange={(e) => setName(e.target.value)} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
-          <button onClick={() => create.mutate()} className="text-sm px-2 py-1.5 bg-emerald-600 text-white rounded-lg">Create</button>
-          <button onClick={() => setCreating(false)} className="text-sm text-slate-400">cancel</button>
-        </>
-      ) : (
-        <button onClick={() => setCreating(true)} className="text-sm text-emerald-700 flex items-center gap-1"><Plus className="h-4 w-4" />household</button>
-      )}
-      <span className="ml-2 text-sm text-slate-500">{claims?.name ?? claims?.email ?? claims?.sub}</span>
-      <button
-        onClick={() => {
-          authSignOut()
-          signOut()
-        }}
-        title="Sign out"
-        className="text-slate-400 hover:text-slate-700"
-      >
-        <LogOut className="h-4 w-4" />
-      </button>
-    </div>
-  )
-}
-
 type BootState = 'loading' | 'callback' | 'ready'
 
 export default function App() {
-  const { claims, householdId, setClaims } = useSession()
+  const { claims, orgId, permissions, setClaims } = useSession()
   const [tab, setTab] = useState<TabKey>('transactions')
   const [boot, setBoot] = useState<BootState>('loading')
   const [callbackError, setCallbackError] = useState<string | null>(null)
@@ -149,6 +93,8 @@ export default function App() {
 
   if (!claims) return <Login />
 
+  const visibleTabs = TABS.filter((t) => t.key !== 'members' || permissions.includes('member.manage'))
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
@@ -157,17 +103,17 @@ export default function App() {
             <Wallet className="h-6 w-6 text-emerald-600" />
             <span className="text-lg font-bold">WorthWise</span>
           </div>
-          <HouseholdBar />
+          <OrgSwitcher />
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-6">
-        {!householdId ? (
-          <p className="text-sm text-slate-500">Select or create a household to begin.</p>
+        {!orgId ? (
+          <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
         ) : (
           <>
             <div className="flex gap-1 mb-4 flex-wrap">
-              {TABS.map(({ key, label }) => (
+              {visibleTabs.map(({ key, label }) => (
                 <button
                   key={key}
                   onClick={() => setTab(key)}
@@ -178,7 +124,7 @@ export default function App() {
               ))}
             </div>
             {(() => {
-              const Active = TABS.find((t) => t.key === tab)?.Component ?? Transactions
+              const Active = visibleTabs.find((t) => t.key === tab)?.Component ?? Transactions
               return <Active />
             })()}
           </>

@@ -2,22 +2,32 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Claims } from './auth'
 
-interface SessionState {
+export interface OrgIdentity {
+  orgId: string | null
+  orgRole: string | null
+  permissions: string[]
+  productAdmin: boolean
+}
+
+export const NO_ORG: OrgIdentity = { orgId: null, orgRole: null, permissions: [], productAdmin: false }
+
+interface SessionState extends OrgIdentity {
   claims: Claims | null
-  householdId: string | null
   setClaims: (c: Claims | null) => void
-  setHousehold: (id: string | null) => void
+  setOrgIdentity: (o: OrgIdentity) => void
   signOut: () => void
 }
 
+// Org identity is derived from the access token's claims (see auth.ts applyTokens); it is
+// persisted only so the UI can render before the silent refresh on reload completes.
 export const useSession = create<SessionState>()(
   persist(
     (set) => ({
       claims: null,
-      householdId: null,
-      setClaims: (claims) => set({ claims, householdId: null }),
-      setHousehold: (householdId) => set({ householdId }),
-      signOut: () => set({ claims: null, householdId: null }),
+      ...NO_ORG,
+      setClaims: (claims) => set({ claims }),
+      setOrgIdentity: (o) => set(o),
+      signOut: () => set({ claims: null, ...NO_ORG }),
     }),
     { name: 'worthwise-session' },
   ),

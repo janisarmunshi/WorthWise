@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useSession } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 
 type ReportType = 'net-worth' | 'cash-flow' | 'spending'
@@ -117,14 +118,20 @@ function SpendingChart({ dateFrom, dateTo }: { dateFrom: string; dateTo: string 
 }
 
 export function Reports() {
-  const [report, setReport] = useState<ReportType>('net-worth')
+  const { orgRole, productAdmin } = useSession()
+  const canSeeNetWorth = orgRole === 'owner' || orgRole === 'admin' || productAdmin
+  const reportTypes = (['net-worth', 'cash-flow', 'spending'] as const).filter(
+    (r) => r !== 'net-worth' || canSeeNetWorth,
+  )
+  const [chosen, setReport] = useState<ReportType>('net-worth')
+  const report: ReportType = reportTypes.includes(chosen) ? chosen : reportTypes[0]
   const [{ from, to }, setRange] = useState(defaultRange())
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div className="flex gap-1">
-          {(['net-worth', 'cash-flow', 'spending'] as const).map((r) => (
+          {reportTypes.map((r) => (
             <button
               key={r}
               onClick={() => setReport(r)}
