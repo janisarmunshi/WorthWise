@@ -40,6 +40,9 @@ class Household(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # Required at creation — there is no system-wide default currency (see design decision).
     base_currency: Mapped[str] = mapped_column(String(3), nullable=False)
 
+    # The authYantra organization this household is bound to (exactly one).
+    auth_org_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True, nullable=False)
+
     # Wrapped per-household data key (DEK) for envelope encryption of sensitive fields.
     wrapped_dek: Mapped[str | None] = mapped_column(Text, nullable=True)
 

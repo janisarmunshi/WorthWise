@@ -146,3 +146,87 @@ def test_upgrade_on_ahead_of_chain_db(db_url):
         assert "payee_id" in {c["name"] for c in insp.get_columns("transaction")}
     finally:
         eng.dispose()
+
+
+REV_0003 = "0003_catchup"
+
+
+def _assert_central_iam(eng) -> None:
+    insp = inspect(eng)
+    col = {c["name"]: c for c in insp.get_columns("household")}["auth_org_id"]
+    assert not col["nullable"]
+    uniques = [u["column_names"] for u in insp.get_unique_constraints("household")]
+    assert ["auth_org_id"] in uniques
+    assert insp.has_table("audit_log")
+    assert insp.has_table("token_revocation")
+    pol = _policies(eng)
+    assert pol.get("audit_log") == 1, pol
+    assert "token_revocation" not in pol, pol
+    assert {c["name"] for c in insp.get_columns("audit_log")} == {
+        "id", "household_id", "actor_sub", "action", "method", "path", "target_org_id", "created_at",
+    }
+    assert insp.get_pk_constraint("token_revocation")["constrained_columns"] == ["sub", "org_id"]
+
+
+def test_central_iam_schema_and_downgrade(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, "head")
+    eng = create_engine(db_url)
+    try:
+        assert _version(eng) == _head()
+        _assert_central_iam(eng)
+        command.downgrade(cfg, REV_0003)
+        assert _version(eng) == REV_0003
+        insp = inspect(eng)
+        assert not insp.has_table("audit_log")
+        assert not insp.has_table("token_revocation")
+        assert "auth_org_id" not in {c["name"] for c in insp.get_columns("household")}
+        command.upgrade(cfg, "head")
+        _assert_central_iam(eng)
+    finally:
+        eng.dispose()
+
+
+def test_existing_household_gets_placeholder_auth_org_id(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0003)
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:
+            uid, h1, h2 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            c.execute(
+                text("INSERT INTO app_user (id, auth_subject, email_verified, enter_as_tab) VALUES (:i, :s, false, true)"),
+                {"i": uid, "s": "sub-1"},
+            )
+            for h, n in ((h1, "A"), (h2, "B")):
+                c.execute(
+                    text("INSERT INTO household (id, name, owner_user_id, base_currency) VALUES (:i, :n, :o, 'USD')"),
+                    {"i": h, "n": n, "o": uid},
+                )
+        command.upgrade(cfg, "head")
+        with eng.connect() as c:
+            vals = c.execute(text("SELECT auth_org_id FROM household")).scalars().all()
+        assert len(vals) == 2 and None not in vals and len(set(vals)) == 2
+        _assert_central_iam(eng)
+    finally:
+        eng.dispose()
+
+
+def test_upgrade_ahead_of_chain_keeps_central_iam_on_downgrade(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0002)
+    eng = create_engine(db_url)
+    try:
+        Base.metadata.create_all(eng)  # creates audit_log/token_revocation (household pre-exists)
+        with eng.begin() as c:  # production's manual ALTER
+            c.execute(text("ALTER TABLE household ADD COLUMN auth_org_id uuid NOT NULL DEFAULT gen_random_uuid()"))
+            c.execute(text("ALTER TABLE household ALTER COLUMN auth_org_id DROP DEFAULT"))
+            c.execute(text("ALTER TABLE household ADD CONSTRAINT uq_household_auth_org_id UNIQUE (auth_org_id)"))
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+        command.downgrade(cfg, REV_0003)
+        insp = inspect(eng)
+        assert insp.has_table("audit_log") and insp.has_table("token_revocation")
+        assert "auth_org_id" in {c["name"] for c in insp.get_columns("household")}
+    finally:
+        eng.dispose()

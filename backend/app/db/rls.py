@@ -34,7 +34,11 @@ HOUSEHOLD_SCOPED_TABLES = [
     "rule",
     "instrument",
     "vault",
+    "audit_log",
 ]
+
+# Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.
+NULLABLE_HOUSEHOLD_TABLES = {"exchange_rate", "audit_log"}
 
 GUC_FUNCTIONS = [
     """
@@ -53,7 +57,7 @@ GUC_FUNCTIONS = [
 
 
 def household_scoped_policy_sql(table: str) -> list[str]:
-    if table == "exchange_rate":
+    if table in NULLABLE_HOUSEHOLD_TABLES:
         predicate = "household_id = app_current_household() OR household_id IS NULL"
     else:
         predicate = "household_id = app_current_household()"

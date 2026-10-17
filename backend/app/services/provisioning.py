@@ -7,6 +7,8 @@ chart of accounts.
 
 from __future__ import annotations
 
+import uuid
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,6 +71,7 @@ async def create_household(
     owner: AppUser,
     name: str,
     base_currency: str,
+    auth_org_id: uuid.UUID | None = None,
 ) -> Household:
     """Create a household with its DEK, default roles, owner membership, and seeded COA.
 
@@ -80,6 +83,7 @@ async def create_household(
         name=name,
         owner_user_id=owner.id,
         base_currency=base_currency.upper(),
+        auth_org_id=auth_org_id or uuid.uuid4(),
         wrapped_dek=wrap_dek(generate_dek()),
     )
     session.add(household)
