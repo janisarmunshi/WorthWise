@@ -16,9 +16,8 @@ export function OrgSwitcher() {
     setError(null)
     setBusy(true)
     try {
-      await switchOrg(target)
-      // Drop everything cached for the previous org so no data leaks across the switch.
-      qc.clear()
+      // Cache is cleared before the new org identity is published, so no old-org data leaks.
+      await switchOrg(target, () => qc.clear())
     } catch (err) {
       setError(
         err instanceof SwitchOrgError && err.status === 403

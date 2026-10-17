@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { decodeJwtPayload, revokeAndSignOut, switchOrg, tokenStore } from '../auth'
-import { useSession } from '../store'
+import { decodeJwtPayload, listMyOrgs, refreshAccessToken, revokeAndSignOut, switchOrg, tokenStore } from '../auth'
+import { orgKey, useSession } from '../store'
 import { api } from '../api'
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -100,5 +100,83 @@ describe('api request interceptor', () => {
     expect(res.status).toBe(200)
     expect(seen['Authorization']).toBe('Bearer tok')
     expect(Object.keys(seen).map((k) => k.toLowerCase())).not.toContain('x-household-id')
+  })
+})
+
+const tokenResp = (access: string, refresh?: string) =>
+  new Response(JSON.stringify({ access_token: access, token_type: 'bearer', expires_in: 900, refresh_token: refresh }), { status: 200 })
+
+describe('orgKey', () => {
+  it('scopes keys by org so another org never shares a cache entry', () => {
+    expect(orgKey('a', 'accounts')).not.toEqual(orgKey('b', 'accounts'))
+    expect(orgKey('a', 'transactions', 'p1')).toEqual(['org', 'a', 'transactions', 'p1'])
+  })
+})
+
+describe('switchOrg ordering and robustness', () => {
+  it('runs beforeApply (cache clear) before the new identity reaches the session', async () => {
+    tokenStore.setAccessToken(makeJwt({ org_id: 'old' }))
+    useSession.setState({ orgId: 'old' })
+    const order: string[] = []
+    const unsub = useSession.subscribe((st, prev) => {
+      if (st.orgId !== prev.orgId) order.push('identity')
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(tokenResp(makeJwt({ org_id: 'new' }), 'r2')))
+    await switchOrg('new', () => order.push('clear'))
+    unsub()
+    expect(order).toEqual(['clear', 'identity'])
+  })
+
+  it('waits for an in-flight refresh and is not undone by it', async () => {
+    tokenStore.setRefreshToken('r1')
+    let resolveRefresh!: (r: Response) => void
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<Response>((res) => (resolveRefresh = res)))
+      .mockResolvedValueOnce(tokenResp(makeJwt({ org_id: 'new' }), 'r3'))
+    vi.stubGlobal('fetch', fetchMock)
+    const refresh = refreshAccessToken()
+    const sw = switchOrg('new')
+    resolveRefresh(tokenResp(makeJwt({ org_id: 'old' }), 'r2'))
+    await Promise.all([refresh, sw])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(useSession.getState().orgId).toBe('new')
+    expect(localStorage.getItem('worthwise-refresh-token')).toBe('r3')
+  })
+
+  it('ignores a refresh that completes after a switch started elsewhere', async () => {
+    tokenStore.setRefreshToken('r1')
+    let resolveRefresh!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(() => new Promise<Response>((res) => (resolveRefresh = res))))
+    const refresh = refreshAccessToken()
+    // a newer token generation (e.g. a switch finishing) invalidates the older refresh
+    tokenStore.setAccessToken(makeJwt({ org_id: 'new' }))
+    useSession.setState({ orgId: 'new' })
+    ;(await import('../auth')).bumpTokenGeneration()
+    resolveRefresh(tokenResp(makeJwt({ org_id: 'old' }), 'r2'))
+    await refresh
+    expect(useSession.getState().orgId).toBe('new')
+  })
+
+  it('keeps the stored refresh token when the response has none', async () => {
+    tokenStore.setRefreshToken('keepme')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(tokenResp(makeJwt({ org_id: 'o' }))))
+    await refreshAccessToken()
+    expect(localStorage.getItem('worthwise-refresh-token')).toBe('keepme')
+  })
+
+  it('listMyOrgs refreshes once and retries on 401', async () => {
+    tokenStore.setAccessToken('expired')
+    tokenStore.setRefreshToken('r1')
+    const orgs = [{ id: 'o', name: 'O', role: 'owner', is_default: true }]
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+      .mockResolvedValueOnce(tokenResp(makeJwt({ org_id: 'o' }), 'r2'))
+      .mockResolvedValueOnce(new Response(JSON.stringify(orgs), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(listMyOrgs()).resolves.toEqual(orgs)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe(`Bearer ${tokenStore.getAccessToken()}`)
   })
 })

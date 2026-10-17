@@ -32,3 +32,11 @@ export const useSession = create<SessionState>()(
     { name: 'worthwise-session' },
   ),
 )
+
+// Every query key is scoped by org so cached data can never be shown under another org.
+export const orgKey = (orgId: string | null, ...parts: unknown[]) => ['org', orgId, ...parts] as const
+
+export function useOrgKey() {
+  const orgId = useSession((s) => s.orgId)
+  return (...parts: unknown[]) => orgKey(orgId, ...parts)
+}

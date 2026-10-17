@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
+import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type RuleAction, type RuleCondition } from '@/lib/api'
 
 const CONDITION_FIELDS = ['payee_name', 'account_id', 'category_account_id', 'date', 'amount', 'notes', 'cleared']
@@ -9,6 +10,7 @@ const OPERATORS = ['is', 'is_not', 'contains', 'does_not_contain', 'one_of', 'no
 
 function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => void }) {
   const qc = useQueryClient()
+  const k = useOrgKey()
   const [stage, setStage] = useState<'pre' | 'default' | 'post'>('default')
   const [conditions, setConditions] = useState<RuleCondition[]>([{ field: 'payee_name', op: 'contains', value: '' }])
   const [actions, setActions] = useState<RuleAction[]>([{ field: 'category_account_id', value: '' }])
@@ -16,7 +18,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
   const create = useMutation({
     mutationFn: () => wwApi.createRule({ stage, conditions, actions, is_active: true }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['rules'] })
+      qc.invalidateQueries({ queryKey: k('rules') })
       onDone()
     },
   })
@@ -126,13 +128,14 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
 
 export function Rules() {
   const qc = useQueryClient()
-  const rules = useQuery({ queryKey: ['rules'], queryFn: wwApi.listRules })
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: wwApi.listAccounts })
+  const k = useOrgKey()
+  const rules = useQuery({ queryKey: k('rules'), queryFn: wwApi.listRules })
+  const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const [creating, setCreating] = useState(false)
 
   const remove = useMutation({
     mutationFn: (id: string) => wwApi.deleteRule(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['rules'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: k('rules') }),
   })
 
   const accountName = (id: unknown) => accounts.data?.find((a) => a.id === id)?.name ?? String(id)

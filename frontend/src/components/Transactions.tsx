@@ -1,6 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
+import { useOrgKey } from '@/lib/store'
 import { wwApi, type NewLine } from '@/lib/api'
 
 type Row = { account_id: string; direction: 'debit' | 'credit'; amount: string; split_primary: string }
@@ -21,12 +22,13 @@ function enterAsTab(e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) {
 
 export function Transactions() {
   const qc = useQueryClient()
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: wwApi.listAccounts })
-  const projects = useQuery({ queryKey: ['projects'], queryFn: wwApi.listProjects })
+  const k = useOrgKey()
+  const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
+  const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const [projectId, setProjectId] = useState<string>('')
   const activeProject = projectId || projects.data?.[0]?.id || ''
   const txns = useQuery({
-    queryKey: ['transactions', activeProject],
+    queryKey: k('transactions', activeProject),
     queryFn: () => wwApi.listTransactions(activeProject),
     enabled: !!activeProject,
   })
@@ -58,7 +60,7 @@ export function Transactions() {
     },
     onSuccess: () => {
       setError(null); setDesc(''); setRows([emptyRow('debit'), emptyRow('credit')])
-      qc.invalidateQueries({ queryKey: ['transactions'] })
+      qc.invalidateQueries({ queryKey: k('transactions') })
     },
     onError: (e: unknown) => {
       const err = e as { response?: { data?: { detail?: unknown } } }
@@ -162,10 +164,11 @@ export function Transactions() {
 
 function CreateProject() {
   const qc = useQueryClient()
+  const k = useOrgKey()
   const [name, setName] = useState('Personal')
   const m = useMutation({
     mutationFn: () => wwApi.createProject(name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['projects'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: k('projects') }),
   })
   return (
     <div className="flex gap-2">

@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 
 export function Vaults() {
   const qc = useQueryClient()
-  const vaults = useQuery({ queryKey: ['vaults'], queryFn: wwApi.listVaults })
-  const projects = useQuery({ queryKey: ['projects'], queryFn: wwApi.listProjects })
+  const k = useOrgKey()
+  const vaults = useQuery({ queryKey: k('vaults'), queryFn: wwApi.listVaults })
+  const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
 
   const [projectId, setProjectId] = useState('')
   const [name, setName] = useState('Hosting access')
@@ -29,7 +31,7 @@ export function Vaults() {
       setValue('secret-example')
       setDetails('{"provider":"DigitalOcean","url":"https://example.com"}')
       setNotes('Credential')
-      qc.invalidateQueries({ queryKey: ['vaults'] })
+      qc.invalidateQueries({ queryKey: k('vaults') })
     },
   })
 

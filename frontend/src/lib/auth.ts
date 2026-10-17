@@ -69,9 +69,16 @@ export function decodeJwtPayload(token: string): Record<string, any> | null {
 }
 
 // Store a fresh token pair and re-derive the org identity from the access token claims.
+// Bumped whenever a token pair is applied or invalidated; a refresh that started under an
+// older generation must not overwrite what a newer switch/login stored.
+let tokenGeneration = 0
+export const bumpTokenGeneration = () => ++tokenGeneration
+
 function applyTokens(tokens: TokenResponse): void {
+  bumpTokenGeneration()
   tokenStore.setAccessToken(tokens.access_token)
-  tokenStore.setRefreshToken(tokens.refresh_token ?? null)
+  // Keep the existing refresh token when the response doesn't rotate it.
+  if (tokens.refresh_token) tokenStore.setRefreshToken(tokens.refresh_token)
   const p = decodeJwtPayload(tokens.access_token)
   useSession.getState().setOrgIdentity(
     p
@@ -132,9 +139,19 @@ export async function handleCallback(code: string, state: string): Promise<Claim
   return tokens.id_token ? decodeIdToken(tokens.id_token) : { sub: 'unknown', email: null, name: null }
 }
 
-export async function refreshAccessToken(): Promise<boolean> {
+let refreshInFlight: Promise<boolean> | null = null
+
+export function refreshAccessToken(): Promise<boolean> {
+  refreshInFlight ??= doRefresh().finally(() => {
+    refreshInFlight = null
+  })
+  return refreshInFlight
+}
+
+async function doRefresh(): Promise<boolean> {
   const refreshToken = tokenStore.getRefreshToken()
   if (!refreshToken) return false
+  const generation = tokenGeneration
 
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
@@ -146,13 +163,26 @@ export async function refreshAccessToken(): Promise<boolean> {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
   })
+  // A newer token pair was applied while this was in flight: drop the stale result.
+  if (generation !== tokenGeneration) return true
   if (!resp.ok) {
     tokenStore.clear()
     return false
   }
-  const tokens = (await resp.json()) as TokenResponse
-  applyTokens(tokens)
+  applyTokens((await resp.json()) as TokenResponse)
   return true
+}
+
+// fetch with the in-memory Bearer token; on a 401 refresh once and retry once.
+async function authedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const send = () =>
+    fetch(url, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${tokenStore.getAccessToken() ?? ''}` },
+    })
+  const resp = await send()
+  if (resp.status !== 401) return resp
+  return (await refreshAccessToken()) ? send() : resp
 }
 
 export class SwitchOrgError extends Error {
@@ -169,25 +199,26 @@ export interface MyOrg {
 }
 
 export async function listMyOrgs(): Promise<MyOrg[]> {
-  const resp = await fetch(`${ISSUER}/auth/my-orgs`, {
-    headers: { Authorization: `Bearer ${tokenStore.getAccessToken() ?? ''}` },
-  })
+  const resp = await authedFetch(`${ISSUER}/auth/my-orgs`)
   if (!resp.ok) throw new Error(`my-orgs failed: ${resp.status}`)
   return (await resp.json()) as MyOrg[]
 }
 
-// Ask authYantra for a token pair scoped to another org. The caller must clear the query cache.
-export async function switchOrg(orgId: string): Promise<void> {
-  const resp = await fetch(`${ISSUER}/auth/switch-org/${encodeURIComponent(orgId)}`, {
+// Ask authYantra for a token pair scoped to another org. `beforeApply` runs after the new
+// tokens arrive but before the new identity is published, so the caller can clear its query
+// cache first and mounted views never render old-org data under the new org.
+export async function switchOrg(orgId: string, beforeApply?: () => void): Promise<void> {
+  // Let any refresh already in flight settle so it cannot overwrite the switched tokens.
+  if (refreshInFlight) await refreshInFlight.catch(() => undefined)
+  const resp = await authedFetch(`${ISSUER}/auth/switch-org/${encodeURIComponent(orgId)}`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${tokenStore.getAccessToken() ?? ''}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_id: CLIENT_ID }),
   })
   if (!resp.ok) throw new SwitchOrgError(resp.status)
-  applyTokens((await resp.json()) as TokenResponse)
+  const tokens = (await resp.json()) as TokenResponse
+  beforeApply?.()
+  applyTokens(tokens)
 }
 
 // Best-effort server-side revoke of the refresh token; local state is always cleared.

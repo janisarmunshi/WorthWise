@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { wwApi, type Member, type MemberAccessUpdate } from '@/lib/api'
-import { useSession } from '@/lib/store'
+import { useOrgKey } from '@/lib/store'
 
 const CONSOLE_URL = import.meta.env.VITE_AUTHYANTRA_CONSOLE_URL as string | undefined
 
@@ -15,16 +15,16 @@ function errorDetail(err: unknown): string {
 
 export function Members() {
   const qc = useQueryClient()
-  const orgId = useSession((s) => s.orgId)
-  const members = useQuery({ queryKey: ['members', orgId], queryFn: wwApi.listMembers })
-  const projects = useQuery({ queryKey: ['projects', orgId], queryFn: wwApi.listProjects })
+  const k = useOrgKey()
+  const members = useQuery({ queryKey: k('members'), queryFn: wwApi.listMembers })
+  const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const [error, setError] = useState<string | null>(null)
 
   const update = useMutation({
     mutationFn: ({ sub, body }: { sub: string; body: MemberAccessUpdate }) => wwApi.updateMemberAccess(sub, body),
     onSuccess: (m) => {
       setError(null)
-      qc.setQueryData<Member[]>(['members', orgId], (old) => old?.map((x) => (x.sub === m.sub ? m : x)))
+      qc.setQueryData<Member[]>(k('members'), (old) => old?.map((x) => (x.sub === m.sub ? m : x)))
     },
     onError: (err) => setError(errorDetail(err)),
   })

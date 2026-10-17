@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type ImportConfirmRow, type ImportPreviewResponse, type Project } from '@/lib/api'
 
 function AccountPicker({ value, onChange, accounts }: { value: string; onChange: (v: string) => void; accounts: Account[] }) {
@@ -15,8 +16,9 @@ function AccountPicker({ value, onChange, accounts }: { value: string; onChange:
 
 export function Import() {
   const qc = useQueryClient()
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: wwApi.listAccounts })
-  const projects = useQuery({ queryKey: ['projects'], queryFn: wwApi.listProjects })
+  const k = useOrgKey()
+  const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
+  const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
 
   const [projectId, setProjectId] = useState('')
   const [sourceAccountId, setSourceAccountId] = useState('')
@@ -72,8 +74,8 @@ export function Import() {
     onSuccess: () => {
       setPreview(null)
       setFile(null)
-      qc.invalidateQueries({ queryKey: ['accounts'] })
-      qc.invalidateQueries({ queryKey: ['transactions'] })
+      qc.invalidateQueries({ queryKey: k('accounts') })
+      qc.invalidateQueries({ queryKey: k('transactions') })
     },
   })
 

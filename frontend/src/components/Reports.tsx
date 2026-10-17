@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useSession } from '@/lib/store'
+import { useSession, useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 
 type ReportType = 'net-worth' | 'cash-flow' | 'spending'
@@ -16,8 +16,9 @@ function defaultRange(): { from: string; to: string } {
 }
 
 function NetWorthChart({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const k = useOrgKey()
   const q = useQuery({
-    queryKey: ['report-net-worth', dateFrom, dateTo],
+    queryKey: k('report-net-worth', dateFrom, dateTo),
     queryFn: () => wwApi.getNetWorthReport({ date_from: dateFrom, date_to: dateTo }),
   })
   if (q.isLoading) return <p className="text-sm text-slate-500">Loading…</p>
@@ -56,8 +57,9 @@ function NetWorthChart({ dateFrom, dateTo }: { dateFrom: string; dateTo: string 
 }
 
 function CashFlowChart({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const k = useOrgKey()
   const q = useQuery({
-    queryKey: ['report-cash-flow', dateFrom, dateTo],
+    queryKey: k('report-cash-flow', dateFrom, dateTo),
     queryFn: () => wwApi.getCashFlowReport({ date_from: dateFrom, date_to: dateTo, bucket: 'month' }),
   })
   if (q.isLoading) return <p className="text-sm text-slate-500">Loading…</p>
@@ -88,8 +90,9 @@ function CashFlowChart({ dateFrom, dateTo }: { dateFrom: string; dateTo: string 
 }
 
 function SpendingChart({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const k = useOrgKey()
   const q = useQuery({
-    queryKey: ['report-spending', dateFrom, dateTo],
+    queryKey: k('report-spending', dateFrom, dateTo),
     queryFn: () => wwApi.getSpendingReport({ date_from: dateFrom, date_to: dateTo }),
   })
   if (q.isLoading) return <p className="text-sm text-slate-500">Loading…</p>

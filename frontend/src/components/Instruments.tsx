@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 
 export function Instruments() {
   const qc = useQueryClient()
-  const instruments = useQuery({ queryKey: ['instruments'], queryFn: wwApi.listInstruments })
-  const projects = useQuery({ queryKey: ['projects'], queryFn: wwApi.listProjects })
+  const k = useOrgKey()
+  const instruments = useQuery({ queryKey: k('instruments'), queryFn: wwApi.listInstruments })
+  const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const [projectId, setProjectId] = useState('')
   const [name, setName] = useState('VPS')
   const [kind, setKind] = useState('vps')
@@ -36,7 +38,7 @@ export function Instruments() {
       setCurrency('INR')
       setAmount('1499')
       setDetails('{"host":"demo.worthwise.local","size":"2 vCPU"}')
-      qc.invalidateQueries({ queryKey: ['instruments'] })
+      qc.invalidateQueries({ queryKey: k('instruments') })
     },
   })
 

@@ -14,8 +14,6 @@ api.interceptors.request.use((config) => {
 
 // On a 401, try exactly one silent refresh + retry before giving up and signing out —
 // avoids booting the user to the login screen just because the 15-min access token expired.
-let refreshInFlight: Promise<boolean> | null = null
-
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -25,10 +23,7 @@ api.interceptors.response.use(
     }
     config._retried = true
 
-    refreshInFlight ??= refreshAccessToken().finally(() => {
-      refreshInFlight = null
-    })
-    const refreshed = await refreshInFlight
+    const refreshed = await refreshAccessToken()
 
     if (!refreshed) {
       void revokeAndSignOut()

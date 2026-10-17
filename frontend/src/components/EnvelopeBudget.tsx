@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useOrgKey } from '@/lib/store'
 import { wwApi, type CategoryBudget } from '@/lib/api'
 
 function currentPeriod(): string {
@@ -14,6 +15,7 @@ function shiftPeriod(period: string, delta: number): string {
 
 function EditableCell({ row, period }: { row: CategoryBudget; period: string }) {
   const qc = useQueryClient()
+  const k = useOrgKey()
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState(row.allocated)
 
@@ -26,8 +28,8 @@ function EditableCell({ row, period }: { row: CategoryBudget; period: string }) 
       }),
     onSuccess: () => {
       setEditing(false)
-      qc.invalidateQueries({ queryKey: ['category-budgets', period] })
-      qc.invalidateQueries({ queryKey: ['budget-summary', period] })
+      qc.invalidateQueries({ queryKey: k('category-budgets', period) })
+      qc.invalidateQueries({ queryKey: k('budget-summary', period) })
     },
   })
 
@@ -57,13 +59,14 @@ function EditableCell({ row, period }: { row: CategoryBudget; period: string }) 
 }
 
 export function EnvelopeBudget() {
+  const k = useOrgKey()
   const [period, setPeriod] = useState(currentPeriod())
   const categories = useQuery({
-    queryKey: ['category-budgets', period],
+    queryKey: k('category-budgets', period),
     queryFn: () => wwApi.listCategoryBudgets(period),
   })
   const summary = useQuery({
-    queryKey: ['budget-summary', period],
+    queryKey: k('budget-summary', period),
     queryFn: () => wwApi.getBudgetSummary(period),
   })
 

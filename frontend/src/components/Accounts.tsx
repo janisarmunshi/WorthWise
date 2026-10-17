@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
+import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
 
 const TYPE_COLOR: Record<string, string> = {
@@ -44,6 +45,7 @@ const EMPTY_FORM: AccountFormState = {
 
 function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () => void }) {
   const qc = useQueryClient()
+  const k = useOrgKey()
   const [form, setForm] = useState<AccountFormState>(EMPTY_FORM)
 
   const create = useMutation({
@@ -61,7 +63,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
       return wwApi.createAccount(payload)
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['accounts'] })
+      qc.invalidateQueries({ queryKey: k('accounts') })
       onDone()
     },
   })
@@ -150,6 +152,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
 
 function EditAccountForm({ account, accounts, onDone }: { account: Account; accounts: Account[]; onDone: () => void }) {
   const qc = useQueryClient()
+  const k = useOrgKey()
   const [form, setForm] = useState({
     name: account.name,
     subtype: account.subtype ?? '',
@@ -172,7 +175,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
       return wwApi.updateAccount(account.id, payload)
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['accounts'] })
+      qc.invalidateQueries({ queryKey: k('accounts') })
       onDone()
     },
   })
@@ -245,7 +248,8 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
 }
 
 export function Accounts() {
-  const q = useQuery({ queryKey: ['accounts'], queryFn: wwApi.listAccounts })
+  const k = useOrgKey()
+  const q = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const [creating, setCreating] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
 
