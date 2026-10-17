@@ -115,6 +115,7 @@ async def confirm_import(
     ).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
+    ctx.require_project_write(project.id)
 
     account_ids = {payload.source_account_id} | {r.account_id for r in payload.rows}
     accounts_result = await ctx.db.execute(

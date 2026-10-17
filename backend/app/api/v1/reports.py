@@ -6,6 +6,11 @@ transaction's own date (never today's rate) — the same "never drifts" principl
 
 ``project_ids`` filters to a subset of the household's projects (omit for the full consolidated
 household view) — WorthWise's core "isolated projects + consolidated view" model applies here too.
+
+Project access (R23): the filter is always clamped to the caller's accessible projects
+(``RequestContext.accessible_project_ids``). Omitting it means "every project I can access"; an
+empty intersection yields an empty report, never a fallback to all projects. Net worth has no
+project dimension, so it is refused to members restricted to a subset of projects.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,8 +45,14 @@ from app.services.fx import RateNotFoundError, convert
 router = APIRouter(tags=["reports"])
 
 
-def _project_filter(project_ids: list[uuid.UUID] | None):
-    return (Transaction.project_id.in_(project_ids),) if project_ids else ()
+def _project_filter(ctx: RequestContext, project_ids: list[uuid.UUID] | None):
+    """WHERE clauses for the requested projects, clamped to the caller's accessible projects."""
+    accessible = ctx.accessible_project_ids()
+    if accessible is None:  # owner/admin/acting-as: the request's filter as-is
+        return (Transaction.project_id.in_(project_ids),) if project_ids else ()
+    effective = accessible & set(project_ids) if project_ids else accessible
+    # An empty set compiles to a false predicate: an empty report, not "all projects".
+    return (Transaction.project_id.in_(effective),)
 
 
 async def _convert_or_original(
@@ -65,6 +76,11 @@ async def net_worth_report(
     project_ids: list[uuid.UUID] | None = Query(default=None),
     ctx: RequestContext = Depends(require_household),
 ) -> NetWorthReport:
+    if ctx.accessible_project_ids() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="net worth requires access to all projects",
+        )
     accounts_result = await ctx.db.execute(
         select(Account).where(
             Account.household_id == ctx.household_id,
@@ -120,7 +136,7 @@ async def cash_flow_report(
             Transaction.date >= date_from,
             Transaction.date <= date_to,
             Account.type.in_([AccountType.income, AccountType.expense]),
-            *_project_filter(project_ids),
+            *_project_filter(ctx, project_ids),
         )
     )
     rows = (await ctx.db.execute(stmt)).all()
@@ -184,7 +200,7 @@ async def spending_report(
             Transaction.date >= date_from,
             Transaction.date <= date_to,
             Account.type == AccountType.expense,
-            *_project_filter(project_ids),
+            *_project_filter(ctx, project_ids),
         )
     )
     rows = (await ctx.db.execute(stmt)).all()
@@ -235,7 +251,7 @@ async def calendar_report(
             Transaction.date >= date_from,
             Transaction.date <= date_to,
             Account.type.in_([AccountType.income, AccountType.expense]),
-            *_project_filter(project_ids),
+            *_project_filter(ctx, project_ids),
         )
     )
     rows = (await ctx.db.execute(stmt)).all()

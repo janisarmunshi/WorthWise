@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -23,8 +24,8 @@ pytestmark = pytest.mark.skipif(
 EDITOR_PERMS = ["transaction.create", "instrument.manage", "report.view", "transaction.view_shadow"]
 
 
-async def _setup(client):
-    org = uuid.uuid4()
+async def _setup(client, org=None):
+    org = org or uuid.uuid4()
     own = dev("own", org, "owner")
     ed = signed("ed", org_id=org, org_role="editor", permissions=EDITOR_PERMS)
     a = (await client.post(f"{API}/projects", json={"name": "A"}, headers=auth(own))).json()["id"]
@@ -183,3 +184,141 @@ async def test_shadow_redacted_until_granted(env):
     assert r.status_code == 200
     lines = (await client.get(f"{API}/transactions/{txn_id}", headers=auth(ed))).json()["lines"]
     assert all(ln["restricted"] for ln in lines)
+
+
+# --- CSV import confirm honours project write access ------------------------------------------
+
+
+def _import_body(project_id, source, category):
+    return {
+        "project_id": project_id,
+        "source_account_id": source,
+        "currency": "INR",
+        "rows": [
+            {"date": "2026-10-02", "amount": "-25", "payee_name": "Shop", "account_id": category},
+            {"date": "2026-10-03", "amount": "-5", "payee_name": "Cafe", "account_id": category},
+        ],
+    }
+
+
+async def _typed_accounts(client, own):
+    accounts = (await client.get(f"{API}/accounts", headers=auth(own))).json()
+    asset = next(a["id"] for a in accounts if a["type"] == "asset")
+    expense = next(a["id"] for a in accounts if a["type"] == "expense")
+    return asset, expense
+
+
+async def _txn_count(client, own):
+    return len((await client.get(f"{API}/transactions", headers=auth(own))).json())
+
+
+async def test_import_confirm_requires_project_write(env):
+    client, _, _ = env
+    org = uuid.uuid4()
+    own, ed, a, b, *_ = await _setup(client, org)
+    ed2 = signed("ed2", org_id=org, org_role="editor", permissions=EDITOR_PERMS)
+    assert (await client.get(f"{API}/me", headers=auth(ed2))).status_code == 200
+    asset, expense = await _typed_accounts(client, own)
+    url = f"{API}/transactions/import/confirm"
+
+    await _grant(client, own, "ed", a, "viewer")
+    r = await client.post(url, json=_import_body(a, asset, expense), headers=auth(ed))
+    assert r.status_code == 403 and r.json()["detail"] == "no write access to this project"
+    r = await client.post(url, json=_import_body(b, asset, expense), headers=auth(ed2))
+    assert r.status_code == 403
+    assert await _txn_count(client, own) == 0
+
+    await _grant(client, own, "ed", a, "editor")
+    r = await client.post(url, json=_import_body(a, asset, expense), headers=auth(ed))
+    assert r.status_code == 200, r.text
+    assert r.json()["created_count"] == 2
+    assert await _txn_count(client, own) == 2
+
+
+# --- R23: reports are clamped to accessible projects ------------------------------------------
+
+
+async def _post_expense(client, own, project_id, asset, expense, amount):
+    body = {
+        "project_id": project_id,
+        "date": "2026-10-05",
+        "currency": "INR",
+        "status": "posted",
+        "lines": [
+            {"account_id": expense, "direction": "debit", "amount": amount},
+            {"account_id": asset, "direction": "credit", "amount": amount},
+        ],
+    }
+    r = await client.post(f"{API}/transactions", json=body, headers=auth(own))
+    assert r.status_code == 201, r.text
+
+
+async def _reports(client, token, project_ids=None):
+    params: dict = {"date_from": "2026-10-01", "date_to": "2026-10-31"}
+    if project_ids is not None:
+        params["project_ids"] = project_ids
+    cf = await client.get(f"{API}/reports/cash-flow", params=params, headers=auth(token))
+    sp = await client.get(f"{API}/reports/spending", params=params, headers=auth(token))
+    cal_params = {"month": "2026-10"}
+    if project_ids is not None:
+        cal_params["project_ids"] = project_ids
+    cal = await client.get(f"{API}/reports/calendar", params=cal_params, headers=auth(token))
+    for r in (cf, sp, cal):
+        assert r.status_code == 200, r.text
+    expense = sum(Decimal(bk["expense"]) for bk in cf.json()["buckets"])
+    cal_expense = sum(Decimal(d["expense"]) for d in cal.json()["days"])
+    assert len(cal.json()["days"]) == 31
+    return expense, Decimal(sp.json()["total"]), cal_expense, cf.json(), sp.json()
+
+
+async def _report_setup(client):
+    own, ed, a, b, *_ = await _setup(client)
+    asset, expense = await _typed_accounts(client, own)
+    await _post_expense(client, own, a, asset, expense, "100")
+    await _post_expense(client, own, b, asset, expense, "30")
+    return own, ed, a, b
+
+
+async def test_reports_clamped_to_granted_projects(env):
+    client, _, _ = env
+    own, ed, a, b = await _report_setup(client)
+    await _grant(client, own, "ed", a, "viewer")
+
+    exp, total, cal, *_ = await _reports(client, ed)
+    assert (exp, total, cal) == (Decimal("100"), Decimal("100"), Decimal("100"))
+    # Asking for B (not granted) does not widen access; the intersection is empty.
+    exp, total, cal, cf, sp = await _reports(client, ed, [b])
+    assert (exp, total, cal) == (0, 0, 0)
+    assert cf["buckets"] == [] and sp["categories"] == []
+    exp, total, cal, *_ = await _reports(client, ed, [a, b])
+    assert (exp, total, cal) == (Decimal("100"), Decimal("100"), Decimal("100"))
+
+
+async def test_reports_empty_for_ungranted_member(env):
+    client, _, _ = env
+    _own, ed, _a, _b = await _report_setup(client)
+    exp, total, cal, cf, sp = await _reports(client, ed)
+    assert (exp, total, cal) == (0, 0, 0)
+    assert cf["buckets"] == [] and sp["categories"] == []
+
+
+async def test_net_worth_requires_all_projects(env):
+    client, _, _ = env
+    own, ed, a, _b = await _report_setup(client)
+    params = {"date_from": "2026-10-01", "date_to": "2026-10-02"}
+    for _ in range(2):  # ungranted, then granted A only
+        r = await client.get(f"{API}/reports/net-worth", params=params, headers=auth(ed))
+        assert r.status_code == 403
+        assert r.json()["detail"] == "net worth requires access to all projects"
+        await _grant(client, own, "ed", a, "manager")
+    r = await client.get(f"{API}/reports/net-worth", params=params, headers=auth(own))
+    assert r.status_code == 200, r.text
+
+
+async def test_owner_reports_unchanged(env):
+    client, _, _ = env
+    own, _ed, a, b = await _report_setup(client)
+    exp, total, cal, *_ = await _reports(client, own)
+    assert (exp, total, cal) == (Decimal("130"), Decimal("130"), Decimal("130"))
+    exp, total, cal, *_ = await _reports(client, own, [b])
+    assert (exp, total, cal) == (Decimal("30"), Decimal("30"), Decimal("30"))
