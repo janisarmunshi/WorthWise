@@ -1,0 +1,284 @@
+"""authYantra lifecycle webhook receiver: ``POST /webhooks/authyantra``.
+
+authYantra (``WebhookService._deliver_app``) POSTs a JSON body ``{"event", "timestamp", "data"}``
+with these headers:
+
+    X-AuthYantra-Event:         <event type>
+    X-AuthYantra-Timestamp:     <unix seconds>
+    X-AuthYantra-Signature-256: sha256=<hex HMAC-SHA256(secret, f"{ts}." + raw body)>
+
+Verification order (nothing is parsed or written before the signature checks out):
+
+1. no ``authyantra_webhook_secret`` configured -> 503 (receiver disabled);
+2. missing / non-integer timestamp -> 401; more than 300 s from now -> 401 (replay guard);
+3. missing ``sha256=`` prefix or a signature that fails ``hmac.compare_digest`` -> 401;
+4. only then the JSON is parsed; malformed -> 400.
+
+Effects (all idempotent; delivery is at-least-once and ``user.*`` may arrive once per linked org):
+
+* ``member.removed {org_id, user_id}``: delete the member row; revoke ``(user_id, org_id)``
+  (even when WorthWise has never seen the user, so a token minted before removal is refused).
+* ``member.role_changed {org_id, user_id, role}``: revoke ``(user_id, org_id)`` so the next request
+  needs a fresh token carrying the new role; the membership stays.
+* ``user.blocked`` / ``user.deleted {user_id}``: for every household the user belongs to, delete
+  the member row and revoke ``(user_id, household.auth_org_id)``.
+* ``org.deleted {org_id}``: mark the household inactive and revoke every member's token for it.
+* anything else: 204, no-op.
+
+A revocation stores ``not_before = now`` and only ever moves forward (``GREATEST``).
+
+Database access (ruling R24): lookups that must see across tenants go through the read-only
+``system_session``; every write runs on the normal RLS (``ww_app``) session with the GUCs set for
+the household being changed. ``token_revocation`` has no RLS.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import _lookup_household
+from app.core.config import settings
+from app.core.db import SessionFactory, set_rls_context, system_session
+from app.models.household import Household, HouseholdMember
+from app.models.token_revocation import TokenRevocation
+from app.models.user import AppUser
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["webhooks"])
+
+EVENT_HEADER = "X-AuthYantra-Event"
+TIMESTAMP_HEADER = "X-AuthYantra-Timestamp"
+SIGNATURE_HEADER = "X-AuthYantra-Signature-256"
+SIGNATURE_PREFIX = "sha256="
+MAX_SKEW_SECONDS = 300
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+
+
+def _bad_request(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+def _verify(secret: str, request: Request, body: bytes) -> None:
+    """Raise 401 unless the timestamp is fresh and the signature matches ``f"{ts}." + body``."""
+    ts_raw = request.headers.get(TIMESTAMP_HEADER)
+    if not ts_raw:
+        raise _unauthorized("missing timestamp")
+    try:
+        ts = int(ts_raw)
+    except ValueError as exc:
+        raise _unauthorized("invalid timestamp") from exc
+    if abs(int(time.time()) - ts) > MAX_SKEW_SECONDS:
+        raise _unauthorized("stale timestamp")
+
+    sig = request.headers.get(SIGNATURE_HEADER) or ""
+    if not sig.startswith(SIGNATURE_PREFIX):
+        raise _unauthorized("invalid signature")
+    # Sign the header's exact bytes, so a re-formatted timestamp ("0123") cannot verify.
+    expected = hmac.new(secret.encode(), ts_raw.encode() + b"." + body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig[len(SIGNATURE_PREFIX) :].encode(), expected.encode()):
+        raise _unauthorized("invalid signature")
+
+
+def _parse(request: Request, body: bytes) -> tuple[str, dict[str, Any]]:
+    """``(event, data)`` from a verified body; 400 when it is not the expected JSON shape."""
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise _bad_request("malformed JSON") from exc
+    if not isinstance(payload, dict):
+        raise _bad_request("payload must be an object")
+    header_event = request.headers.get(EVENT_HEADER)
+    # The body's event is signed; the header is not, so it may only agree with it.
+    event = payload.get("event", header_event)
+    if not isinstance(event, str) or (header_event is not None and header_event != event):
+        raise _bad_request("event mismatch")
+    data = payload.get("data", {})
+    if not isinstance(data, dict):
+        raise _bad_request("data must be an object")
+    return event, data
+
+
+def _org_id(data: dict[str, Any]) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(data["org_id"]))
+    except (KeyError, ValueError) as exc:
+        raise _bad_request("invalid org_id") from exc
+
+
+def _sub(data: dict[str, Any]) -> str:
+    sub = data.get("user_id")
+    if not isinstance(sub, str) or not sub or len(sub) > 255:
+        raise _bad_request("invalid user_id")
+    return sub
+
+
+# --- read-only lookups (system session, bypasses RLS) -------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Membership:
+    household_id: uuid.UUID
+    org_id: uuid.UUID
+
+
+async def _user_id(sub: str) -> uuid.UUID | None:
+    async with system_session() as s:
+        return (
+            await s.execute(select(AppUser.id).where(AppUser.auth_subject == sub))
+        ).scalar_one_or_none()
+
+
+async def _memberships_of(user_id: uuid.UUID) -> list[_Membership]:
+    async with system_session() as s:
+        rows = (
+            await s.execute(
+                select(Household.id, Household.auth_org_id)
+                .join(HouseholdMember, HouseholdMember.household_id == Household.id)
+                .where(HouseholdMember.user_id == user_id)
+            )
+        ).all()
+    return [_Membership(household_id=r[0], org_id=r[1]) for r in rows]
+
+
+async def _member_subs(household_id: uuid.UUID) -> list[str]:
+    async with system_session() as s:
+        return list(
+            (
+                await s.execute(
+                    select(AppUser.auth_subject)
+                    .join(HouseholdMember, HouseholdMember.user_id == AppUser.id)
+                    .where(HouseholdMember.household_id == household_id)
+                )
+            ).scalars()
+        )
+
+
+# --- writes (RLS session) -----------------------------------------------------------------------
+
+
+async def _revoke(session: AsyncSession, sub: str, org_id: uuid.UUID, now: datetime) -> None:
+    """Upsert the revocation marker; an existing ``not_before`` only ever moves forward."""
+    stmt = pg_insert(TokenRevocation).values(sub=sub, org_id=org_id, not_before=now)
+    await session.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[TokenRevocation.sub, TokenRevocation.org_id],
+            set_={
+                "not_before": func.greatest(TokenRevocation.not_before, stmt.excluded.not_before)
+            },
+        )
+    )
+
+
+async def _delete_member(
+    session: AsyncSession, household_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    await set_rls_context(session, household_id=str(household_id), user_id=None)
+    await session.execute(
+        delete(HouseholdMember).where(
+            HouseholdMember.household_id == household_id,
+            HouseholdMember.user_id == user_id,
+        )
+    )
+
+
+async def _deactivate_household(
+    session: AsyncSession, household_id: uuid.UUID, owner_user_id: uuid.UUID
+) -> None:
+    # Household UPDATE is permitted to its owner under RLS.
+    await set_rls_context(session, household_id=str(household_id), user_id=str(owner_user_id))
+    result = await session.execute(
+        update(Household).where(Household.id == household_id).values(is_active=False)
+    )
+    if result.rowcount != 1:  # would mean the RLS context is wrong; fail loudly so it is retried
+        raise RuntimeError(f"could not deactivate household {household_id}")
+
+
+# --- event handlers -----------------------------------------------------------------------------
+
+
+async def _on_member_removed(data: dict[str, Any], now: datetime) -> None:
+    org_id, sub = _org_id(data), _sub(data)
+    household = await _lookup_household(org_id)
+    user_id = await _user_id(sub)
+    async with SessionFactory() as session, session.begin():
+        if household is not None and user_id is not None:
+            await _delete_member(session, household.id, user_id)
+        await _revoke(session, sub, org_id, now)
+
+
+async def _on_member_role_changed(data: dict[str, Any], now: datetime) -> None:
+    org_id, sub = _org_id(data), _sub(data)
+    async with SessionFactory() as session, session.begin():
+        await _revoke(session, sub, org_id, now)
+
+
+async def _on_user_gone(data: dict[str, Any], now: datetime) -> None:
+    sub = _sub(data)
+    user_id = await _user_id(sub)
+    if user_id is None:
+        return
+    memberships = await _memberships_of(user_id)
+    if not memberships:
+        return
+    async with SessionFactory() as session, session.begin():
+        for m in memberships:
+            await _delete_member(session, m.household_id, user_id)
+            await _revoke(session, sub, m.org_id, now)
+
+
+async def _on_org_deleted(data: dict[str, Any], now: datetime) -> None:
+    org_id = _org_id(data)
+    household = await _lookup_household(org_id)
+    if household is None:
+        return
+    subs = await _member_subs(household.id)
+    async with SessionFactory() as session, session.begin():
+        await _deactivate_household(session, household.id, household.owner_user_id)
+        for sub in subs:
+            await _revoke(session, sub, org_id, now)
+
+
+HANDLERS = {
+    "member.removed": _on_member_removed,
+    "member.role_changed": _on_member_role_changed,
+    "user.blocked": _on_user_gone,
+    "user.deleted": _on_user_gone,
+    "org.deleted": _on_org_deleted,
+}
+
+
+@router.post("", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+async def receive_authyantra_webhook(request: Request) -> Response:
+    secret = settings.authyantra_webhook_secret
+    if not secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="webhook receiver not configured",
+        )
+    body = await request.body()  # raw bytes, before any parsing, so the HMAC input is exact
+    _verify(secret, request, body)
+    event, data = _parse(request, body)
+
+    handler = HANDLERS.get(event)
+    if handler is None:
+        logger.info("ignoring authYantra webhook event %r", event)
+    else:
+        await handler(data, datetime.now(UTC))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

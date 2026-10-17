@@ -266,3 +266,56 @@ def test_member_org_role_preexisting_is_kept_on_downgrade(db_url):
         assert "org_role" in _member_cols(eng)
     finally:
         eng.dispose()
+
+
+REV_0005 = "0005_member_org_role"
+
+
+def _household_active_col(eng):
+    return {c["name"]: c for c in inspect(eng).get_columns("household")}.get("is_active")
+
+
+def test_household_is_active_column_and_downgrade(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0005)
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:  # a pre-existing household gets the default
+            uid, hid = uuid.uuid4(), uuid.uuid4()
+            c.execute(
+                text("INSERT INTO app_user (id, auth_subject, email_verified, enter_as_tab) VALUES (:i, :s, false, true)"),
+                {"i": uid, "s": "sub-a"},
+            )
+            c.execute(
+                text("INSERT INTO household (id, name, owner_user_id, base_currency, auth_org_id) VALUES (:i, :n, :o, :c, gen_random_uuid())"),
+                {"i": hid, "n": "H", "o": uid, "c": "USD"},
+            )
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+        col = _household_active_col(eng)
+        assert col is not None and not col["nullable"]
+        assert str(col["type"]).upper() == "BOOLEAN"
+        assert "true" in str(col["default"]).lower()
+        with eng.connect() as c:
+            assert c.execute(text("SELECT is_active FROM household")).scalar_one() is True
+        command.downgrade(cfg, REV_0005)
+        assert _household_active_col(eng) is None
+        command.upgrade(cfg, "head")
+        assert _household_active_col(eng) is not None
+    finally:
+        eng.dispose()
+
+
+def test_household_is_active_preexisting_is_kept_on_downgrade(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0005)
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:  # production's manual ALTER, ahead of the chain
+            c.execute(text("ALTER TABLE household ADD COLUMN is_active boolean NOT NULL DEFAULT true"))
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+        command.downgrade(cfg, REV_0005)
+        assert _household_active_col(eng) is not None
+    finally:
+        eng.dispose()

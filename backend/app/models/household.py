@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    true,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -42,6 +43,12 @@ class Household(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     # The authYantra organization this household is bound to (exactly one).
     auth_org_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True, nullable=False)
+
+    # False once authYantra reports the organization deleted (``org.deleted`` webhook); requests
+    # for an inactive household are refused in ``app.api.deps.get_context``.
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
 
     # Wrapped per-household data key (DEK) for envelope encryption of sensitive fields.
     wrapped_dek: Mapped[str | None] = mapped_column(Text, nullable=True)

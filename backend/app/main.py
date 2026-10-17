@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 
 from app.api.v1.router import api_router
+from app.api.webhooks import router as webhooks_router
 from app.core.config import settings
 
 
@@ -36,6 +37,8 @@ def create_app() -> FastAPI:
         return {"status": "ok", "env": settings.env}
 
     app.include_router(api_router, prefix=settings.api_prefix)
+    # Server-to-server, HMAC-signed, no bearer auth; deliberately outside the versioned API.
+    app.include_router(webhooks_router, prefix="/webhooks/authyantra")
     return app
 
 

@@ -7,7 +7,8 @@ Request flow (``get_context``):
    token's ``org_id``. ``X-Household-Id`` is no longer read; the tenant comes only from the token.
 3. Refuse revoked tokens (``token_revocation``), then tokens with no org role for the org.
 4. JIT-provision the local ``app_user``; find the household bound to the org (system lookup,
-   bypassing RLS) or, for the org's owner on their first request, create it.
+   bypassing RLS) or, for the org's owner on their first request, create it. A household whose
+   org was deleted (``is_active`` false) is refused with 403, except to an acting-as product admin.
 5. Apply the Postgres RLS GUCs for that household, upsert the caller's membership from the token
    (or write an ``audit_log`` row when acting-as), and hand a ``RequestContext`` to the route.
 
@@ -149,6 +150,7 @@ class RequestContext:
 class HouseholdRef:
     id: uuid.UUID
     owner_user_id: uuid.UUID
+    is_active: bool = True
 
 
 async def get_context(
@@ -184,6 +186,13 @@ async def get_context(
                     )
                 household_id = await _create_household_for_org(session, user, claims, target_org)
             else:
+                if not household.is_active and not acting_as:
+                    # The org was deleted in authYantra (``org.deleted`` webhook). A product admin
+                    # acting-as may still enter, for support and data recovery (audited below).
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="organization is inactive",
+                    )
                 household_id = household.id
 
             await set_rls_context(session, household_id=str(household_id), user_id=str(user_id))
@@ -293,12 +302,12 @@ async def _lookup_household(org_id: uuid.UUID) -> HouseholdRef | None:
     async with system_session() as s:
         row = (
             await s.execute(
-                select(Household.id, Household.owner_user_id).where(
+                select(Household.id, Household.owner_user_id, Household.is_active).where(
                     Household.auth_org_id == org_id
                 )
             )
         ).first()
-    return HouseholdRef(id=row[0], owner_user_id=row[1]) if row else None
+    return HouseholdRef(id=row[0], owner_user_id=row[1], is_active=row[2]) if row else None
 
 
 async def _create_household_for_org(
