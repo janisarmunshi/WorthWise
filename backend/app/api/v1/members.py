@@ -137,6 +137,12 @@ async def update_member_access(
             detail="member has not signed in to WorthWise yet",
         )
     member, _user = found[0]
+    if member.org_role == "owner":
+        # Owners always see everything (owner implies can_view_shadow, R34).
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="an owner's access cannot be changed",
+        )
 
     grants = payload.project_access or []
     project_ids = [g.project_id for g in grants]

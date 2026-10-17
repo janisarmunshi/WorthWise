@@ -376,9 +376,11 @@ async def _upsert_member(
 ) -> HouseholdMember:
     """Make the caller an active member with the token's org role (the token is authoritative).
 
-    New members get no project access and no shadow visibility. ``ON CONFLICT DO NOTHING`` keeps
-    concurrent first requests from the same member from colliding.
+    New members get no project access and no shadow visibility, except owners: ``owner`` always
+    implies ``can_view_shadow`` (on insert and whenever the role becomes owner). ``ON CONFLICT DO
+    NOTHING`` keeps concurrent first requests from the same member from colliding.
     """
+    is_owner = org_role == "owner"
     member = await _load_member(session, household_id, user_id)
     if member is None:
         await session.execute(
@@ -389,15 +391,21 @@ async def _upsert_member(
                 org_role=org_role,
                 status=MemberStatus.active,
                 relationship_type=MemberRelationship.collaborator,
-                can_view_shadow=False,
+                can_view_shadow=is_owner,
             )
             .on_conflict_do_nothing(index_elements=["household_id", "user_id"])
         )
         member = await _load_member(session, household_id, user_id)
         assert member is not None
-    elif member.org_role != org_role or member.status != MemberStatus.active:
+    if (
+        member.org_role != org_role
+        or member.status != MemberStatus.active
+        or (is_owner and not member.can_view_shadow)
+    ):
         member.org_role = org_role
         member.status = MemberStatus.active
+        if is_owner:
+            member.can_view_shadow = True
         await session.flush()
     return member
 

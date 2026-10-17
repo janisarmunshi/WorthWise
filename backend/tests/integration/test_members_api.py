@@ -292,3 +292,44 @@ async def test_patch_upserts_and_deletes_listed_projects_only(env):
         {"project_id": b, "access_level": "none", "can_view_shadow": False}
     ]
     assert await _access_rows(sysdb) == 1
+
+
+# ── R34: owner implies can_view_shadow; owners' access flags are not editable ──
+
+
+async def _shadow_flag(sysdb, sub: str) -> bool:
+    from app.models.household import HouseholdMember
+    from app.models.user import AppUser
+
+    async with sysdb() as s:
+        return (
+            await s.execute(
+                select(HouseholdMember.can_view_shadow)
+                .join(AppUser, AppUser.id == HouseholdMember.user_id)
+                .where(AppUser.auth_subject == sub)
+            )
+        ).scalar_one()
+
+
+async def test_owner_member_row_can_view_shadow(env):
+    client, sysdb, _ = env
+    org, _own, _ed, *_ = await _setup(client)
+    assert await _shadow_flag(sysdb, "own") is True
+    assert await _shadow_flag(sysdb, "ed") is False
+    # editor promoted to owner in authYantra -> next request flips the flag
+    r = await client.get(f"{API}/projects", headers=auth(dev("ed", org, "owner")))
+    assert r.status_code == 200, r.text
+    assert await _shadow_flag(sysdb, "ed") is True
+
+
+async def test_patch_owner_access_is_409(env):
+    client, sysdb, _ = env
+    org, _own, _ed, a, *_ = await _setup(client)
+    adm = dev("adm", org, "admin")
+    for body in (
+        {"can_view_shadow": False},
+        {"project_access": [{"project_id": a, "access_level": "none"}]},
+    ):
+        r = await client.patch(f"{API}/members/own/access", json=body, headers=auth(adm))
+        assert r.status_code == 409, r.text
+    assert await _shadow_flag(sysdb, "own") is True
