@@ -115,8 +115,13 @@ class TokenClaims:
         )
 
 
+# Minimum seconds between forced JWKS refreshes: an unknown ``kid`` is attacker-controllable, so
+# without this floor every forged token would trigger an outbound fetch (amplification).
+JWKS_MIN_FORCED_REFRESH_SECONDS = 30.0
+
+
 class JWKSCache:
-    """Tiny in-process JWKS cache with TTL + forced refresh on key miss."""
+    """Tiny in-process JWKS cache with TTL + forced refresh on key miss (rate-limited)."""
 
     def __init__(self, url: str, ttl_seconds: int = 3600) -> None:
         self._url = url
@@ -134,6 +139,10 @@ class JWKSCache:
         self._fetched_at = time.monotonic()
 
     def get(self, *, force: bool = False) -> dict:
+        if force and not self._is_stale() and (
+            time.monotonic() - self._fetched_at < JWKS_MIN_FORCED_REFRESH_SECONDS
+        ):
+            force = False  # fetched recently: serve the cached keys
         if force or self._is_stale():
             self._refresh()
         assert self._keys is not None
