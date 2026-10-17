@@ -84,9 +84,19 @@ async def backfill_auth_org_ids(map: dict[str, str]) -> dict:  # noqa: A002 - na
     return results
 
 
+def validate_map(data) -> dict[str, str]:
+    if not isinstance(data, dict):
+        raise ValueError("input must be a JSON object {household_id: org_id}")
+    return data
+
+
 async def _main(path: str) -> int:
-    with open(path, encoding="utf-8") as fh:
-        mapping = json.load(fh)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            mapping = validate_map(json.load(fh))
+    except (OSError, ValueError) as exc:  # includes json.JSONDecodeError
+        print(f"[ERROR] {path}: {exc}", file=sys.stderr)
+        return 1
     try:
         results = await backfill_auth_org_ids(mapping)
     finally:

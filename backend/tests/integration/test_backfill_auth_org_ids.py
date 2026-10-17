@@ -93,3 +93,10 @@ async def test_invalid_org_id_is_reported(wired):
     out = await script.backfill_auth_org_ids({hid: "not-a-uuid"})
     assert out[hid]["status"] == "error"
     assert await _org_of(wired, hid) == placeholder
+
+
+def test_validate_map_rejects_non_dict():
+    for bad in (["x"], "s", None, 3):
+        with pytest.raises(ValueError):
+            script.validate_map(bad)
+    assert script.validate_map({}) == {}
