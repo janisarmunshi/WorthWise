@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.schemas.common import ORMModel
+
 
 class VaultCreate(BaseModel):
     """Create a household-owned encrypted vault entry for a project or the household."""
@@ -19,7 +21,7 @@ class VaultCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
-class VaultRead(BaseModel):
+class VaultRead(ORMModel):
     id: uuid.UUID
     household_id: uuid.UUID
     project_id: uuid.UUID | None

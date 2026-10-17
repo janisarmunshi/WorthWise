@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 
-from app.api.deps import RequestContext, require_household, require_permission
+from app.api.deps import RequestContext, require_permission
 from app.models.vault import Vault
 from app.schemas.vault import VaultCreate, VaultRead
 
@@ -14,7 +14,7 @@ router = APIRouter(tags=["vaults"])
 
 @router.get("/vaults", response_model=list[VaultRead])
 async def list_vaults(
-    ctx: RequestContext = Depends(require_household),
+    ctx: RequestContext = Depends(require_permission("vault.read")),
 ) -> list[VaultRead]:
     stmt = select(Vault).where(Vault.household_id == ctx.household_id)
     result = await ctx.db.execute(stmt)
@@ -24,7 +24,7 @@ async def list_vaults(
 @router.post("/vaults", response_model=VaultRead, status_code=status.HTTP_201_CREATED)
 async def create_vault(
     payload: VaultCreate,
-    ctx: RequestContext = Depends(require_permission("vault.read")),
+    ctx: RequestContext = Depends(require_permission("vault.manage")),
 ) -> VaultRead:
     vault = Vault(
         household_id=ctx.household_id,
