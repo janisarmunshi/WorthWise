@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Wallet } from 'lucide-react'
 import { useSession } from '@/lib/store'
+import { canSeeTab } from '@/lib/permissions'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { Login } from '@/components/Login'
 import { Accounts } from '@/components/Accounts'
@@ -93,7 +94,7 @@ export default function App() {
 
   if (!claims) return <Login />
 
-  const visibleTabs = TABS.filter((t) => t.key !== 'members' || permissions.includes('member.manage'))
+  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions))
 
   return (
     <div className="min-h-screen">

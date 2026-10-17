@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useOrgKey } from '@/lib/store'
+import { useOrgKey, useSession } from '@/lib/store'
+import { vaultAccess } from '@/lib/permissions'
 import { wwApi } from '@/lib/api'
 
 export function Vaults() {
   const qc = useQueryClient()
   const k = useOrgKey()
-  const vaults = useQuery({ queryKey: k('vaults'), queryFn: wwApi.listVaults })
+  const { canRead, canManage } = vaultAccess(useSession((st) => st.permissions))
+  const vaults = useQuery({ queryKey: k('vaults'), queryFn: wwApi.listVaults, enabled: canRead })
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
 
   const [projectId, setProjectId] = useState('')
@@ -37,8 +39,13 @@ export function Vaults() {
 
   const rows = useMemo(() => vaults.data ?? [], [vaults.data])
 
+  if (!canRead) {
+    return <p className="text-sm text-slate-500">You do not have access to the vault.</p>
+  }
+
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      {canManage && (
       <section className="bg-white rounded-xl border border-slate-200 p-4">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">New vault secret</h2>
@@ -57,8 +64,10 @@ export function Vaults() {
           <button onClick={() => create.mutate()} disabled={create.isPending} className="px-3 py-1.5 bg-emerald-600 text-white text-sm rounded-lg">
             Save secure note
           </button>
+          {create.isError && <p className="text-sm text-red-600">Could not save the secret.</p>}
         </div>
       </section>
+      )}
 
       <section className="bg-white rounded-xl border border-slate-200 p-4">
         <div className="flex items-center justify-between">
@@ -66,7 +75,8 @@ export function Vaults() {
           <span className="text-sm text-slate-500">({rows.length})</span>
         </div>
         <div className="mt-3 space-y-2">
-          {rows.length === 0 && <p className="text-sm text-slate-500">No vault entries yet.</p>}
+          {vaults.isError && <p className="text-sm text-red-600">Could not load the vault.</p>}
+          {!vaults.isError && rows.length === 0 && <p className="text-sm text-slate-500">No vault entries yet.</p>}
           {rows.map((v) => (
             <div key={v.id} className="border border-slate-100 rounded-lg p-3">
               <div className="flex items-center justify-between">
