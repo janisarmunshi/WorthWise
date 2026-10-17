@@ -202,8 +202,11 @@ def upgrade() -> None:
     for stmt in GUC_FUNCTIONS:
         op.execute(stmt)
     for table in RLS_TABLES:
-        if not _policy_exists(bind, table):
-            _record(bind, f"rls:{table}")
+        if _policy_exists(bind, table):
+            # Already live (production): leave it untouched so this is a strict no-op there
+            # rather than DROP+CREATE-ing a policy that is serving traffic.
+            continue
+        _record(bind, f"rls:{table}")
         for stmt in household_scoped_policy_sql(table):
             op.execute(stmt)
 

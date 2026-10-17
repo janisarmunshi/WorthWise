@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
 import app.models  # noqa: F401
+from app.db.rls import GUC_FUNCTIONS, household_scoped_policy_sql
 from app.core.config import settings
 from app.db.base import Base
 
@@ -28,6 +29,7 @@ pytestmark = pytest.mark.skipif(
 NEW_TABLES = ["category_budget", "payee", "rule", "instrument", "vault"]
 RLS_TABLES = ["category_budget", "payee", "rule", "instrument", "vault"]
 ENUMS = ["carryover_mode", "rule_stage"]
+PROD_RLS = ["category_budget", "payee", "rule"]
 REV_0002 = "0002_add_budget_table"
 
 
@@ -119,12 +121,23 @@ def test_upgrade_on_ahead_of_chain_db(db_url):
         with eng.begin() as c:
             c.execute(text("ALTER TABLE account ADD COLUMN opening_balance numeric(20,4) NOT NULL DEFAULT 0"))
             c.execute(text("ALTER TABLE transaction ADD COLUMN payee_id uuid REFERENCES payee(id) ON DELETE SET NULL"))
+        # production already has RLS on these three (installed manually); instrument/vault none
+        with eng.begin() as c:
+            for stmt in GUC_FUNCTIONS:
+                c.execute(text(stmt))
+            for t in PROD_RLS:
+                for stmt in household_scoped_policy_sql(t):
+                    c.execute(text(stmt))
         command.upgrade(cfg, "head")
         assert _version(eng) == _head()
         _assert_full_schema(eng)
-        # create_all had no RLS: 0003 still installs it; nothing duplicated
-        # downgrade must not remove pre-existing objects
+        # downgrade must not remove pre-existing objects, including production's policies
         command.downgrade(cfg, REV_0002)
+        pol = _policies(eng)
+        for t in PROD_RLS:
+            assert pol.get(t) == 1, (t, pol)
+        for t in ("instrument", "vault"):
+            assert t not in pol, (t, pol)
         insp = inspect(eng)
         for t in NEW_TABLES:
             assert insp.has_table(t), t
