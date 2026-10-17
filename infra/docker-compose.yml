@@ -1,0 +1,32 @@
+# Local development stack for WorthWise.
+#   docker compose -f infra/docker-compose.yml up -d
+# Then from ./backend:  cp .env.example .env  (defaults already match these services)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: worthwise
+      POSTGRES_PASSWORD: worthwise
+      POSTGRES_DB: worthwise
+    ports:
+      - "5432:5432"
+    volumes:
+      - ww_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U worthwise"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  ww_pgdata:

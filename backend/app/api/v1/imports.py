@@ -1,0 +1,200 @@
+"""CSV transaction import: POST .../preview parses + rule-applies a CSV without writing anything;
+POST .../confirm commits the (possibly user-edited) rows as posted transactions.
+
+Each imported row becomes a simple two-line transaction: the source account (asset/liability, the
+bank account the CSV came from) on one side, the row's resolved expense/income account on the
+other — direction chosen by sign of ``amount`` and each account's ``normal_balance``, mirroring how
+a real bank statement line works (a positive amount is money in, negative is money out).
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy import select
+
+from app.api.deps import RequestContext, require_permission
+from app.models.account import Account
+from app.models.enums import AccountType, EntryDirection, NormalBalance, SplitMode, TransactionStatus
+from app.models.payee import Payee
+from app.models.project import Project
+from app.models.rule import Rule
+from app.models.transaction import Transaction, TransactionLine
+from app.schemas.import_transactions import (
+    ImportConfirmRequest,
+    ImportConfirmResponse,
+    ImportPreviewResponse,
+    ImportPreviewRow,
+)
+from app.services.import_csv import ImportError_, parse_csv
+from app.services.ledger import compute_split
+from app.services.rules import apply_rules
+
+router = APIRouter(tags=["import"])
+
+
+async def _resolve_payee_and_category(ctx: RequestContext, payee_name: str) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Look up (or note as new) a payee, then run rules against it to suggest a category account."""
+    rules_result = await ctx.db.execute(
+        select(Rule).where(Rule.household_id == ctx.household_id, Rule.is_active.is_(True))
+    )
+    rules = list(rules_result.scalars().all())
+
+    payee_result = await ctx.db.execute(
+        select(Payee).where(Payee.household_id == ctx.household_id, Payee.name == payee_name)
+    )
+    payee = payee_result.scalar_one_or_none()
+
+    draft = {"payee_name": payee_name, "account_id": None, "category_account_id": None, "notes": None}
+    resolved = apply_rules(draft, rules)
+    return (payee.id if payee else None), resolved.get("category_account_id")
+
+
+@router.post("/transactions/import/preview", response_model=ImportPreviewResponse)
+async def preview_import(
+    project_id: uuid.UUID = Form(...),
+    source_account_id: uuid.UUID = Form(...),
+    currency: str = Form(...),
+    date_column: str = Form(...),
+    amount_column: str = Form(...),
+    payee_column: str = Form(...),
+    notes_column: str | None = Form(default=None),
+    date_format: str = Form(default="%Y-%m-%d"),
+    file: UploadFile = File(...),
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> ImportPreviewResponse:
+    content = await file.read()
+    try:
+        parsed_rows = parse_csv(
+            content,
+            date_column=date_column,
+            amount_column=amount_column,
+            payee_column=payee_column,
+            notes_column=notes_column,
+            date_format=date_format,
+        )
+    except ImportError_ as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    preview_rows = []
+    for row in parsed_rows:
+        _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name)
+        preview_rows.append(
+            ImportPreviewRow(
+                row_number=row.row_number,
+                date=row.date,
+                amount=row.amount,
+                payee_name=row.payee_name,
+                notes=row.notes,
+                account_id=uuid.UUID(category_account_id) if category_account_id else None,
+            )
+        )
+
+    return ImportPreviewResponse(
+        project_id=project_id,
+        source_account_id=source_account_id,
+        currency=currency.upper(),
+        rows=preview_rows,
+    )
+
+
+@router.post("/transactions/import/confirm", response_model=ImportConfirmResponse)
+async def confirm_import(
+    payload: ImportConfirmRequest,
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> ImportConfirmResponse:
+    project = (
+        await ctx.db.execute(
+            select(Project).where(
+                Project.id == payload.project_id,
+                Project.household_id == ctx.household_id,
+                Project.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
+
+    account_ids = {payload.source_account_id} | {r.account_id for r in payload.rows}
+    accounts_result = await ctx.db.execute(
+        select(Account).where(Account.id.in_(account_ids), Account.household_id == ctx.household_id)
+    )
+    accounts_by_id = {a.id: a for a in accounts_result.scalars().all()}
+    missing = account_ids - accounts_by_id.keys()
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"unknown account ids: {sorted(str(m) for m in missing)}",
+        )
+
+    source_account = accounts_by_id[payload.source_account_id]
+    if source_account.type not in (AccountType.asset, AccountType.liability):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="source_account_id must be an asset or liability account")
+
+    created = 0
+    for row in payload.rows:
+        category_account = accounts_by_id[row.account_id]
+
+        # A positive amount is money in (source account debited if asset, credited if liability);
+        # a negative amount is money out. The category line takes the opposite direction so the
+        # transaction balances.
+        money_in = row.amount >= 0
+        magnitude = abs(row.amount)
+        if source_account.normal_balance is NormalBalance.debit:
+            source_direction = EntryDirection.debit if money_in else EntryDirection.credit
+        else:
+            source_direction = EntryDirection.credit if money_in else EntryDirection.debit
+        category_direction = EntryDirection.credit if source_direction is EntryDirection.debit else EntryDirection.debit
+
+        # Ensure a payee row exists so future rule-matching/renaming has a stable id to work with.
+        payee_result = await ctx.db.execute(
+            select(Payee).where(Payee.household_id == ctx.household_id, Payee.name == row.payee_name)
+        )
+        payee = payee_result.scalar_one_or_none()
+        if payee is None:
+            payee = Payee(household_id=ctx.household_id, name=row.payee_name)
+            ctx.db.add(payee)
+            await ctx.db.flush()
+
+        split_source = compute_split(magnitude, mode=SplitMode.none)
+        split_category = compute_split(magnitude, mode=SplitMode.none)
+
+        txn = Transaction(
+            household_id=ctx.household_id,
+            project_id=payload.project_id,
+            date=row.date,
+            description=row.notes,
+            counterparty=row.payee_name,
+            payee_id=payee.id,
+            currency=payload.currency.upper(),
+            status=TransactionStatus.posted,
+            entered_by=ctx.user.id,
+        )
+        txn.lines.append(
+            TransactionLine(
+                account_id=source_account.id,
+                direction=source_direction,
+                amount=magnitude,
+                split_mode=SplitMode.none,
+                primary_amount=split_source.primary_amount,
+                shadow_amount=split_source.shadow_amount,
+                sort_order=0,
+            )
+        )
+        txn.lines.append(
+            TransactionLine(
+                account_id=category_account.id,
+                direction=category_direction,
+                amount=magnitude,
+                split_mode=SplitMode.none,
+                primary_amount=split_category.primary_amount,
+                shadow_amount=split_category.shadow_amount,
+                sort_order=1,
+            )
+        )
+        ctx.db.add(txn)
+        created += 1
+
+    await ctx.db.flush()
+    return ImportConfirmResponse(created_count=created)

@@ -1,0 +1,68 @@
+"""Application settings, loaded from environment (prefix ``WW_``) or a local ``.env`` file."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="WW_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- App ---
+    env: str = "development"
+    debug: bool = True
+    api_prefix: str = "/api/v1"
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    # --- Database ---
+    database_url: str = "postgresql+asyncpg://worthwise:worthwise@localhost:5432/worthwise"
+    database_url_sync: str = "postgresql+psycopg://worthwise:worthwise@localhost:5432/worthwise"
+    db_echo: bool = False
+
+    # --- Redis ---
+    redis_url: str = "redis://localhost:6379/0"
+
+    # --- authYantra OIDC ---
+    oidc_issuer: str = "https://auth.marketmantra.tech"
+    oidc_jwks_url: str = "https://auth.marketmantra.tech/.well-known/jwks.json"
+    oidc_audience: str = "client_aHGnlanlnPqoWo1exjQlXA"
+    oidc_client_id: str = "client_aHGnlanlnPqoWo1exjQlXA"
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = "https://worthwise.marketmantra.tech/callback"
+    # leeway (seconds) for exp/iat clock skew when verifying tokens
+    oidc_leeway: int = 30
+
+    # --- Encryption ---
+    master_key: str = ""  # base64-encoded 32-byte KEK; required outside tests
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [o.strip() for o in v.split(",") if o.strip()]
+        return v
+
+    @property
+    def is_production(self) -> bool:
+        return self.env.lower() in {"production", "prod"}
+
+    @property
+    def dev_auth_enabled(self) -> bool:
+        """Allow the ``dev:<subject>`` token shortcut (local dev/test only)."""
+        return self.env.lower() in {"development", "dev", "test", "testing"}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

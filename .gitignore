@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Secrets — backend .env holds DB passwords and the master key.
+# Frontend .env.* hold only public OIDC config (issuer, public client id, redirect) and ARE tracked.
+backend/.env
+!backend/.env.example
+
+# Local artifacts
+*.sqlite3
+*.db
+.DS_Store
+Thumbs.db

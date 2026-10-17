@@ -1,0 +1,90 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { wwApi } from '@/lib/api'
+
+export function Vaults() {
+  const qc = useQueryClient()
+  const vaults = useQuery({ queryKey: ['vaults'], queryFn: wwApi.listVaults })
+  const projects = useQuery({ queryKey: ['projects'], queryFn: wwApi.listProjects })
+
+  const [projectId, setProjectId] = useState('')
+  const [name, setName] = useState('Hosting access')
+  const [kind, setKind] = useState('credential')
+  const [value, setValue] = useState('secret-example')
+  const [details, setDetails] = useState('{"provider":"DigitalOcean","url":"https://example.com"}')
+  const [notes, setNotes] = useState('Credential')
+
+  const create = useMutation({
+    mutationFn: () => wwApi.createVault({
+      project_id: projectId || null,
+      name,
+      kind,
+      value,
+      details: safeParse(details),
+      notes,
+    }),
+    onSuccess: () => {
+      setName('Hosting access')
+      setKind('credential')
+      setValue('secret-example')
+      setDetails('{"provider":"DigitalOcean","url":"https://example.com"}')
+      setNotes('Credential')
+      qc.invalidateQueries({ queryKey: ['vaults'] })
+    },
+  })
+
+  const rows = useMemo(() => vaults.data ?? [], [vaults.data])
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className="bg-white rounded-xl border border-slate-200 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">New vault secret</h2>
+          <span className="text-xs text-slate-500">secure</span>
+        </div>
+        <div className="mt-3 grid gap-2">
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5">
+            <option value="">Household-wide</option>
+            {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+          <input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="Kind" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+          <textarea value={value} onChange={(e) => setValue(e.target.value)} rows={4} placeholder="Secret or credential" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+          <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={4} placeholder="JSON details" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Notes" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+          <button onClick={() => create.mutate()} disabled={create.isPending} className="px-3 py-1.5 bg-emerald-600 text-white text-sm rounded-lg">
+            Save secure note
+          </button>
+        </div>
+      </section>
+
+      <section className="bg-white rounded-xl border border-slate-200 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">Vault</h2>
+          <span className="text-sm text-slate-500">({rows.length})</span>
+        </div>
+        <div className="mt-3 space-y-2">
+          {rows.length === 0 && <p className="text-sm text-slate-500">No vault entries yet.</p>}
+          {rows.map((v) => (
+            <div key={v.id} className="border border-slate-100 rounded-lg p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-sm">{v.name}</span>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{v.kind}</span>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">{v.details ? JSON.stringify(v.details) : ''}</div>
+              <div className="text-[11px] text-slate-500 mt-1">{v.notes ?? ''}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function safeParse(input: string): Record<string, unknown> {
+  try {
+    return JSON.parse(input) as Record<string, unknown>
+  } catch {
+    return { raw: input }
+  }
+}

@@ -1,0 +1,10 @@
+# Node/JS projects do NOT use requirements.txt.
+# Dependencies (and exact locked versions) live in:
+#   package.json        <- declared dependencies
+#   package-lock.json   <- exact resolved versions (reproducible install)
+#
+# Install them with:
+#   npm install
+#
+# Run the dev server:
+#   npm run dev          # http://localhost:5175

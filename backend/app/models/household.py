@@ -1,0 +1,150 @@
+"""Household (tenant), membership, and roles.
+
+A household is the top-level ownership boundary: projects, accounts, instruments, vault and
+budgets all belong to one. The first user to sign up becomes its owner.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    Enum,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.enums import (
+    MemberRelationship,
+    MemberStatus,
+    ProjectAccessLevel,
+)
+
+
+class Household(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "household"
+
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app_user.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    # Required at creation — there is no system-wide default currency (see design decision).
+    base_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+
+    # Wrapped per-household data key (DEK) for envelope encryption of sensitive fields.
+    wrapped_dek: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    members: Mapped[list[HouseholdMember]] = relationship(
+        back_populates="household",
+        cascade="all, delete-orphan",
+    )
+
+
+class Role(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Household-scoped role carrying a flat list of permission strings.
+
+    Permission catalog (examples): ``transaction.create``, ``transaction.view_shadow``,
+    ``project.manage``, ``vault.read``, ``report.view``, ``instrument.manage``, ``budget.manage``.
+    """
+
+    __tablename__ = "role"
+    __table_args__ = (UniqueConstraint("household_id", "name"),)
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("household.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    permissions: Mapped[list[str]] = mapped_column(
+        ARRAY(String),
+        default=list,
+        nullable=False,
+    )
+
+
+class HouseholdMember(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "household_member"
+    __table_args__ = (UniqueConstraint("household_id", "user_id"),)
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("household.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app_user.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("role.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    relationship_type: Mapped[MemberRelationship] = mapped_column(
+        Enum(MemberRelationship, name="member_relationship"),
+        default=MemberRelationship.owner,
+        nullable=False,
+    )
+    status: Mapped[MemberStatus] = mapped_column(
+        Enum(MemberStatus, name="member_status"),
+        default=MemberStatus.active,
+        nullable=False,
+    )
+    # Household-wide default for shadow visibility; can be overridden per project below.
+    can_view_shadow: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    household: Mapped[Household] = relationship(back_populates="members")
+    role: Mapped[Role | None] = relationship()
+    project_access: Mapped[list[MemberProjectAccess]] = relationship(
+        back_populates="member",
+        cascade="all, delete-orphan",
+    )
+
+
+class MemberProjectAccess(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Per-project override of a member's access level and shadow visibility."""
+
+    __tablename__ = "member_project_access"
+    __table_args__ = (UniqueConstraint("member_id", "project_id"),)
+
+    member_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("household_member.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("project.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    access_level: Mapped[ProjectAccessLevel] = mapped_column(
+        Enum(ProjectAccessLevel, name="project_access_level"),
+        default=ProjectAccessLevel.viewer,
+        nullable=False,
+    )
+    can_view_shadow: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+    member: Mapped[HouseholdMember] = relationship(back_populates="project_access")

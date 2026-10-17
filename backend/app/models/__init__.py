@@ -1,0 +1,44 @@
+"""Model registry. Importing this package registers every table on ``Base.metadata`` so Alembic
+autogenerate and ``create_all`` see the full schema.
+"""
+
+from app.db.base import Base
+from app.models.account import Account, AccountProjectVisibility
+from app.models.budget import Budget
+from app.models.category_budget import CategoryBudget
+from app.models.currency import Currency, ExchangeRate
+from app.models.household import (
+    Household,
+    HouseholdMember,
+    MemberProjectAccess,
+    Role,
+)
+from app.models.instrument import Instrument
+from app.models.payee import Payee
+from app.models.project import Project
+from app.models.rule import Rule
+from app.models.transaction import Transaction, TransactionLine
+from app.models.user import AppUser
+from app.models.vault import Vault
+
+__all__ = [
+    "Base",
+    "Account",
+    "AccountProjectVisibility",
+    "Budget",
+    "CategoryBudget",
+    "Currency",
+    "ExchangeRate",
+    "Household",
+    "HouseholdMember",
+    "MemberProjectAccess",
+    "Role",
+    "Project",
+    "Instrument",
+    "Payee",
+    "Rule",
+    "Transaction",
+    "TransactionLine",
+    "AppUser",
+    "Vault",
+]

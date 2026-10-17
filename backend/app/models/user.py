@@ -1,0 +1,43 @@
+"""Local mirror of an authYantra identity (JIT-provisioned on first login)."""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import Boolean, ForeignKey, String
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+
+class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A WorthWise user. Authentication lives entirely in authYantra; we key on ``auth_subject``."""
+
+    __tablename__ = "app_user"
+
+    # authYantra ``sub`` claim — the stable identity key.
+    auth_subject: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+
+    email: Mapped[str | None] = mapped_column(String(320), index=True, nullable=True)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), index=True, nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+    # User preferences / defaults.
+    default_household_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("household.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    default_project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("project.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    default_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    locale: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    time_zone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # UX preference: Enter key behaves like Tab in data-entry forms.
+    enter_as_tab: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

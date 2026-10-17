@@ -1,0 +1,90 @@
+"""Projects within the active household."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+
+from app.api.deps import RequestContext, require_household, require_permission
+from app.models.project import Project
+from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+
+router = APIRouter(tags=["projects"])
+
+
+async def _get_owned_project(ctx: RequestContext, project_id: uuid.UUID) -> Project:
+    result = await ctx.db.execute(
+        select(Project).where(
+            Project.id == project_id,
+            Project.household_id == ctx.household_id,
+            Project.deleted_at.is_(None),
+        )
+    )
+    project = result.scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="project not found")
+    return project
+
+
+@router.get("/projects", response_model=list[ProjectRead])
+async def list_projects(
+    include_archived: bool = False,
+    ctx: RequestContext = Depends(require_household),
+) -> list[ProjectRead]:
+    stmt = select(Project).where(
+        Project.household_id == ctx.household_id,
+        Project.deleted_at.is_(None),
+    )
+    if not include_archived:
+        stmt = stmt.where(Project.is_archived.is_(False))
+    stmt = stmt.order_by(Project.sort_order, Project.created_at)
+    result = await ctx.db.execute(stmt)
+    return [ProjectRead.model_validate(p) for p in result.scalars().all()]
+
+
+@router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
+async def create_project(
+    payload: ProjectCreate,
+    ctx: RequestContext = Depends(require_permission("project.manage")),
+) -> ProjectRead:
+    project = Project(
+        household_id=ctx.household_id,
+        name=payload.name,
+        description=payload.description,
+        color=payload.color,
+        icon=payload.icon,
+        base_currency=payload.base_currency.upper() if payload.base_currency else None,
+        sort_order=payload.sort_order,
+    )
+    ctx.db.add(project)
+    await ctx.db.flush()
+    return ProjectRead.model_validate(project)
+
+
+@router.patch("/projects/{project_id}", response_model=ProjectRead)
+async def update_project(
+    project_id: uuid.UUID,
+    payload: ProjectUpdate,
+    ctx: RequestContext = Depends(require_permission("project.manage")),
+) -> ProjectRead:
+    project = await _get_owned_project(ctx, project_id)
+    data = payload.model_dump(exclude_unset=True)
+    if data.get("base_currency"):
+        data["base_currency"] = data["base_currency"].upper()
+    for field, value in data.items():
+        setattr(project, field, value)
+    await ctx.db.flush()
+    return ProjectRead.model_validate(project)
+
+
+@router.post("/projects/{project_id}/archive", response_model=ProjectRead)
+async def archive_project(
+    project_id: uuid.UUID,
+    ctx: RequestContext = Depends(require_permission("project.manage")),
+) -> ProjectRead:
+    project = await _get_owned_project(ctx, project_id)
+    project.is_archived = True
+    await ctx.db.flush()
+    return ProjectRead.model_validate(project)
