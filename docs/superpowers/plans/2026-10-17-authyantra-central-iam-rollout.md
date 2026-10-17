@@ -73,61 +73,25 @@ Items marked **VERIFY ON SERVER** could not be confirmed from the repos; check t
    sudo -u postgres psql -d worthwise -c "select (select count(*) from household) h, (select count(*) from account) a, (select count(*) from transaction) t;"
    ```
    (VERIFY ON SERVER: table names `account`, `transaction`.) Save the numbers.
+6. **Issuer check (gate).** authYantra's `ISSUER` must equal WorthWise's `WW_OIDC_ISSUER` exactly (scheme, host, no trailing slash); otherwise every WorthWise request fails `iss` verification after cutover:
+   ```bash
+   grep -E '^ISSUER=' /opt/authyantra/auth-service/.env
+   grep -E '^WW_OIDC_ISSUER=' /opt/worthwise/backend/.env || echo "WW_OIDC_ISSUER unset -> code default https://auth.marketmantra.tech"
+   curl -s https://auth.marketmantra.tech/.well-known/openid-configuration | python3 -c "import sys,json;print(json.load(sys.stdin)['issuer'])"
+   ```
+   Verify: all three print `https://auth.marketmantra.tech`. If `ISSUER` is missing from the AY `.env`, add `ISSUER=https://auth.marketmantra.tech` in Phase A step A4 (the code default is `http://localhost:8000`). Stop on any mismatch.
 
-## 2. Phase A: authYantra (deploy, migrate, configure; restart is last)
+## 2. Phase A: authYantra (one ordered list; do the steps in exactly this order)
 
-1. Copy changed code from the authYantra checkout on `feat/central-iam` (do not copy `.env`, `venv`, `__pycache__`, `tests`):
+Order: A1 code + console in place -> A2 install + migrate 009 -> A3 seed catalog -> A4 set `.env` (incl. `PLATFORM_ORG_ID`) -> A5 restart authYantra -> A6 app webhook PATCH + `auto_provision_org` SQL -> A7 backfill (Phase B). The old process keeps serving the old code until A5; 009 is additive, so A2 is safe under it.
+
+**A1. Copy code and the console build** (from the authYantra checkout on `feat/central-iam`; never copy `.env`, `venv`, `__pycache__`, `tests`). `config.py` **changed** on this branch (new `PLATFORM_ORG_ID` setting), so it is copied too:
    ```bash
    cd authYantra/auth-service
-   scp $SSHK main.py models.py schemas.py $VPS:/opt/authyantra/auth-service/
+   scp $SSHK main.py models.py schemas.py config.py requirements.txt $VPS:/opt/authyantra/auth-service/
    scp $SSHK -r routes services migrations scripts $VPS:/opt/authyantra/auth-service/
    ```
-   If `config.py` changed on the branch (`git diff 1dd2221 -- auth-service/config.py` is empty per the diffstat, so it should not), copy it too.
-2. On the VPS: dependencies and migration.
-   ```bash
-   cd /opt/authyantra/auth-service
-   venv/bin/pip install -r requirements.txt
-   venv/bin/python -c "import main; print('import ok')"
-   venv/bin/alembic upgrade head
-   venv/bin/alembic current
-   ```
-   Verify: `import ok`; `009_central_iam (head)`. The migration is additive; the running old process keeps serving until step 8.
-3. `.env` (`/opt/authyantra/auth-service/.env`): add the line
-   ```
-   AUTHYANTRA_WORTHWISE_CLIENT_ID=client_aHGnlanlnPqoWo1exjQlXA
-   ```
-   The scripts read this from the process environment (and accept `--client-id`), not from pydantic `.env`. Commands below pass `--client-id` explicitly so they work either way. (VERIFY ON SERVER: whether the systemd unit loads `.env` via `EnvironmentFile=`; irrelevant to the scripts since `--client-id` is passed.)
-4. Seed the role catalog. **This MUST happen before any member is added to a WorthWise org** (role validation depends on it):
-   ```bash
-   cd /opt/authyantra/auth-service
-   venv/bin/python scripts/seed_worthwise_role_catalog.py --client-id client_aHGnlanlnPqoWo1exjQlXA
-   ```
-   Idempotent. Verify: catalog rows exist for owner, admin, editor, viewer, e.g. `sudo -u postgres psql authyantra_prod -c "select count(*) from app_role_permissions"` (VERIFY ON SERVER: table name).
-5. Configure the WorthWise RegisteredApp. Generate the shared secret once and keep it for Phase C:
-   ```bash
-   python3 -c "import secrets;print(secrets.token_urlsafe(32))"      # -> <WEBHOOK_SECRET>
-   ```
-   Find the app ids:
-   ```bash
-   sudo -u postgres psql authyantra_prod -c "select id, organization_id, auto_provision_org, webhook_url from registered_apps where client_id='client_aHGnlanlnPqoWo1exjQlXA'"
-   ```
-   `id` = `<AY_APP_ID>`, `organization_id` = `<AY_PLATFORM_ORG_ID>`.
-
-   **Webhook url + secret via the API (required for the secret, which is stored Fernet-encrypted with `ENCRYPTION_KEY`, so never set it with raw SQL).** Get `<ADMIN_TOKEN>` by logging into the console as the platform admin and copying the access token from DevTools, or:
-   `curl -s -X POST https://auth.marketmantra.tech/auth/login -H 'content-type: application/json' -d '{"email":"<ADMIN_EMAIL>","password":"<ADMIN_PASSWORD>"}'` (use `/auth/mfa-challenge` if MFA is on). Then:
-   ```bash
-   curl -s -X PATCH https://auth.marketmantra.tech/orgs/<AY_PLATFORM_ORG_ID>/apps/<AY_APP_ID> \
-     -H "Authorization: Bearer <ADMIN_TOKEN>" -H 'content-type: application/json' \
-     -d '{"webhook_url":"https://worthwise.marketmantra.tech/webhooks/authyantra","webhook_secret":"<WEBHOOK_SECRET>"}'
-   ```
-   Note: this PATCH only works once the new AY code is live (the new fields); if the old process is still running it will ignore or reject them, so run it after the Phase A restart (step 8) and before Phase D, or restart AY first (it is safe: 009 is additive). Order that works: steps 1-4, restart AY (step 8), then this PATCH.
-
-   **`auto_provision_org` cannot be set via PATCH** (`RegisteredAppUpdate` has no such field). Set it with a one-off DB update (this can also carry the webhook URL; the secret must still come from the PATCH):
-   ```bash
-   sudo -u postgres psql authyantra_prod -c "update registered_apps set auto_provision_org=true, webhook_url='https://worthwise.marketmantra.tech/webhooks/authyantra' where id='<AY_APP_ID>'"
-   ```
-   Verify: re-run the select: `auto_provision_org = t`, `webhook_url` set, and `webhook_secret_encrypted is not null` (`select webhook_secret_encrypted is not null from registered_apps where id='<AY_APP_ID>'`).
-6. Rebuild and ship the console UI. **`VITE_API_URL` MUST be empty** (the local `.env` has `http://localhost:8000`, which breaks production login):
+   Console UI. **`VITE_API_URL` MUST be empty** (the local `.env` has `http://localhost:8000`, which breaks production login):
    ```bash
    cd authYantra/ui
    npm ci
@@ -135,20 +99,72 @@ Items marked **VERIFY ON SERVER** could not be confirmed from the repos; check t
    grep -rl "localhost:8000" ../auth-service/static && echo "STOP: localhost baked in"
    scp $SSHK -r ../auth-service/static $VPS:/opt/authyantra/auth-service/static.new
    ```
-   PowerShell: `$env:VITE_API_URL=""; npm run build`. Verify: no "STOP" line. On the VPS swap it in:
+   PowerShell: `$env:VITE_API_URL=""; npm run build`. Verify: no "STOP" line. On the VPS swap it in (served from disk, so it goes live now; until A5 the new console talks to the old API):
    ```bash
    cd /opt/authyantra/auth-service && mv static static.old-$TS && mv static.new static
    ```
-7. Backfill: do Phase B now (it uses the AY venv and DB, not the running process).
-8. Restart authYantra and check:
+
+**A2. Install dependencies and migrate 009** (on the VPS):
+   ```bash
+   cd /opt/authyantra/auth-service
+   venv/bin/pip install -r requirements.txt
+   venv/bin/python -c "import main; print('import ok')"
+   venv/bin/alembic upgrade head
+   venv/bin/alembic current
+   ```
+   Verify: `import ok`; `009_central_iam (head)`. (If `alembic current` was empty in pre-flight, follow the stamp procedure in section 1 step 3 first.)
+
+**A3. Seed the role catalog.** MUST happen before any member is added to a WorthWise org (role validation depends on it):
+   ```bash
+   cd /opt/authyantra/auth-service
+   venv/bin/python scripts/seed_worthwise_role_catalog.py --client-id client_aHGnlanlnPqoWo1exjQlXA
+   ```
+   Idempotent. Verify: `sudo -u postgres psql authyantra_prod -c "select role, count(*) from app_role_permissions group by 1"` lists owner, admin, editor, viewer.
+
+**A4. Set the authYantra `.env`** (`/opt/authyantra/auth-service/.env`). First look up the ids:
+   ```bash
+   # the WorthWise app and the platform org that owns it
+   sudo -u postgres psql authyantra_prod -c "select id, organization_id, auto_provision_org, webhook_url from registered_apps where client_id='client_aHGnlanlnPqoWo1exjQlXA'"
+   # which orgs hold a super_user role, and who has it
+   sudo -u postgres psql authyantra_prod -c "select o.id as org_id, o.name, u.email from roles r join organizations o on o.id = r.organization_id join user_roles ur on ur.role_id = r.id join users u on u.id = ur.user_id where r.name = 'super_user' order by o.name, u.email"
+   ```
+   `registered_apps.id` = `<AY_APP_ID>`, `registered_apps.organization_id` = `<AY_PLATFORM_ORG_ID>`. The platform admin's row in the second query must show the **same** org id. If the platform admin's `super_user` role is in a different org, stop and ask the user which org is the platform org. A `super_user` role in any other org is now inert (only `PLATFORM_ORG_ID` counts, ledger R31); list those orgs for the user, since tenants created them themselves.
+
+   Add these lines (placeholders shown; type real values only on the server):
+   ```
+   AUTHYANTRA_WORTHWISE_CLIENT_ID=client_aHGnlanlnPqoWo1exjQlXA
+   PLATFORM_ORG_ID=<AY_PLATFORM_ORG_ID>
+   ```
+   Also confirm `ISSUER=https://auth.marketmantra.tech` is present (pre-flight step 6). **Without `PLATFORM_ORG_ID` nobody is a super user after A5**: console cross-org admin and WorthWise `product_admin` go dark, and the service logs the warning `PLATFORM_ORG_ID is not set` once. `AUTHYANTRA_WORTHWISE_CLIENT_ID` is read by the scripts from the process environment (they also accept `--client-id`, which the commands here pass). (VERIFY ON SERVER: the service picks up `.env` via pydantic's `env_file` in its working dir or via systemd `EnvironmentFile=`; A5 verifies `PLATFORM_ORG_ID` arrived.)
+
+**A5. Restart authYantra and check:**
    ```bash
    sudo systemctl restart authyantra-api && sleep 2 && systemctl is-active authyantra-api
    curl -s https://auth.marketmantra.tech/health
    sudo journalctl -u authyantra-api -n 40 --no-pager
    ```
-   Verify: `active`, health 200, no tracebacks. Then do the PATCH in step 5 if not yet done.
+   Verify: `active`, health 200, no tracebacks. Log into the console as the platform admin and open another org's members page; then `journalctl` must **not** show `PLATFORM_ORG_ID is not set` (smoke 6.8 re-checks).
 
-## 3. Phase B: tenants and backfill (BEFORE new WorthWise code serves traffic)
+**A6. Configure the WorthWise RegisteredApp** (needs the new code from A5). Generate the shared secret once and keep it for Phase C:
+   ```bash
+   python3 -c "import secrets;print(secrets.token_urlsafe(32))"      # -> <WEBHOOK_SECRET>
+   ```
+   Webhook url + secret via the API (the secret is stored Fernet-encrypted with `ENCRYPTION_KEY`, so never set it with raw SQL). Get `<ADMIN_TOKEN>` by logging into the console as the platform admin and copying the access token from DevTools, or
+   `curl -s -X POST https://auth.marketmantra.tech/auth/login -H 'content-type: application/json' -d '{"email":"<ADMIN_EMAIL>","password":"<ADMIN_PASSWORD>"}'` (use `/auth/mfa-challenge` if MFA is on). Then:
+   ```bash
+   curl -s -X PATCH https://auth.marketmantra.tech/orgs/<AY_PLATFORM_ORG_ID>/apps/<AY_APP_ID> \
+     -H "Authorization: Bearer <ADMIN_TOKEN>" -H 'content-type: application/json' \
+     -d '{"webhook_url":"https://worthwise.marketmantra.tech/webhooks/authyantra","webhook_secret":"<WEBHOOK_SECRET>"}'
+   ```
+   `auto_provision_org` cannot be set via PATCH (`RegisteredAppUpdate` has no such field); set it with SQL:
+   ```bash
+   sudo -u postgres psql authyantra_prod -c "update registered_apps set auto_provision_org=true where id='<AY_APP_ID>'"
+   ```
+   Verify: `sudo -u postgres psql authyantra_prod -c "select auto_provision_org, webhook_url, webhook_secret_encrypted is not null from registered_apps where id='<AY_APP_ID>'"` -> `t | https://worthwise.marketmantra.tech/webhooks/authyantra | t`.
+
+**A7. Backfill: run Phase B now** (it uses the AY venv and DB). WorthWise is untouched so far.
+
+## 3. Phase B: tenants and backfill (Phase A step A7; BEFORE new WorthWise code serves traffic)
 
 Why (ledger Task 10): if the new WW code goes live before `household.auth_org_id` holds real org ids, the owner's first login auto-creates a duplicate household under the real org id.
 
@@ -183,14 +199,18 @@ Why (ledger Task 10): if the new WW code goes live before `household.auth_org_id
    ```
    `ww_system` is **read-only by design** (ledger R17/R24): the system session only looks up `household` by `auth_org_id` (and reads owner/member info); every write goes through the normal `ww_app` RLS session. Do not grant INSERT/UPDATE/DELETE. Grant SELECT on more tables only if the app logs a `permission denied` for a table.
    Verify: `sudo -u postgres psql -d worthwise -c "select rolname, rolbypassrls, rolsuper from pg_roles where rolname in ('ww_system','ww_app')"` -> `ww_system | t | f` and `ww_app | f | f`.
-2. Copy the WW code (from the wothWise checkout on `feat/central-iam`):
+2. **Stop WorthWise (MANDATORY; downtime starts here):**
+   ```bash
+   sudo systemctl stop worthwise-api; systemctl is-active worthwise-api   # expect: inactive
+   ```
+   Not optional: migration 0004 makes `household.auth_org_id` NOT NULL and the old code creates households without it, so a signup served by the old process after step 4 answers 500. It stays stopped until step 8 (started only after the new code, migrations, backfill and `.env` are all in place).
+   Then copy the WW code (from the wothWise checkout on `feat/central-iam`):
    ```bash
    cd wothWise/backend
    scp $SSHK -r app migrations scripts $VPS:/opt/worthwise/backend/
    scp $SSHK pyproject.toml alembic.ini $VPS:/opt/worthwise/backend/
    ```
-   The old process keeps running its already-loaded code until the restart in step 8. If you want zero chance of a half-new import, `sudo systemctl stop worthwise-api` here and accept downtime until step 8.
-3. Install dependencies and verify the import **BEFORE restarting** (the prod venv was once missing `python-multipart`):
+3. Install dependencies and verify the import **BEFORE starting** (the prod venv was once missing `python-multipart`):
    ```bash
    cd /opt/worthwise/backend
    venv/bin/pip install -e .          # or: venv/bin/pip install -r requirements.txt
@@ -198,7 +218,7 @@ Why (ledger Task 10): if the new WW code goes live before `household.auth_org_id
    venv/bin/python -c "import app.main; print('import ok')"
    ```
    Verify: `import ok`. If it raises, install the missing module and retry. Do not restart until this passes.
-4. Migrate as the schema owner `worthwise` (not `ww_app`, which cannot create tables/policies):
+4. Migrate as the schema owner `worthwise` (not `ww_app`, which cannot create tables/policies). Precondition: `systemctl is-active worthwise-api` prints `inactive` (step 2):
    ```bash
    cd /opt/worthwise/backend
    export WW_DATABASE_URL_SYNC='postgresql+psycopg://worthwise:<WW_OWNER_PASSWORD>@localhost:5432/worthwise'
@@ -228,10 +248,10 @@ Why (ledger Task 10): if the new WW code goes live before `household.auth_org_id
    WW_AUTHYANTRA_WEBHOOK_SECRET=<WEBHOOK_SECRET>
    WW_FRONTEND_BASE_URL=https://worthwise.marketmantra.tech
    ```
-   `<WEBHOOK_SECRET>` must equal the value stored on the authYantra app in Phase A step 5. `chmod 600 .env`. Re-check: `venv/bin/python -c "import app.main; print('import ok')"`.
-8. Restart WorthWise:
+   `<WEBHOOK_SECRET>` must equal the value stored on the authYantra app in Phase A step A6. `chmod 600 .env`. Re-check: `venv/bin/python -c "import app.main; print('import ok')"`.
+8. Start WorthWise (downtime ends):
    ```bash
-   sudo systemctl restart worthwise-api && sleep 2 && systemctl is-active worthwise-api
+   sudo systemctl start worthwise-api && sleep 2 && systemctl is-active worthwise-api
    curl -s http://127.0.0.1:8001/health
    sudo journalctl -u worthwise-api -n 40 --no-pager
    ```
@@ -332,7 +352,14 @@ Expected: `200` and one `audit_log` row per request (actor = admin sub, `target_
 - Counts equal the pre-flight numbers (plus any test household from 6.1):
   `sudo -u postgres psql -d worthwise -c "select (select count(*) from household) h, (select count(*) from account) a, (select count(*) from transaction) t;"`
 - `GET /api/v1/projects`, `/api/v1/accounts`, `/api/v1/transactions` as owner -> 200 with the original data.
-- No duplicate household: `select owner_user_id, count(*) from household group by 1 having count(*) > 1` returns no unexpected owner.
+- **GATE: no duplicate household.** `sudo -u postgres psql -d worthwise -c "select owner_user_id, count(*) from household group by 1 having count(*) > 1"` may return only owners that already had several households before the rollout (compare with the pre-flight data), and every `household.auth_org_id` must appear in `/tmp/org_map.json` or belong to a 6.1 test household. A new duplicate means an owner reached the new code before the backfill mapped them: **stop and roll back WorthWise (8.1/8.2)**; the rollout is not done.
+- Result: ____
+
+### 6.8 Platform super user after `PLATFORM_ORG_ID`
+- Console: log into `https://auth.marketmantra.tech` as the platform admin and open another user's org (e.g. the 6.1 org): the members page loads, not "Organization admin access required".
+- WorthWise: sign in as the platform admin and decode the access token (`<PA_ACCESS>` from DevTools):
+  `python3 -c "import sys,json,base64;p=sys.argv[1].split('.')[1];print(json.loads(base64.urlsafe_b64decode(p+'='*(-len(p)%4))).get('product_admin'))" <PA_ACCESS>` -> `True`; 6.6 act-as -> `200`.
+- Negative: decode a tenant owner's token (the 6.1 user) -> `None`; `curl -s -o /dev/null -w "%{http_code}\n" -X POST https://auth.marketmantra.tech/roles/<THEIR_ORG_ID> -H "Authorization: Bearer <TENANT_OWNER_ACCESS>" -H 'content-type: application/json' -d '{"name":"super_user"}'` -> `403`.
 - Result: ____
 
 ## 7. Post-flight
@@ -342,11 +369,11 @@ Expected: `200` and one `audit_log` row per request (actor = admin sub, `target_
 3. `systemctl is-enabled authyantra-api worthwise-api` -> `enabled`; health 200 on both domains.
 4. Remove scratch files: `shred -u /tmp/households.json /tmp/org_map.json; rm -rf /tmp/ww-dist-$TS`. Keep the DB dumps and `backup-$TS` dirs for at least a week.
 5. Fill the Result lines in section 6 and commit: `docs: central IAM rollout runbook with acceptance results`.
-6. Tell the user the known open items (ledger R8/R23): vault encryption-at-rest and the reports shadow-amount leak are still live (Project B); account/budget/instrument/vault lists are still household-wide for restricted members. Local dev now needs `WW_DEV_AUTH_BYPASS=true` in `backend/.env`.
+6. Tell the user the known open items (ledger R8/R23): vault encryption-at-rest and the reports shadow-amount leak are still live (Project B); account/budget/instrument/vault lists are still household-wide for restricted members. Local dev now needs `WW_DEV_AUTH_BYPASS=true` in `backend/.env`. Every existing WorthWise session must sign in once more after cutover (old unbound refresh tokens are now `invalid_grant` at `/oauth/token`, ledger R33).
 
 ## 8. Rollback
 
-Decide fast: if 6.1 or 6.7 fails for the owner, roll back WorthWise first (8.1, 8.2). authYantra's changes are additive and can usually stay.
+Decide fast: if 6.1 or 6.7 (including its duplicate-household gate) fails, roll back WorthWise first (8.1, 8.2). authYantra's changes are additive and can usually stay.
 
 ### 8.1 WorthWise code and SPA
 ```bash
