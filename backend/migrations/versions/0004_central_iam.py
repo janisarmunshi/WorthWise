@@ -63,7 +63,18 @@ def upgrade() -> None:
         op.add_column("household", _uuid("auth_org_id", nullable=True))
         _record(bind, "column:household.auth_org_id")
         hh_cols = {c["name"]: c for c in sa.inspect(bind).get_columns("household")}
+    # Production runs this as the non-superuser table owner and household has FORCE ROW LEVEL
+    # SECURITY, so without lifting FORCE the UPDATE sees no rows (no RLS GUCs are set) and the
+    # NOT NULL step fails. Lift it for this one statement; DDL is transactional, so FORCE is
+    # never off outside this migration's transaction.
+    forced = bool(
+        bind.execute(sa.text("SELECT relforcerowsecurity FROM pg_class WHERE oid = 'household'::regclass")).scalar()
+    )
+    if forced:
+        op.execute("ALTER TABLE household NO FORCE ROW LEVEL SECURITY")
     op.execute("UPDATE household SET auth_org_id = gen_random_uuid() WHERE auth_org_id IS NULL")
+    if forced:
+        op.execute("ALTER TABLE household FORCE ROW LEVEL SECURITY")
     if hh_cols["auth_org_id"]["nullable"]:
         op.alter_column("household", "auth_org_id", nullable=False)
     if not any(

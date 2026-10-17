@@ -212,6 +212,71 @@ def test_existing_household_gets_placeholder_auth_org_id(db_url):
         eng.dispose()
 
 
+def test_placeholder_backfill_as_non_superuser_owner_under_forced_rls(db_url):
+    """Production: migrations run as the non-superuser schema owner and household has FORCE RLS.
+
+    The placeholder UPDATE must still reach every row (it used to match none, so the NOT NULL
+    step failed), and FORCE RLS must be back in place afterwards.
+    """
+    from app.db.rls import SPECIAL_POLICIES
+
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0003)
+    owner = f"ww_mig_owner_{uuid.uuid4().hex[:8]}"
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:
+            for stmt in GUC_FUNCTIONS:
+                c.execute(text(stmt))
+            for stmt in SPECIAL_POLICIES:
+                c.execute(text(stmt))
+            uid, h1 = uuid.uuid4(), uuid.uuid4()
+            c.execute(
+                text("INSERT INTO app_user (id, auth_subject, email_verified, enter_as_tab) VALUES (:i, :s, false, true)"),
+                {"i": uid, "s": "sub-rls"},
+            )
+            c.execute(
+                text("INSERT INTO household (id, name, owner_user_id, base_currency) VALUES (:i, 'A', :o, 'USD')"),
+                {"i": h1, "o": uid},
+            )
+            # hand everything to a non-superuser owner, like the production `worthwise` role
+            c.execute(text(f"CREATE ROLE {owner} LOGIN PASSWORD 'pw' NOSUPERUSER NOBYPASSRLS"))
+            c.execute(text(f"ALTER SCHEMA public OWNER TO {owner}"))
+            c.execute(text(f"""
+                DO $$ DECLARE r record; BEGIN
+                  FOR r IN SELECT c.relname, c.relkind FROM pg_class c
+                           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','S','v') LOOP
+                    EXECUTE format('ALTER %s %I OWNER TO {owner}',
+                                   CASE r.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END, r.relname);
+                  END LOOP;
+                  FOR r IN SELECT t.typname FROM pg_type t
+                           WHERE t.typnamespace = 'public'::regnamespace AND t.typtype = 'e' LOOP
+                    EXECUTE format('ALTER TYPE %I OWNER TO {owner}', r.typname);
+                  END LOOP;
+                  FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p
+                           WHERE p.pronamespace = 'public'::regnamespace LOOP
+                    EXECUTE format('ALTER FUNCTION %s OWNER TO {owner}', r.sig);
+                  END LOOP;
+                END $$;
+            """))
+        owner_url = make_url(db_url).set(username=owner, password="pw").render_as_string(hide_password=False)
+        settings.database_url_sync = owner_url  # db_url fixture's monkeypatch restores it
+        command.upgrade(cfg, "head")
+        with eng.connect() as c:
+            vals = c.execute(text("SELECT auth_org_id FROM household")).scalars().all()
+            forced = c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE relname = 'household'")).scalar_one()
+        assert len(vals) == 1 and None not in vals
+        assert forced is True
+        assert _version(eng) == _head()
+    finally:
+        eng.dispose()
+        admin = create_engine(make_url(TEST_DB_URL).set(drivername="postgresql+psycopg"), isolation_level="AUTOCOMMIT")
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{make_url(db_url).database}" WITH (FORCE)'))
+            c.execute(text(f"DROP ROLE IF EXISTS {owner}"))
+        admin.dispose()
+
+
 def test_upgrade_ahead_of_chain_keeps_central_iam_on_downgrade(db_url):
     cfg = _cfg()
     command.upgrade(cfg, REV_0002)
