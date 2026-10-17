@@ -28,10 +28,12 @@ HOUSEHOLD_SCOPED_TABLES = [
     "account",
     "exchange_rate",
     "transaction",
-    "category_budget",  # NOTE: no table-creation migration exists yet either — see budget's.
+    "category_budget",
     "budget",
     "payee",
     "rule",
+    "instrument",
+    "vault",
 ]
 
 GUC_FUNCTIONS = [

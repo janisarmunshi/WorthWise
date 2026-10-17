@@ -7,16 +7,14 @@ from alembic import op
 from app.db.rls import GUC_FUNCTIONS, SPECIAL_POLICIES, household_scoped_policy_sql
 
 # Tables that exist by the end of the 0001 baseline migration. Later migrations that add new
-# household-scoped tables (e.g. 0002_add_budget_table) install their own RLS policy inline,
-# scoped to just that table, rather than through these baseline-only helpers.
+# household-scoped tables (0002_add_budget_table, 0003_catchup) install their own RLS policy,
+# scoped to just their tables, rather than through these baseline-only helpers.
 BASELINE_HOUSEHOLD_SCOPED_TABLES = [
     "project",
     "role",
     "account",
     "exchange_rate",
     "transaction",
-    "payee",
-    "rule",
 ]
 
 
