@@ -153,6 +153,19 @@ def test_non_string_org_role_is_token_error():
         verify_access_token(sign(org_role=5))
 
 
+def test_overlong_org_role_is_token_error():
+    assert verify_access_token(sign(org_role="r" * 32)).org_role == "r" * 32
+    with pytest.raises(TokenError, match="malformed org_role"):
+        verify_access_token(sign(org_role="r" * 33))
+
+
+def test_overlong_dev_org_role_is_token_error(monkeypatch):
+    monkeypatch.setattr(settings, "env", "development")
+    monkeypatch.setattr(settings, "dev_auth_bypass", True)
+    with pytest.raises(TokenError, match="malformed org_role"):
+        verify_access_token(f"dev:u:u@x:{uuid.uuid4()}:{'r' * 33}")
+
+
 # --- dev bypass -------------------------------------------------------------------------
 
 

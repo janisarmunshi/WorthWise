@@ -46,6 +46,10 @@ DEV_ROLE_PERMISSIONS: dict[str, list[str]] = {
 }
 
 
+# Matches ``household_member.org_role`` (String(32)).
+MAX_ORG_ROLE_LEN = 32
+
+
 @dataclass(frozen=True)
 class TokenClaims:
     """The subset of OIDC claims WorthWise relies on."""
@@ -69,7 +73,9 @@ class TokenClaims:
         if not subject or not isinstance(subject, str):
             raise TokenError("missing sub")
         org_role = payload.get("org_role")
-        if org_role is not None and not isinstance(org_role, str):
+        if org_role is not None and (
+            not isinstance(org_role, str) or len(org_role) > MAX_ORG_ROLE_LEN
+        ):
             raise TokenError("malformed org_role claim")
 
         raw_org = payload.get("org_id")

@@ -105,6 +105,9 @@ async def get_context(
         async with session.begin():
             # Revocation first: a revoked token must never (re)create a membership row.
             await _check_revocation(session, claims, target_org)
+            if acting_as and claims.org_id is not None and claims.org_id != target_org:
+                # A revoked admin session (home org) must not keep acting-as anywhere.
+                await _check_revocation(session, claims, claims.org_id)
             if not acting_as and claims.org_role is None:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -130,17 +133,9 @@ async def get_context(
 
             member: HouseholdMember | None = None
             if acting_as:
-                session.add(
-                    AuditLog(
-                        household_id=household_id,
-                        actor_sub=claims.subject,
-                        action="act_as",
-                        method=request.method[:10],
-                        path=request.url.path[:500],
-                        target_org_id=target_org,
-                    )
-                )
-                await session.flush()
+                # Committed in its own transaction BEFORE the route runs, so a request that
+                # later fails (and rolls this one back) is still audited.
+                await _write_act_as_audit(request, claims, household_id, user_id, target_org)
             else:
                 assert claims.org_role is not None
                 member = await _upsert_member(session, household_id, user_id, claims.org_role)
@@ -152,6 +147,31 @@ async def get_context(
                 household_id=household_id,
                 permissions=claims.permissions,
                 acting_as=acting_as,
+            )
+
+
+async def _write_act_as_audit(
+    request: Request,
+    claims: TokenClaims,
+    household_id: uuid.UUID,
+    user_id: uuid.UUID,
+    target_org: uuid.UUID,
+) -> None:
+    """Insert and commit one ``act_as`` audit row on a short-lived RLS (app-role) session."""
+    async with SessionFactory() as audit_session:
+        async with audit_session.begin():
+            await set_rls_context(
+                audit_session, household_id=str(household_id), user_id=str(user_id)
+            )
+            audit_session.add(
+                AuditLog(
+                    household_id=household_id,
+                    actor_sub=claims.subject,
+                    action="act_as",
+                    method=request.method[:10],
+                    path=request.url.path[:500],
+                    target_org_id=target_org,
+                )
             )
 
 

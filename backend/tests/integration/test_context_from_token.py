@@ -423,6 +423,50 @@ async def test_product_admin_act_as_is_audited(env):
     assert await _member(sysdb, org, "padmin") is None
 
 
+async def test_product_admin_failed_request_is_still_audited(env):
+    client, sysdb, _ = env
+    org = uuid.uuid4()
+    assert (await _get(client, dev("own14", org, "owner"))).status_code == 200
+    admin = signed("padmin4", org_id=uuid.uuid4(), product_admin=True)
+    hdr = {"X-Act-As-Org": str(org)}
+
+    r = await client.post(f"{API}/projects", json={"name": ""}, headers=auth(admin, **hdr))
+    assert r.status_code == 422
+    assert await _count(sysdb, AuditLog) == 1
+
+    r = await client.patch(
+        f"{API}/projects/{uuid.uuid4()}", json={"name": "x"}, headers=auth(admin, **hdr)
+    )
+    assert r.status_code == 404
+    async with sysdb() as s:
+        rows = (await s.execute(select(AuditLog).order_by(AuditLog.created_at))).scalars().all()
+    assert len(rows) == 2
+    assert {(row.method, row.actor_sub, row.target_org_id) for row in rows} == {
+        ("POST", "padmin4", org),
+        ("PATCH", "padmin4", org),
+    }
+
+
+async def test_product_admin_revoked_in_home_org_cannot_act_as(env):
+    client, sysdb, _ = env
+    org = uuid.uuid4()
+    home = uuid.uuid4()
+    assert (await _get(client, dev("own15", org, "owner"))).status_code == 200
+    iat = int(time.time()) - 60
+    admin = signed("padmin5", org_id=home, product_admin=True, iat=iat)
+    hdr = {"X-Act-As-Org": str(org)}
+    assert (await _get(client, admin, **hdr)).status_code == 200
+
+    await _exec(
+        sysdb,
+        "INSERT INTO token_revocation (sub, org_id, not_before) VALUES (:s, :o, :nb)",
+        {"s": "padmin5", "o": home, "nb": datetime.fromtimestamp(iat + 1, UTC)},
+    )
+    r = await _get(client, admin, **hdr)
+    assert r.status_code == 401 and r.json()["detail"] == "token revoked"
+    assert await _count(sysdb, AuditLog) == 1  # the revoked attempt wrote nothing
+
+
 async def test_product_admin_act_as_unknown_org_404(env):
     client, sysdb, _ = env
     admin = signed("padmin2", product_admin=True)
