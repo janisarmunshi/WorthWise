@@ -34,6 +34,7 @@ router = APIRouter(tags=["transactions"])
 
 
 async def _load_transaction(ctx: RequestContext, txn_id: uuid.UUID) -> Transaction:
+    """The txn, or 404 if it is absent or in a project the caller has no access to."""
     result = await ctx.db.execute(
         select(Transaction)
         .where(
@@ -44,7 +45,7 @@ async def _load_transaction(ctx: RequestContext, txn_id: uuid.UUID) -> Transacti
         .options(selectinload(Transaction.lines))
     )
     txn = result.scalar_one_or_none()
-    if txn is None:
+    if txn is None or not ctx.can_access_project(txn.project_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="transaction not found")
     return txn
 
@@ -83,6 +84,7 @@ async def create_transaction(
     ).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
+    ctx.require_project_write(project.id)
 
     await _validate_accounts(ctx, payload.lines)
 
@@ -154,6 +156,9 @@ async def list_transactions(
     )
     if project_id is not None:
         stmt = stmt.where(Transaction.project_id == project_id)
+    accessible = ctx.accessible_project_ids()
+    if accessible is not None:
+        stmt = stmt.where(Transaction.project_id.in_(accessible))
     if date_from is not None:
         stmt = stmt.where(Transaction.date >= date_from)
     if date_to is not None:
@@ -185,6 +190,7 @@ async def post_transaction(
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
+    ctx.require_project_write(txn.project_id)
     if txn.status is TransactionStatus.void:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="cannot post a void txn")
     _assert_balanced_or_422(txn.lines)
@@ -201,6 +207,7 @@ async def void_transaction(
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
+    ctx.require_project_write(txn.project_id)
     txn.status = TransactionStatus.void
     await ctx.db.flush()
     return TransactionRead.from_transaction(

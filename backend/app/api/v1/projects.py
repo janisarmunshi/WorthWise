@@ -39,6 +39,9 @@ async def list_projects(
     )
     if not include_archived:
         stmt = stmt.where(Project.is_archived.is_(False))
+    accessible = ctx.accessible_project_ids()
+    if accessible is not None:
+        stmt = stmt.where(Project.id.in_(accessible))
     stmt = stmt.order_by(Project.sort_order, Project.created_at)
     result = await ctx.db.execute(stmt)
     return [ProjectRead.model_validate(p) for p in result.scalars().all()]

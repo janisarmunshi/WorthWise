@@ -16,134 +16,23 @@ a fixed ``iat`` or no ``org_role``. Both go through the real ``get_claims``.
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 import uuid
 from datetime import UTC, datetime
 
-import httpx
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from jose import jwk, jwt
-from sqlalchemy import event, func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import func, select, text
 
-import app.models  # noqa: F401  (register all tables)
 from app.api import deps
 from app.core import db as core_db
-from app.core import security
-from app.core.config import settings
-from app.db.base import Base
-from app.db.rls import all_rls_statements
-from app.main import app as fastapi_app
 from app.models.audit_log import AuditLog
 from app.models.household import Household, HouseholdMember, MemberProjectAccess
 from app.models.user import AppUser
-
-TEST_DB_URL = os.getenv("WW_TEST_DATABASE_URL")
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
 )
-
-API = settings.api_prefix
-KID = "ctx-test-kid"
-
-_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-_PRIV_PEM = _key.private_bytes(
-    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-).decode()
-_PUB_PEM = _key.public_key().public_bytes(
-    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-)
-_JWK = {
-    k: (v.decode() if isinstance(v, bytes) else v)
-    for k, v in jwk.construct(_PUB_PEM, "RS256").to_dict().items()
-}
-_JWK.update(kid=KID, use="sig")
-
-
-def signed(
-    sub: str,
-    *,
-    org_id=None,
-    org_role=None,
-    permissions=(),
-    product_admin=False,
-    iat: int | None = None,
-) -> str:
-    now = int(time.time())
-    payload = {
-        "sub": sub,
-        "email": f"{sub}@example.com",
-        "email_verified": True,
-        "name": sub,
-        "type": "access",
-        "iss": settings.oidc_issuer,
-        "aud": settings.oidc_audience,
-        "iat": iat if iat is not None else now,
-        "exp": now + 600,
-        "permissions": list(permissions),
-        "product_admin": product_admin,
-    }
-    if org_id is not None:
-        payload["org_id"] = str(org_id)
-    if org_role is not None:
-        payload["org_role"] = org_role
-    return jwt.encode(payload, _PRIV_PEM, algorithm="RS256", headers={"kid": KID})
-
-
-def dev(sub: str, org: uuid.UUID, role: str) -> str:
-    return f"dev:{sub}:{sub}@example.com:{org}:{role}"
-
-
-def auth(token: str, **extra: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}", **extra}
-
-
-@pytest.fixture
-async def env(monkeypatch):
-    admin_eng = create_async_engine(TEST_DB_URL, future=True)
-    async with admin_eng.begin() as conn:
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
-        await conn.run_sync(Base.metadata.create_all)
-        for stmt in all_rls_statements():
-            await conn.execute(text(stmt))
-        await conn.execute(
-            text(
-                "DO $$ BEGIN "
-                "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_app') THEN "
-                "CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; END $$;"
-            )
-        )
-        await conn.execute(text("GRANT USAGE ON SCHEMA public TO ww_app"))
-        await conn.execute(
-            text("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ww_app")
-        )
-        await conn.execute(text("GRANT ww_app TO CURRENT_USER"))
-
-    # Request sessions run as ww_app so RLS is enforced.
-    app_eng = create_async_engine(TEST_DB_URL, future=True)
-
-    @event.listens_for(app_eng.sync_engine, "connect")
-    def _as_ww_app(dbapi_conn, _record):
-        dbapi_conn.run_async(lambda c: c.execute("SET ROLE ww_app"))
-
-    app_sessions = async_sessionmaker(app_eng, expire_on_commit=False, class_=AsyncSession)
-    sys_sessions = async_sessionmaker(admin_eng, expire_on_commit=False, class_=AsyncSession)
-    monkeypatch.setattr(deps, "SessionFactory", app_sessions)
-    monkeypatch.setattr(core_db, "SystemSessionFactory", sys_sessions)
-    monkeypatch.setattr(settings, "dev_auth_bypass", True)
-    monkeypatch.setattr(settings, "env", "test")
-    monkeypatch.setattr(security._jwks_cache, "get", lambda force=False: {"keys": [_JWK]})
-
-    transport = httpx.ASGITransport(app=fastapi_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client, sys_sessions, app_sessions
-    await app_eng.dispose()
-    await admin_eng.dispose()
 
 
 async def _scalar(sessions, stmt):

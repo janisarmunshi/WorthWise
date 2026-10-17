@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     oidc_leeway: int = 30
 
     authyantra_base_url: str = "https://auth.marketmantra.tech"
+    # authYantra's admin console (where org members and roles are managed) and WorthWise's own
+    # SPA origin; together they build the Members page's "Manage in authYantra" link.
+    authyantra_console_url: str = "https://auth.marketmantra.tech"
+    frontend_base_url: str = "https://worthwise.marketmantra.tech"
     authyantra_webhook_secret: str = ""
 
     # Local-dev only: enables the ``dev:<sub>`` token shortcut (also requires a dev/test env).

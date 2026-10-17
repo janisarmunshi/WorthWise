@@ -13,6 +13,7 @@ from app.api.v1 import (
     imports,
     instruments,
     me,
+    members,
     payees,
     projects,
     reports,
@@ -23,6 +24,7 @@ from app.api.v1 import (
 
 api_router = APIRouter()
 api_router.include_router(me.router)
+api_router.include_router(members.router)
 api_router.include_router(households.router)
 api_router.include_router(projects.router)
 api_router.include_router(accounts.router)

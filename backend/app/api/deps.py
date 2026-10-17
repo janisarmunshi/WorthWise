@@ -31,7 +31,7 @@ from sqlalchemy.orm import selectinload
 from app.core.db import SessionFactory, set_rls_context, system_session
 from app.core.security import TokenClaims, TokenError, verify_access_token
 from app.models.audit_log import AuditLog
-from app.models.enums import MemberRelationship, MemberStatus
+from app.models.enums import MemberRelationship, MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember
 from app.models.token_revocation import TokenRevocation
 from app.models.user import AppUser
@@ -39,16 +39,31 @@ from app.services.provisioning import create_household, get_or_create_user
 
 ACT_AS_HEADER = "X-Act-As-Org"
 
+# Org roles that see (and may write to) every project regardless of ``member_project_access``.
+ALL_PROJECTS_ROLES = frozenset({"owner", "admin"})
 
-def get_claims(authorization: str | None = Header(default=None)) -> TokenClaims:
-    """Extract and verify the bearer access token."""
+# Ordering of per-project access levels (``none`` grants nothing).
+_ACCESS_RANK = {
+    ProjectAccessLevel.none: 0,
+    ProjectAccessLevel.viewer: 1,
+    ProjectAccessLevel.editor: 2,
+    ProjectAccessLevel.manager: 3,
+}
+
+
+def get_bearer(authorization: str | None = Header(default=None)) -> str:
+    """The raw bearer token from the ``Authorization`` header (401 if absent)."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="missing bearer token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = authorization.split(" ", 1)[1].strip()
+    return authorization.split(" ", 1)[1].strip()
+
+
+def get_claims(token: str = Depends(get_bearer)) -> TokenClaims:
+    """Extract and verify the bearer access token."""
     try:
         return verify_access_token(token)
     except TokenError as exc:
@@ -68,9 +83,51 @@ class RequestContext:
     permissions: frozenset[str] = field(default_factory=frozenset)
     # True when a product admin is acting-as an organization via ``X-Act-As-Org``.
     acting_as: bool = False
+    # The authYantra organization the request is scoped to (the household's ``auth_org_id``).
+    org_id: uuid.UUID | None = None
 
     def has_permission(self, permission: str) -> bool:
         return self.acting_as or permission in self.permissions
+
+    @property
+    def sees_all_projects(self) -> bool:
+        """Owners/admins and acting-as product admins bypass per-project grants."""
+        if self.acting_as:
+            return True
+        return self.member is not None and self.member.org_role in ALL_PROJECTS_ROLES
+
+    def accessible_project_ids(
+        self, min_level: ProjectAccessLevel | None = None
+    ) -> set[uuid.UUID] | None:
+        """Projects the caller may access at ``min_level`` or above; ``None`` means all.
+
+        With no ``min_level``, any grant above ``none`` counts (i.e. at least ``viewer``).
+        """
+        if self.sees_all_projects:
+            return None
+        if self.member is None:
+            return set()
+        floor = _ACCESS_RANK[min_level] if min_level is not None else 1
+        floor = max(floor, 1)
+        return {
+            access.project_id
+            for access in self.member.project_access
+            if _ACCESS_RANK[access.access_level] >= floor
+        }
+
+    def can_access_project(
+        self, project_id: uuid.UUID, min_level: ProjectAccessLevel | None = None
+    ) -> bool:
+        ids = self.accessible_project_ids(min_level)
+        return ids is None or project_id in ids
+
+    def require_project_write(self, project_id: uuid.UUID) -> None:
+        """403 unless the caller is owner/admin or holds ``editor``/``manager`` on the project."""
+        if not self.can_access_project(project_id, ProjectAccessLevel.editor):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="no write access to this project",
+            )
 
     def can_view_shadow(self, project_id: uuid.UUID | None = None) -> bool:
         """Effective shadow visibility = token permission AND member/project flag."""
@@ -147,6 +204,7 @@ async def get_context(
                 household_id=household_id,
                 permissions=claims.permissions,
                 acting_as=acting_as,
+                org_id=target_org,
             )
 
 

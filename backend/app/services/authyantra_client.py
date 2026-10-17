@@ -1,0 +1,71 @@
+"""Thin client for the authYantra API, called with the caller's own bearer token.
+
+WorthWise holds no service credential for authYantra: the org roster is fetched by forwarding the
+caller's WorthWise access token, which authYantra's internal verifier accepts (``type=access``,
+``aud`` ignored) and authorizes with its own org-admin check.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import httpx
+
+from app.core.config import settings
+
+DEFAULT_TIMEOUT = 5.0
+
+
+class AuthYantraError(Exception):
+    """authYantra rejected the caller (401/403); ``status_code`` is the upstream status."""
+
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"authYantra returned {status_code}")
+        self.status_code = status_code
+
+
+class AuthYantraUnavailable(Exception):
+    """authYantra could not be reached, timed out, or answered with an unusable response."""
+
+
+class AuthYantraClient:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self._transport = transport
+
+    async def list_org_members(self, org_id: uuid.UUID, bearer: str) -> list[dict]:
+        """``GET /orgs/{org_id}/members`` as the caller; returns authYantra's member dicts."""
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.base_url, timeout=self.timeout, transport=self._transport
+            ) as client:
+                response = await client.get(
+                    f"/orgs/{org_id}/members",
+                    headers={"Authorization": f"Bearer {bearer}"},
+                )
+        except httpx.HTTPError as exc:  # connect errors, timeouts, protocol errors
+            raise AuthYantraUnavailable(str(exc)) from exc
+
+        if response.status_code in (401, 403):
+            raise AuthYantraError(response.status_code)
+        if response.status_code != 200:
+            raise AuthYantraUnavailable(f"authYantra returned {response.status_code}")
+        try:
+            members = response.json()
+        except ValueError as exc:
+            raise AuthYantraUnavailable("authYantra returned invalid JSON") from exc
+        if not isinstance(members, list) or not all(isinstance(m, dict) for m in members):
+            raise AuthYantraUnavailable("authYantra returned an unexpected payload")
+        return members
+
+
+def get_authyantra_client() -> AuthYantraClient:
+    """FastAPI dependency; tests override it with a ``MockTransport``-backed client."""
+    return AuthYantraClient(settings.authyantra_base_url)
