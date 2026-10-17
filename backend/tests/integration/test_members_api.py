@@ -333,3 +333,13 @@ async def test_patch_owner_access_is_409(env):
         r = await client.patch(f"{API}/members/own/access", json=body, headers=auth(adm))
         assert r.status_code == 409, r.text
     assert await _shadow_flag(sysdb, "own") is True
+
+
+async def test_demoted_owner_loses_can_view_shadow(env):
+    client, sysdb, _ = env
+    org, _own, _ed, *_ = await _setup(client)
+    r = await client.get(f"{API}/projects", headers=auth(dev("ed", org, "owner")))
+    assert r.status_code == 200 and await _shadow_flag(sysdb, "ed") is True
+    r = await client.get(f"{API}/projects", headers=auth(dev("ed", org, "editor")))
+    assert r.status_code == 200, r.text
+    assert await _shadow_flag(sysdb, "ed") is False
