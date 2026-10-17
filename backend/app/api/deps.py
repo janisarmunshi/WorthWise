@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC
 
 from fastapi import Depends, Header, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +34,7 @@ from app.core.security import TokenClaims, TokenError, verify_access_token
 from app.models.audit_log import AuditLog
 from app.models.enums import MemberRelationship, MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember
-from app.models.token_revocation import TokenRevocation
+from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
 from app.services.provisioning import create_household, get_or_create_user
 
@@ -163,10 +163,7 @@ async def get_context(
     async with SessionFactory() as session:
         async with session.begin():
             # Revocation first: a revoked token must never (re)create a membership row.
-            await _check_revocation(session, claims, target_org)
-            if acting_as and claims.org_id is not None and claims.org_id != target_org:
-                # A revoked admin session (home org) must not keep acting-as anywhere.
-                await _check_revocation(session, claims, claims.org_id)
+            await _check_revocation(session, claims, target_org, acting_as=acting_as)
             if not acting_as and claims.org_role is None:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -177,7 +174,7 @@ async def get_context(
             user_id = user.id
             await set_rls_context(session, household_id=None, user_id=str(user_id))
 
-            household = await _lookup_household(target_org)
+            household = await lookup_household(target_org)
             if household is None:
                 if acting_as:
                     raise HTTPException(
@@ -266,25 +263,50 @@ def _resolve_target_org(request: Request, claims: TokenClaims) -> tuple[uuid.UUI
 
 
 async def _check_revocation(
-    session: AsyncSession, claims: TokenClaims, target_org: uuid.UUID
+    session: AsyncSession,
+    claims: TokenClaims,
+    target_org: uuid.UUID,
+    *,
+    acting_as: bool = False,
 ) -> None:
-    """401 if the token was issued strictly before the (sub, org) revocation marker.
+    """401 if the token was issued strictly before the latest applicable revocation marker.
 
-    Compared in whole UTC seconds (``not_before`` truncated): ``iat == not_before`` stays valid.
+    One query takes the max ``not_before`` over:
+
+    * ``(sub, target_org)``: this user in this org (member removed / role changed);
+    * ``(sub, USER_WIDE_ORG)``: this user everywhere (user blocked / deleted);
+    * ``(ORG_WIDE_SUB, org)``: everyone in the org (org deleted).
+
+    The org-wide marker applies to the token's own org. When a product admin is acting-as, the
+    target org's org-wide marker is skipped (support may still enter a deleted org, matching the
+    inactive-household rule in ``get_context``), but the admin's home org is covered with both its
+    per-user and its org-wide marker, so a revoked admin session cannot keep acting-as anywhere.
+
+    ``not_before`` is written as a whole second (ceiling of the event time) and ``iat`` is whole
+    seconds, so the strict ``iat < not_before`` lets ``iat == not_before`` through.
     """
-    not_before = (
-        await session.execute(
-            select(TokenRevocation.not_before).where(
-                TokenRevocation.sub == claims.subject,
-                TokenRevocation.org_id == target_org,
-            )
+    user_orgs = {target_org, USER_WIDE_ORG}
+    org_wide_orgs: set[uuid.UUID] = set() if acting_as else {target_org}
+    if acting_as and claims.org_id is not None:
+        user_orgs.add(claims.org_id)
+        org_wide_orgs.add(claims.org_id)
+    criteria = and_(TokenRevocation.sub == claims.subject, TokenRevocation.org_id.in_(user_orgs))
+    if org_wide_orgs:
+        criteria = or_(
+            criteria,
+            and_(
+                TokenRevocation.sub == ORG_WIDE_SUB,
+                TokenRevocation.org_id.in_(org_wide_orgs),
+            ),
         )
+    not_before = (
+        await session.execute(select(func.max(TokenRevocation.not_before)).where(criteria))
     ).scalar_one_or_none()
     if not_before is None:
         return
     if not_before.tzinfo is None:
         not_before = not_before.replace(tzinfo=UTC)
-    if claims.iat < int(not_before.timestamp()):
+    if claims.iat < not_before.timestamp():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="token revoked",
@@ -292,7 +314,7 @@ async def _check_revocation(
         )
 
 
-async def _lookup_household(org_id: uuid.UUID) -> HouseholdRef | None:
+async def lookup_household(org_id: uuid.UUID) -> HouseholdRef | None:
     """Find the household bound to ``org_id`` on the system (RLS-bypassing) connection.
 
     Under the RLS app role the household is invisible to a member on their first request (no
@@ -337,7 +359,7 @@ async def _create_household_for_org(
             )
             return household.id
     except IntegrityError:
-        existing = await _lookup_household(target_org)
+        existing = await lookup_household(target_org)
         if existing is None:
             raise
         # The savepoint rollback may have expired the user object; reload it explicitly (a lazy

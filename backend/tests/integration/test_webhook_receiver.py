@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -20,7 +21,7 @@ from sqlalchemy import func, select, text
 
 from app.core.config import settings
 from app.models.household import Household, HouseholdMember
-from app.models.token_revocation import TokenRevocation
+from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
 from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
 
@@ -273,13 +274,14 @@ async def test_user_blocked_affects_all_households(wenv):
         assert await _member(sysdb, org, "multi") is None
         assert await _revocation(sysdb, "multi", org) is not None
         assert (await _get(client, tok)).status_code == 401
+    assert await _revocation(sysdb, "multi", USER_WIDE_ORG) is not None
     assert await _member(sysdb, org_a, "own-h1") is not None
     assert await _member(sysdb, org_c, "bystander") is not None
-    assert await _revocation_count(sysdb) == 2
+    assert await _revocation_count(sysdb) == 3  # two per-org rows + the user-wide marker
 
     # re-delivery (e.g. once per linked org) is a no-op
     assert (await _fire(client, "user.blocked", {"user_id": "multi"})).status_code == 204
-    assert await _revocation_count(sysdb) == 2
+    assert await _revocation_count(sysdb) == 3
 
 
 async def test_user_deleted_removes_memberships(wenv):
@@ -288,9 +290,49 @@ async def test_user_deleted_removes_memberships(wenv):
     assert (await _fire(client, "user.deleted", {"user_id": "gone"})).status_code == 204
     assert await _member(sysdb, org, "gone") is None
     assert (await _get(client, tok)).status_code == 401
-    # unknown user: nothing to do
+    # unknown user: only the user-wide marker is written
     assert (await _fire(client, "user.deleted", {"user_id": "nobody"})).status_code == 204
-    assert await _revocation_count(sysdb) == 1
+    assert await _revocation(sysdb, "nobody", USER_WIDE_ORG) is not None
+    assert await _revocation_count(sysdb) == 3  # gone@org, gone@*, nobody@*
+
+
+async def test_blocked_user_without_worthwise_membership_is_refused(wenv):
+    """R26: no member row (or no app_user) in org X -> the user-wide marker still refuses the
+    live token for X, and no membership is JIT-created."""
+    client, sysdb = wenv
+    # "ghost" never used WorthWise at all; "partial" is a member of org A only.
+    org_x = uuid.uuid4()
+    assert (await _get(client, dev("own-x", org_x, "owner"))).status_code == 200
+    org_a, tok_a = await _org_with_editor(client, "own-pa", "partial")
+    old = int(time.time()) - 60
+    ghost_x = signed("ghost", org_id=org_x, org_role="editor", permissions=["report.view"], iat=old)
+    partial_x = signed(
+        "partial", org_id=org_x, org_role="editor", permissions=["report.view"], iat=old
+    )
+
+    assert (await _fire(client, "user.blocked", {"user_id": "ghost"})).status_code == 204
+    assert (await _fire(client, "user.blocked", {"user_id": "partial"})).status_code == 204
+
+    for tok in (ghost_x, partial_x, tok_a):
+        r = await _get(client, tok)
+        assert r.status_code == 401 and r.json()["detail"] == "token revoked"
+    assert await _member(sysdb, org_x, "ghost") is None
+    assert await _member(sysdb, org_x, "partial") is None
+    assert await _member(sysdb, org_a, "partial") is None
+    async with sysdb() as s:
+        assert (
+            await s.execute(select(AppUser.id).where(AppUser.auth_subject == "ghost"))
+        ).scalar_one_or_none() is None
+    # unblocked later: a token minted after the marker works again in any org
+    nb = await _revocation(sysdb, "partial", USER_WIDE_ORG)
+    fresh = signed(
+        "partial",
+        org_id=org_x,
+        org_role="editor",
+        permissions=["report.view"],
+        iat=int(nb.timestamp()),
+    )
+    assert (await _get(client, fresh)).status_code == 200
 
 
 async def test_org_deleted_marks_household_inactive(wenv):
@@ -303,12 +345,15 @@ async def test_org_deleted_marks_household_inactive(wenv):
     assert (await _household(sysdb, org)).is_active is False
     assert await _revocation(sysdb, "own-j", org) is not None
     assert await _revocation(sysdb, "ed-j", org) is not None
+    nb = await _revocation(sysdb, ORG_WIDE_SUB, org)
+    assert nb is not None
     # live (pre-deletion) tokens are revoked
     assert (await _get(client, old_tok)).status_code == 401
     # any member's next request with a fresh token is refused as inactive
+    fresh_iat = int(nb.timestamp())
     for tok in (
-        dev("own-j", org, "owner"),
-        signed("ed-j", org_id=org, org_role="editor", permissions=["report.view"]),
+        signed("own-j", org_id=org, org_role="owner", permissions=["report.view"], iat=fresh_iat),
+        signed("ed-j", org_id=org, org_role="editor", permissions=["report.view"], iat=fresh_iat),
     ):
         r = await _get(client, tok)
         assert r.status_code == 403, r.text
@@ -318,13 +363,55 @@ async def test_org_deleted_marks_household_inactive(wenv):
     assert (await _household(sysdb, org)).is_active is False
 
 
+async def test_org_deleted_without_household_refuses_owner_token(wenv):
+    """R26: the org-wide marker is written even when no household exists, so the owner's live
+    token cannot create one afterwards."""
+    client, sysdb = wenv
+    org = uuid.uuid4()
+    owner = signed(
+        "own-nh",
+        org_id=org,
+        org_role="owner",
+        permissions=["report.view"],
+        iat=int(time.time()) - 60,
+    )
+    assert (await _fire(client, "org.deleted", {"org_id": str(org)})).status_code == 204
+    assert await _revocation(sysdb, ORG_WIDE_SUB, org) is not None
+    r = await _get(client, owner)
+    assert r.status_code == 401 and r.json()["detail"] == "token revoked"
+    async with sysdb() as s:
+        assert (
+            await s.execute(select(Household.id).where(Household.auth_org_id == org))
+        ).scalar_one_or_none() is None
+
+
+async def test_org_wide_marker_does_not_leak_to_other_orgs(wenv):
+    client, _ = wenv
+    org_dead, _ = await _org_with_editor(client, "own-m1", "ed-m")
+    org_live, tok_live = await _org_with_editor(client, "own-m2", "ed-m")
+    assert (await _fire(client, "org.deleted", {"org_id": str(org_dead)})).status_code == 204
+    assert (await _get(client, tok_live)).status_code == 200
+
+
 async def test_product_admin_may_act_as_inactive_org(wenv):
     client, _ = wenv
     org, _ = await _org_with_editor(client, "own-k", "ed-k")
+    admin = signed("padmin-k", org_id=uuid.uuid4(), product_admin=True, iat=int(time.time()) - 60)
     assert (await _fire(client, "org.deleted", {"org_id": str(org)})).status_code == 204
-    admin = signed("padmin-k", org_id=uuid.uuid4(), product_admin=True)
+    # the target org's org-wide marker does not apply to an acting-as admin (support access)
     r = await _get(client, admin, **{"X-Act-As-Org": str(org)})
     assert r.status_code == 200, r.text
+
+
+async def test_acting_as_admin_whose_home_org_was_deleted_is_refused(wenv):
+    client, _ = wenv
+    home = uuid.uuid4()
+    target, _ = await _org_with_editor(client, "own-n", "ed-n")
+    admin = signed("padmin-n", org_id=home, product_admin=True, iat=int(time.time()) - 60)
+    assert (await _get(client, admin, **{"X-Act-As-Org": str(target)})).status_code == 200
+    assert (await _fire(client, "org.deleted", {"org_id": str(home)})).status_code == 204
+    r = await _get(client, admin, **{"X-Act-As-Org": str(target)})
+    assert r.status_code == 401
 
 
 async def test_role_changed_forces_fresh_token(wenv):
@@ -342,7 +429,54 @@ async def test_role_changed_forces_fresh_token(wenv):
         org_id=org,
         org_role="viewer",
         permissions=["report.view"],
-        iat=int(nb.timestamp()) + 1,
+        iat=int(nb.timestamp()),
     )
     assert (await _get(client, fresh)).status_code == 200
     assert (await _member(sysdb, org, "ed-l")).org_role == "viewer"
+
+
+async def test_same_second_token_is_refused_next_second_token_passes(wenv):
+    """R25: ``not_before`` is the ceiling of the event time, so a token minted earlier in the
+    same second (``iat == floor(event time)``) is refused and ``iat == not_before`` passes."""
+    client, sysdb = wenv
+    org, _ = await _org_with_editor(client, "own-s", "ed-s")
+    before = time.time()
+    data = {"org_id": str(org), "user_id": "ed-s", "role": "editor"}
+    assert (await _fire(client, "member.role_changed", data)).status_code == 204
+    after = time.time()
+    nb = await _revocation(sysdb, "ed-s", org)
+    assert nb.microsecond == 0  # whole second
+    assert math.ceil(before) <= nb.timestamp() <= math.ceil(after)
+
+    def tok(iat):
+        return signed("ed-s", org_id=org, org_role="editor", permissions=["report.view"], iat=iat)
+
+    floor_iat = int(nb.timestamp()) - 1  # floor(event time): minted earlier in that second
+    r = await _get(client, tok(floor_iat))
+    assert r.status_code == 401 and r.json()["detail"] == "token revoked"
+    assert (await _get(client, tok(int(nb.timestamp())))).status_code == 200
+
+
+async def test_missing_event_in_signed_body_is_400(wenv):
+    client, sysdb = wenv
+    org = uuid.uuid4()
+    body = json.dumps({"data": {"org_id": str(org), "user_id": "x"}}).encode()
+    ts = str(int(time.time()))
+    sig = hmac.new(SECRET.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    headers = {
+        "X-AuthYantra-Event": "member.removed",  # unsigned header alone is never trusted
+        "X-AuthYantra-Timestamp": ts,
+        "X-AuthYantra-Signature-256": f"sha256={sig}",
+    }
+    r = await _send(client, body, headers)
+    assert r.status_code == 400
+    assert await _revocation_count(sysdb) == 0
+
+
+async def test_event_header_disagreeing_with_body_is_400(wenv):
+    client, sysdb = wenv
+    data = {"org_id": str(uuid.uuid4()), "user_id": "x", "role": "viewer"}
+    body, headers = _signed_delivery("member.role_changed", data)
+    headers["X-AuthYantra-Event"] = "member.removed"
+    assert (await _send(client, body, headers)).status_code == 400
+    assert await _revocation_count(sysdb) == 0

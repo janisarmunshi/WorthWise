@@ -12,7 +12,8 @@ Verification order (nothing is parsed or written before the signature checks out
 1. no ``authyantra_webhook_secret`` configured -> 503 (receiver disabled);
 2. missing / non-integer timestamp -> 401; more than 300 s from now -> 401 (replay guard);
 3. missing ``sha256=`` prefix or a signature that fails ``hmac.compare_digest`` -> 401;
-4. only then the JSON is parsed; malformed -> 400.
+4. only then the JSON is parsed; malformed, or no ``event`` in the (signed) body -> 400; an
+   ``X-AuthYantra-Event`` header that disagrees with the body -> 400.
 
 Effects (all idempotent; delivery is at-least-once and ``user.*`` may arrive once per linked org):
 
@@ -20,12 +21,15 @@ Effects (all idempotent; delivery is at-least-once and ``user.*`` may arrive onc
   (even when WorthWise has never seen the user, so a token minted before removal is refused).
 * ``member.role_changed {org_id, user_id, role}``: revoke ``(user_id, org_id)`` so the next request
   needs a fresh token carrying the new role; the membership stays.
-* ``user.blocked`` / ``user.deleted {user_id}``: for every household the user belongs to, delete
-  the member row and revoke ``(user_id, household.auth_org_id)``.
-* ``org.deleted {org_id}``: mark the household inactive and revoke every member's token for it.
+* ``user.blocked`` / ``user.deleted {user_id}``: always revoke ``(user_id, USER_WIDE_ORG)``; for
+  every household the user belongs to, also delete the member row and revoke
+  ``(user_id, household.auth_org_id)``.
+* ``org.deleted {org_id}``: always revoke ``(ORG_WIDE_SUB, org_id)``; if a household exists, mark
+  it inactive and revoke every member's ``(sub, org_id)``.
 * anything else: 204, no-op.
 
-A revocation stores ``not_before = now`` and only ever moves forward (``GREATEST``).
+A revocation stores ``not_before = ceil(now)`` in whole seconds and only ever moves forward
+(``GREATEST``). ``app.api.deps._check_revocation`` honours the wildcard markers.
 
 Database access (ruling R24): lookups that must see across tenants go through the read-only
 ``system_session``; every write runs on the normal RLS (``ww_app``) session with the GUCs set for
@@ -38,6 +42,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import time
 import uuid
 from dataclasses import dataclass
@@ -49,11 +54,11 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import _lookup_household
+from app.api.deps import lookup_household
 from app.core.config import settings
 from app.core.db import SessionFactory, set_rls_context, system_session
 from app.models.household import Household, HouseholdMember
-from app.models.token_revocation import TokenRevocation
+from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
 
 logger = logging.getLogger(__name__)
@@ -104,10 +109,13 @@ def _parse(request: Request, body: bytes) -> tuple[str, dict[str, Any]]:
         raise _bad_request("malformed JSON") from exc
     if not isinstance(payload, dict):
         raise _bad_request("payload must be an object")
+    # Only the body's event is signed; the header is not, so it is never trusted on its own and,
+    # when sent, must agree with the body.
+    event = payload.get("event")
+    if not isinstance(event, str) or not event:
+        raise _bad_request("missing event")
     header_event = request.headers.get(EVENT_HEADER)
-    # The body's event is signed; the header is not, so it may only agree with it.
-    event = payload.get("event", header_event)
-    if not isinstance(event, str) or (header_event is not None and header_event != event):
+    if header_event is not None and header_event != event:
         raise _bad_request("event mismatch")
     data = payload.get("data", {})
     if not isinstance(data, dict):
@@ -174,8 +182,14 @@ async def _member_subs(household_id: uuid.UUID) -> list[str]:
 
 
 async def _revoke(session: AsyncSession, sub: str, org_id: uuid.UUID, now: datetime) -> None:
-    """Upsert the revocation marker; an existing ``not_before`` only ever moves forward."""
-    stmt = pg_insert(TokenRevocation).values(sub=sub, org_id=org_id, not_before=now)
+    """Upsert the revocation marker; an existing ``not_before`` only ever moves forward.
+
+    ``not_before`` is the CEILING of ``now`` in whole seconds (ruling R25). Token ``iat`` is whole
+    seconds, so a token minted earlier in the same second as the event (``iat == floor(now)``) is
+    refused by the strict ``iat < not_before`` check; a token minted from the next second passes.
+    """
+    not_before = datetime.fromtimestamp(math.ceil(now.timestamp()), UTC)
+    stmt = pg_insert(TokenRevocation).values(sub=sub, org_id=org_id, not_before=not_before)
     await session.execute(
         stmt.on_conflict_do_update(
             index_elements=[TokenRevocation.sub, TokenRevocation.org_id],
@@ -215,7 +229,7 @@ async def _deactivate_household(
 
 async def _on_member_removed(data: dict[str, Any], now: datetime) -> None:
     org_id, sub = _org_id(data), _sub(data)
-    household = await _lookup_household(org_id)
+    household = await lookup_household(org_id)
     user_id = await _user_id(sub)
     async with SessionFactory() as session, session.begin():
         if household is not None and user_id is not None:
@@ -232,12 +246,11 @@ async def _on_member_role_changed(data: dict[str, Any], now: datetime) -> None:
 async def _on_user_gone(data: dict[str, Any], now: datetime) -> None:
     sub = _sub(data)
     user_id = await _user_id(sub)
-    if user_id is None:
-        return
-    memberships = await _memberships_of(user_id)
-    if not memberships:
-        return
+    memberships = await _memberships_of(user_id) if user_id is not None else []
     async with SessionFactory() as session, session.begin():
+        # User-wide marker: the payload names no org, so this also covers orgs where WorthWise has
+        # no member row (or no app_user) yet; a live token there must not JIT-create a membership.
+        await _revoke(session, sub, USER_WIDE_ORG, now)
         for m in memberships:
             await _delete_member(session, m.household_id, user_id)
             await _revoke(session, sub, m.org_id, now)
@@ -245,12 +258,14 @@ async def _on_user_gone(data: dict[str, Any], now: datetime) -> None:
 
 async def _on_org_deleted(data: dict[str, Any], now: datetime) -> None:
     org_id = _org_id(data)
-    household = await _lookup_household(org_id)
-    if household is None:
-        return
-    subs = await _member_subs(household.id)
+    household = await lookup_household(org_id)
+    subs = await _member_subs(household.id) if household is not None else []
     async with SessionFactory() as session, session.begin():
-        await _deactivate_household(session, household.id, household.owner_user_id)
+        # Org-wide marker: refuses every token for the org minted before now, even when no
+        # household exists yet (so the owner's live token cannot create one).
+        await _revoke(session, ORG_WIDE_SUB, org_id, now)
+        if household is not None:
+            await _deactivate_household(session, household.id, household.owner_user_id)
         for sub in subs:
             await _revoke(session, sub, org_id, now)
 

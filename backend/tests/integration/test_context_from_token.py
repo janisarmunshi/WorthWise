@@ -223,7 +223,7 @@ async def test_concurrent_creators_race_on_unique_org(env, monkeypatch):
     other = uuid.uuid4()
     assert (await _get(client, dev("own13", other, "owner"))).status_code == 200
 
-    real = deps._lookup_household
+    real = deps.lookup_household
     barrier = asyncio.Barrier(2)
     calls = {"n": 0}
 
@@ -234,7 +234,7 @@ async def test_concurrent_creators_race_on_unique_org(env, monkeypatch):
             await asyncio.wait_for(barrier.wait(), timeout=10)
         return result
 
-    monkeypatch.setattr(deps, "_lookup_household", synced)
+    monkeypatch.setattr(deps, "lookup_household", synced)
     tok = dev("own13", org, "owner")
     results = await asyncio.gather(_get(client, tok), _get(client, tok))
     assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
@@ -250,7 +250,7 @@ async def test_create_race_falls_back_to_reselect(env, monkeypatch):
     tok = dev("own9", org, "owner")
     assert (await _get(client, tok)).status_code == 200
 
-    real = deps._lookup_household
+    real = deps.lookup_household
     calls = {"n": 0}
 
     async def stale_first(org_id):
@@ -259,7 +259,7 @@ async def test_create_race_falls_back_to_reselect(env, monkeypatch):
             return None
         return await real(org_id)
 
-    monkeypatch.setattr(deps, "_lookup_household", stale_first)
+    monkeypatch.setattr(deps, "lookup_household", stale_first)
     r = await _get(client, tok)
     assert r.status_code == 200, r.text
     assert calls["n"] == 2
