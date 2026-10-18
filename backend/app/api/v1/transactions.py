@@ -456,6 +456,8 @@ async def reverse_transaction(
     orig = await _load_transaction(ctx, txn_id)
     ctx.require_project_write(orig.project_id)
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be reversed")
+    # Ruling R16 (user decision): Reverse of an entry with hidden amounts needs shadow visibility.
+    assert_can_touch_amounts(ctx, orig)
     rev_date = (body.date if body else None) or date.today()
     # Only the reversal's own date is checked: this is the supported fix for a locked period.
     await assert_dates_unlocked(ctx, rev_date)

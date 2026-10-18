@@ -145,7 +145,7 @@ async def test_reverse_nets_to_zero(env):
     assert got["status"] == "posted"
 
 
-async def test_restricted_member_cannot_void_correct_or_edit_hidden_entry(env):
+async def test_restricted_member_cannot_void_correct_edit_or_reverse_hidden_entry(env):
     client, _, _ = env
     own, ed, project, acc = await _setup(client)
     r = await client.patch(
@@ -167,13 +167,31 @@ async def test_restricted_member_cannot_void_correct_or_edit_hidden_entry(env):
         f"{API}/transactions/{draft['id']}", json={"description": "x"}, headers=ed
     )
     assert r.status_code == 403
+    # Ruling R16: Reverse is refused too
     r = await client.post(f"{base}/reverse", json={}, headers=ed)
-    assert r.status_code == 201, r.text
-    assert all(ln["restricted"] and ln["shadow_amount"] is None for ln in r.json()["lines"])
-    assert [float(ln["amount"]) for ln in r.json()["lines"]] == [400, 400]
-    rev_id = r.json()["id"]
-    full = (await client.get(f"{API}/transactions/{rev_id}", headers=own)).json()
-    assert [float(ln["amount"]) for ln in full["lines"]] == [1000, 1000]
+    assert r.status_code == 403 and r.json()["detail"] == "this entry has amounts you can't see"
+    got = (await client.get(base, headers=own)).json()
+    assert got["status"] == "posted" and got["reversed_by_id"] is None
+
+
+async def test_shadow_visible_callers_can_reverse_hidden_entry(env):
+    """R16 limits Reverse of split entries to callers who see shadow amounts on the project."""
+    client, _, _ = env
+    own, ed, project, acc = await _setup(client)
+    r = await client.patch(
+        f"{API}/members/ed/access",
+        json={"project_access": [
+            {"project_id": project, "access_level": "editor", "can_view_shadow": True}
+        ]},
+        headers=own,
+    )
+    assert r.status_code == 200, r.text
+    for who in (own, ed):
+        hidden = await _create(client, own, _body(project, acc, amount="1000", primary="400"))
+        r = await client.post(f"{API}/transactions/{hidden['id']}/reverse", json={}, headers=who)
+        assert r.status_code == 201, r.text
+        assert [float(ln["amount"]) for ln in r.json()["lines"]] == [1000, 1000]
+        assert [float(ln["shadow_amount"]) for ln in r.json()["lines"]] == [600, 600]
 
 
 async def test_lock_scope(env):

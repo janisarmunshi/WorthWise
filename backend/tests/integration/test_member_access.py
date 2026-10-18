@@ -132,13 +132,14 @@ async def test_editor_needs_editor_grant_to_write(env):
     assert r.status_code == 201, r.text
     r = await client.post(f"{API}/transactions/{txn_id}/post", headers=auth(ed))
     assert r.status_code == 200, r.text
-    # The entry has a shadow part the editor cannot see: void is refused (spec 9.2), reverse is not.
+    # The entry has a shadow part the editor cannot see: void and reverse are refused (spec 9.2,
+    # ruling R16).
     r = await client.post(
         f"{API}/transactions/{txn_id}/void", json={"reason": "x"}, headers=auth(ed)
     )
     assert r.status_code == 403, r.text
     r = await client.post(f"{API}/transactions/{txn_id}/reverse", json={}, headers=auth(ed))
-    assert r.status_code == 201, r.text
+    assert r.status_code == 403, r.text
 
 
 async def test_editor_cannot_see_transactions_in_ungranted_project(env):

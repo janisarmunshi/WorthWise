@@ -28,7 +28,7 @@ def has_hidden_amounts(txn: Transaction) -> bool:
 
 
 def assert_can_touch_amounts(ctx: RequestContext, txn: Transaction) -> None:
-    """403 when the entry carries amounts the caller may not see (void / correct / edit)."""
+    """403 when the entry carries amounts the caller may not see (edit / void / correct / reverse)."""
     if has_hidden_amounts(txn) and not ctx.can_view_shadow(txn.project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
