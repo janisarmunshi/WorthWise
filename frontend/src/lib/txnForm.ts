@@ -1,4 +1,4 @@
-import type { Template, Transaction, TxnBody, TxnLineInput } from './api'
+import type { Template, TemplateLine, Transaction, TxnBody, TxnLineInput } from './api'
 
 export interface FormRow {
   /** Stable React key (rows are added and removed). */
@@ -76,6 +76,22 @@ export function formFromTemplate(t: Template): FormState {
       memo: l.memo ?? '',
     })),
   }
+}
+
+/**
+ * Template lines from form rows. A split row stores only its primary part: a template never
+ * carries a split's full amount (the server also refuses amounts from restricted members).
+ */
+export function templateLines(rows: FormRow[]): TemplateLine[] {
+  return rows.filter((r) => r.account_id).map((r) => {
+    const raw = (r.split_primary.trim() !== '' ? r.split_primary : r.amount).trim()
+    return {
+      account_id: r.account_id,
+      direction: r.direction,
+      amount: raw ? normalizeAmount(raw) ?? raw : null,
+      memo: r.memo.trim() || null,
+    }
+  })
 }
 
 /** What a reversal would post: the same accounts with directions swapped. */

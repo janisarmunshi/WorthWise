@@ -6,7 +6,7 @@ import { wwApi, type Account, type Project, type Transaction } from '@/lib/api'
 import { AccountPicker } from '@/components/AccountPicker'
 import { formatMoney } from '@/lib/money'
 import {
-  emptyForm, emptyRow, formFromTemplate, formTotals, toBody, unitsToString, type FormState,
+  emptyForm, emptyRow, formFromTemplate, formTotals, templateLines, toBody, unitsToString, type FormState,
 } from '@/lib/txnForm'
 
 export type FormMode = 'new' | 'edit' | 'correct'
@@ -78,19 +78,14 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
 
   const saveTemplate = useMutation({
     mutationFn: (name: string) => {
-      const rows = f.lines.filter((r) => r.account_id)
-      if (!rows.length) return Promise.reject(new Error('no account'))
+      const lines = templateLines(f.lines)
+      if (!lines.length) return Promise.reject(new Error('no account'))
       return wwApi.createTemplate({
         name,
         project_id: f.project_id || null,
         description: f.description.trim() || null,
         payee_id: f.payee_id || null,
-        lines: rows.map((r) => ({
-          account_id: r.account_id,
-          direction: r.direction,
-          amount: r.amount.trim() || null,
-          memo: r.memo.trim() || null,
-        })),
+        lines,
       })
     },
     onSuccess: () => {

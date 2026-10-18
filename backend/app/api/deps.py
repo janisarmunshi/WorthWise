@@ -163,6 +163,12 @@ class RequestContext:
             full_amount_project_ids=frozenset(p for p in visible if self.can_view_shadow(p)),
         )
 
+    def sees_full_amounts(self, project_id: uuid.UUID | None) -> bool:
+        """Full (shadow) amounts on ``project_id``; with ``None``, on every project."""
+        if project_id is None:
+            return self._shadow_everywhere()
+        return self.can_view_shadow(project_id)
+
     def _shadow_everywhere(self) -> bool:
         """True when the caller sees full amounts in every project, including future ones."""
         if self.acting_as:

@@ -161,3 +161,58 @@ async def test_amount_filter_uses_visible_amount(env):
     p = {"amount_max": "700"}
     assert len((await client.get(f"{API}/transactions", params=p, headers=ed)).json()) == 1
     assert len((await client.get(f"{API}/transactions", params=p, headers=own)).json()) == 0
+
+
+async def test_template_amounts_hidden_from_restricted_members(env):
+    """A restricted member never stores or reads a template amount (it could be a split's full
+    amount); full-amount callers keep them."""
+    client, _, _ = env
+    own, ed, project, acc = await _setup(client)
+    r = await client.patch(
+        f"{API}/members/ed/access",
+        json={"project_access": [{"project_id": project, "access_level": "editor"}]},
+        headers=own,
+    )
+    assert r.status_code == 200, r.text
+    lines = [
+        {"account_id": acc["5300"]["id"], "direction": "debit", "amount": "1234.56"},
+        {"account_id": acc["1110"]["id"], "direction": "credit", "amount": "1234.56"},
+    ]
+    no_amounts = [{k: v for k, v in ln.items() if k != "amount"} for ln in lines]
+    bound = (await client.post(
+        f"{API}/templates", json={"name": "B", "project_id": project, "lines": lines}, headers=own
+    )).json()
+    r = await client.post(f"{API}/templates", json={"name": "F", "lines": lines}, headers=own)
+    assert r.status_code == 201, r.text
+    assert float(bound["lines"][0]["amount"]) == 1234.56
+
+    # owner still reads amounts; the restricted member reads none (list strips them)
+    mine = {t["name"]: t for t in (await client.get(f"{API}/templates", headers=own)).json()}
+    assert float(mine["B"]["lines"][0]["amount"]) == 1234.56
+    assert float(mine["F"]["lines"][1]["amount"]) == 1234.56
+    theirs = {t["name"]: t for t in (await client.get(f"{API}/templates", headers=ed)).json()}
+    assert set(theirs) == {"B", "F"}
+    for t in theirs.values():
+        assert all(ln["amount"] is None for ln in t["lines"]), t
+
+    # the restricted member can't store amounts (create or patch), on a project or household-wide
+    msg = "templates can store amounts only for projects where you see full amounts"
+    for body in (
+        {"name": "X", "project_id": project, "lines": lines},
+        {"name": "Y", "lines": lines},
+    ):
+        r = await client.post(f"{API}/templates", json=body, headers=ed)
+        assert r.status_code == 422 and r.json()["detail"] == msg, r.text
+    r = await client.patch(f"{API}/templates/{bound['id']}", json={"lines": lines}, headers=ed)
+    assert r.status_code == 422 and r.json()["detail"] == msg, r.text
+    # ...but may save templates without amounts, and PATCH responses strip amounts too
+    r = await client.post(
+        f"{API}/templates", json={"name": "Z", "project_id": project, "lines": no_amounts},
+        headers=ed,
+    )
+    assert r.status_code == 201, r.text
+    r = await client.patch(f"{API}/templates/{bound['id']}", json={"name": "B2"}, headers=ed)
+    assert r.status_code == 200 and all(ln["amount"] is None for ln in r.json()["lines"]), r.text
+    # renaming didn't drop the stored amounts
+    mine = {t["name"]: t for t in (await client.get(f"{API}/templates", headers=own)).json()}
+    assert float(mine["B2"]["lines"][0]["amount"]) == 1234.56

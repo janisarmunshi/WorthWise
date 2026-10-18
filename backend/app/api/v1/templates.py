@@ -74,6 +74,27 @@ def _dump_lines(lines: list[TemplateLine]) -> list[dict]:
     return [ln.model_dump(mode="json") for ln in lines]
 
 
+AMOUNTS_REFUSED = "templates can store amounts only for projects where you see full amounts"
+
+
+def _check_amounts(
+    ctx: RequestContext, project_id: uuid.UUID | None, lines: list[TemplateLine]
+) -> None:
+    """A template amount may be a split's full amount, so only full-amount callers store one."""
+    if any(ln.amount is not None for ln in lines) and not ctx.sees_full_amounts(project_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=AMOUNTS_REFUSED
+        )
+
+
+def _read(ctx: RequestContext, tpl: TransactionTemplate) -> TemplateRead:
+    """Template DTO with amounts stripped for callers who don't see full amounts on its project."""
+    out = TemplateRead.model_validate(tpl)
+    if not ctx.sees_full_amounts(tpl.project_id):
+        out.lines = [ln.model_copy(update={"amount": None}) for ln in out.lines]
+    return out
+
+
 @router.get("/templates", response_model=list[TemplateRead])
 async def list_templates(
     ctx: RequestContext = Depends(require_permission("transaction.create")),
@@ -87,7 +108,7 @@ async def list_templates(
     ).scalars().all()
     # A project-bound template is only listed to members who can see that project.
     return [
-        TemplateRead.model_validate(t) for t in rows if t.project_id is None or ctx.can_access_project(t.project_id)
+        _read(ctx, t) for t in rows if t.project_id is None or ctx.can_access_project(t.project_id)
     ]
 
 
@@ -99,6 +120,7 @@ async def create_template(
     await _check_project(ctx, payload.project_id)
     await validate_payee(ctx, payload.payee_id)
     await _check_lines(ctx, payload.lines)
+    _check_amounts(ctx, payload.project_id, payload.lines)
     tpl = TransactionTemplate(
         household_id=ctx.household_id,
         project_id=payload.project_id,
@@ -109,7 +131,7 @@ async def create_template(
     )
     ctx.db.add(tpl)
     await ctx.db.flush()
-    return TemplateRead.model_validate(tpl)
+    return _read(ctx, tpl)
 
 
 @router.patch("/templates/{template_id}", response_model=TemplateRead)
@@ -134,9 +156,10 @@ async def update_template(
         tpl.description = payload.description
     if payload.lines is not None:
         await _check_lines(ctx, payload.lines)
+        _check_amounts(ctx, tpl.project_id, payload.lines)
         tpl.lines = _dump_lines(payload.lines)
     await ctx.db.flush()
-    return TemplateRead.model_validate(tpl)
+    return _read(ctx, tpl)
 
 
 @router.delete("/templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT)

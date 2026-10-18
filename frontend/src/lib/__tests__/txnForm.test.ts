@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, toBody, toUnits, emptyForm } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 
 function line(over: Partial<TxnLine> = {}): TxnLine {
@@ -120,5 +120,22 @@ describe('money helpers', () => {
     expect(b.lines[1].split_mode).toBeUndefined()
     expect(b.payee_id).toBeNull()
     expect(b.notes).toBeNull()
+  })
+})
+
+describe('templateLines', () => {
+  const row = (over: Partial<FormRow> = {}): FormRow => ({
+    key: 'k', account_id: 'a1', direction: 'debit', amount: '1,000', split_primary: '', memo: ' m ', ...over,
+  })
+  it('a split row stores only its primary part (never the full amount)', () => {
+    expect(templateLines([row({ amount: '1234.56', split_primary: '600' })])).toEqual([
+      { account_id: 'a1', direction: 'debit', amount: '600', memo: 'm' },
+    ])
+  })
+  it('plain rows keep their amount; blank amounts and accountless rows are dropped', () => {
+    expect(templateLines([row(), row({ account_id: '' }), row({ amount: ' ', memo: '' })])).toEqual([
+      { account_id: 'a1', direction: 'debit', amount: '1000', memo: 'm' },
+      { account_id: 'a1', direction: 'debit', amount: null, memo: null },
+    ])
   })
 })
