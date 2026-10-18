@@ -1,6 +1,6 @@
 # WorthWise product roadmap: from working core to professional application
 
-Date: 2026-10-18. Owner: Janisar. Status: proposed, awaiting approval.
+Date: 2026-10-18. Owner: Janisar. Status: approved 2026-10-18 (decisions in section 5).
 
 This roadmap turns WorthWise into a complete personal-finance and accounting product. It builds on
 the original design (`WORTHWISE.MD`), keeps what makes WorthWise different, and adds the standard
@@ -202,14 +202,15 @@ Goal: plan ahead, not just record the past.
 
 Phase 8 can move earlier if other people will use WorthWise soon.
 
-## 5. Decisions needed from you
+## 5. Decisions (approved 2026-10-18)
 
-1. **Opening balances.** Convert to proper opening entries against Opening Balance Equity (recommended), or keep the simple field?
-2. **Heading accounts.** Block posting to accounts that have children (recommended), or allow it?
-3. **Lock date.** Owners only (recommended), or owners and admins?
-4. **Market data.** Which price sources for Indian shares and mutual funds? A free source such as AMFI NAV files for mutual funds is the usual start.
-5. **Email reminders.** Send through the same mail service authYantra uses?
-6. **Order.** Confirm the order in section 4, or say what should come first.
+1. **Opening balances** become proper opening entries against an "Opening Balance Equity" account.
+2. **Heading accounts** (accounts with children) can't be posted to directly.
+3. **Lock date** can be set by owners only.
+4. **Order** as in section 4.
+
+Still open, decided in their own phase: market data sources for Indian shares and mutual funds
+(Phase 5), and whether reminders send through authYantra's mail service (Phase 4).
 
 ## 6. Out of scope for now
 
