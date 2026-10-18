@@ -35,6 +35,7 @@ OPENING_NAME = "Opening Balance"
 EQUITY_HEADING_CODE = "3000"
 OPENING_DESCRIPTION = "Opening balance"
 REPLACED_REASON = "opening balance changed"
+OPENING_TYPES = frozenset({AccountType.asset, AccountType.liability, AccountType.equity})
 
 
 async def find_opening_equity_account(
@@ -109,29 +110,50 @@ async def ensure_opening_equity_account(db: AsyncSession, *, household_id: uuid.
     return account
 
 
-async def current_opening_entry(
+async def opening_entries(
     db: AsyncSession, *, household_id: uuid.UUID, account_id: uuid.UUID
-) -> Transaction | None:
-    """The account's posted, non-deleted opening entry (newest first if several exist)."""
-    return (
-        await db.execute(
-            select(Transaction)
-            .where(
-                Transaction.household_id == household_id,
-                Transaction.is_opening.is_(True),
-                Transaction.status == TransactionStatus.posted,
-                Transaction.deleted_at.is_(None),
-                Transaction.id.in_(
-                    select(TransactionLine.transaction_id).where(
-                        TransactionLine.account_id == account_id
-                    )
-                ),
+) -> list[Transaction]:
+    """Every posted, non-deleted opening entry with a line on the account, oldest first.
+
+    Usually one. A Reverse or Correct of an opening entry from the ledger keeps ``is_opening`` on
+    the reversal / replacement (Ruling R7), so the opening amount always matches the balance.
+    """
+    return list(
+        (
+            await db.execute(
+                select(Transaction)
+                .where(
+                    Transaction.household_id == household_id,
+                    Transaction.is_opening.is_(True),
+                    Transaction.status == TransactionStatus.posted,
+                    Transaction.deleted_at.is_(None),
+                    Transaction.id.in_(
+                        select(TransactionLine.transaction_id).where(
+                            TransactionLine.account_id == account_id
+                        )
+                    ),
+                )
+                .options(selectinload(Transaction.lines))
+                .order_by(Transaction.created_at, Transaction.id)
             )
-            .options(selectinload(Transaction.lines))
-            .order_by(Transaction.created_at.desc())
-            .limit(1)
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .all()
+    )
+
+
+def signed_on_account(account: Account, txns: list[Transaction]) -> Decimal:
+    """Net of the entries' lines on ``account``, positive on its normal side."""
+    total = Decimal("0")
+    for txn in txns:
+        for ln in txn.lines:
+            if ln.account_id != account.id:
+                continue
+            on_normal = (ln.direction is EntryDirection.debit) == (
+                account.normal_balance is NormalBalance.debit
+            )
+            total += ln.amount if on_normal else -ln.amount
+    return total
 
 
 async def _oldest_active_project(db: AsyncSession, *, household_id: uuid.UUID) -> uuid.UUID | None:
@@ -177,20 +199,41 @@ async def set_opening_balance(
     project_id: uuid.UUID | None,
 ) -> None:
     """Make ``amount`` (on the account's normal side; negative flips it) the account's opening
-    balance: void the current opening entry, if any, and post a replacement unless ``amount`` is 0.
+    balance.
 
-    The replacement keeps the old entry's date and project unless new ones are given. The lock
-    date applies to both the old and the new date.
+    * Exactly one posted opening entry: void it and post a replacement (unless ``amount`` is 0),
+      keeping its date and project unless new ones are given.
+    * None, or entries netting to zero (fully reversed from the ledger): post a new entry.
+    * Anything else (changed from the ledger): 409, to be adjusted there.
+
+    The lock date applies to both the old and the new date.
     """
     db = ctx.db
+    if amount != 0 and account.type not in OPENING_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="opening balances apply to asset, liability and equity accounts",
+        )
     equity = await ensure_opening_equity_account(db, household_id=ctx.household_id)
     if account.id == equity.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="the opening balance account cannot have an opening balance",
         )
+    # Serialise concurrent edits of the same account's opening balance (double submit).
+    await db.execute(select(Account.id).where(Account.id == account.id).with_for_update())
     lock_date = await get_lock_date(db, household_id=ctx.household_id)
-    old = await current_opening_entry(db, household_id=ctx.household_id, account_id=account.id)
+    entries = await opening_entries(db, household_id=ctx.household_id, account_id=account.id)
+    old: Transaction | None = None
+    if len(entries) == 1:
+        old = entries[0]
+    elif entries and signed_on_account(account, entries) != 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="opening entries were changed from the ledger; adjust them there",
+        )
+    if old is None and amount == 0:
+        return
 
     if old is not None:
         if lock_date is not None and old.date <= lock_date:

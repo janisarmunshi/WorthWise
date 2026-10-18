@@ -672,3 +672,46 @@ def test_0008_as_non_superuser_owner(db_url):
     finally:
         eng.dispose()
         _drop_db_and_owner(db_url, owner)
+
+
+def test_0008_downgrade_keeps_created_objects_still_in_use(db_url):
+    """A created "Personal" project / 3100 that something references survives the downgrade
+    (checked over every FK, as the non-superuser owner under FORCE RLS)."""
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0007)
+    owner = None
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:
+            seeded = _seed_0007_household(c, with_project=False, openings={"1130": ("1100", "Wallet", "750", True)})
+            hid = seeded["household"]
+            c.execute(text("DELETE FROM account WHERE code IN ('3100', '3200', '3000') AND household_id = :h"), {"h": hid})
+        owner = _make_non_superuser_owner(eng)
+        settings.database_url_sync = make_url(db_url).set(username=owner, password="pw").render_as_string(hide_password=False)
+        command.upgrade(cfg, "head")
+        with eng.begin() as c:  # used after the upgrade: a template in Personal, a budget on 3100
+            pid = c.execute(text("SELECT id FROM project WHERE household_id = :h"), {"h": hid}).scalar_one()
+            equity = c.execute(
+                text("SELECT id FROM account WHERE household_id = :h AND name = 'Opening Balance'"), {"h": hid}
+            ).scalar_one()
+            c.execute(
+                text("INSERT INTO transaction_template (id, household_id, project_id, name, lines) "
+                     "VALUES (:i, :h, :p, 'T', '[]'::jsonb)"),
+                {"i": uuid.uuid4(), "h": hid, "p": pid},
+            )
+            c.execute(
+                text("INSERT INTO category_budget (id, household_id, account_id, period, allocated, carryover_mode, "
+                     "hold_for_next_month) VALUES (:i, :h, :a, '2026-10', 0, 'reset', false)"),
+                {"i": uuid.uuid4(), "h": hid, "a": equity},
+            )
+        command.downgrade(cfg, REV_0007)
+        with eng.connect() as c:
+            assert c.execute(text("SELECT count(*) FROM project WHERE id = :i"), {"i": pid}).scalar_one() == 1
+            assert c.execute(text("SELECT count(*) FROM account WHERE id = :i"), {"i": equity}).scalar_one() == 1
+            assert c.execute(text("SELECT count(*) FROM transaction_template")).scalar_one() == 1
+            assert c.execute(text("SELECT count(*) FROM category_budget")).scalar_one() == 1
+            assert c.execute(text('SELECT count(*) FROM "transaction" WHERE is_opening')).scalar_one() == 0
+        assert _ledger_balances(eng, hid)[seeded["codes"]["1130"]] == (Decimal("750"), Decimal("0"))
+    finally:
+        eng.dispose()
+        _drop_db_and_owner(db_url, owner)

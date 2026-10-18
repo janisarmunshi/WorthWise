@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from tests.integration.helpers import API, TEST_DB_URL, auth, dev
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -244,3 +244,140 @@ async def test_3100_is_system_locked(env):
         f"{API}/accounts/{equity['id']}", json={"opening_balance": "10"}, headers=own
     )
     assert r.status_code == 400, r.text
+
+
+async def _wallet(client, headers, acc, amount="500", **extra):
+    r = await client.post(
+        f"{API}/accounts",
+        json={
+            "name": "Wallet",
+            "parent_account_id": acc["1100"]["id"],
+            "opening_balance": amount,
+            **extra,
+        },
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_restricted_manager_rename_keeps_hidden_opening(env):
+    client, _, _ = env
+    org = uuid.uuid4()
+    own = auth(dev("own", org, "owner"))
+    mgr = auth(
+        signed(
+            "mgr",
+            org_id=org,
+            org_role="editor",
+            permissions=["project.manage", "transaction.create"],
+        )
+    )
+    a = (await client.post(f"{API}/projects", json={"name": "A"}, headers=own)).json()["id"]
+    b = (await client.post(f"{API}/projects", json={"name": "B"}, headers=own)).json()["id"]
+    acc = {x["code"]: x for x in (await client.get(f"{API}/accounts", headers=own)).json()}
+    wallet = await _wallet(client, own, acc, opening_project_id=a)
+    (entry,) = await _openings(client, own)
+    assert (await client.get(f"{API}/me", headers=mgr)).status_code == 200
+    r = await client.patch(
+        f"{API}/members/mgr/access",
+        json={"project_access": [{"project_id": b, "access_level": "editor"}]},
+        headers=own,
+    )
+    assert r.status_code == 200, r.text
+
+    seen = await _account(client, mgr, wallet["id"])
+    assert float(seen["opening_balance"]) == 0  # the entry's project is hidden (spec 9.1)
+    form = {
+        "name": "Wallet 2",
+        "subtype": None,
+        "currency": None,
+        "parent_account_id": seen["parent_account_id"],
+        "opening_balance": seen["opening_balance"],
+        "is_active": True,
+    }
+    r = await client.patch(f"{API}/accounts/{wallet['id']}", json=form, headers=mgr)
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Wallet 2"
+
+    (still,) = await _openings(client, own)
+    assert still["id"] == entry["id"]
+    assert float((await _account(client, own, wallet["id"]))["opening_balance"]) == 500
+
+
+async def test_reverse_opening_then_set_again(env):
+    client, _, _ = env
+    own, _, acc = await _setup(client)
+    wallet = await _wallet(client, own, acc)
+    (entry,) = await _openings(client, own)
+    r = await client.post(f"{API}/transactions/{entry['id']}/reverse", json={}, headers=own)
+    assert r.status_code == 201, r.text
+    assert r.json()["is_opening"] is True
+    seen = await _account(client, own, wallet["id"])
+    assert float(seen["opening_balance"]) == 0
+    assert float(seen["current_balance"]) == 0
+
+    # Fully reversed: a new opening entry is posted alongside the netted pair.
+    r = await client.patch(
+        f"{API}/accounts/{wallet['id']}", json={"opening_balance": "300"}, headers=own
+    )
+    assert r.status_code == 200, r.text
+    assert float(r.json()["opening_balance"]) == 300
+    assert float(r.json()["current_balance"]) == 300
+    posted = await _openings(client, own)
+    assert len(posted) == 3
+    new = [t for t in posted if t["id"] != entry["id"] and t["reversal_of_id"] is None]
+    assert len(new) == 1 and new[0]["description"] == "Opening balance"
+    assert _sides(new[0]) == {(wallet["id"], "debit", 300.0), (acc["3100"]["id"], "credit", 300.0)}
+
+    # Several entries that don't net to zero: adjust them from the ledger instead.
+    r = await client.patch(
+        f"{API}/accounts/{wallet['id']}", json={"opening_balance": "400"}, headers=own
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "opening entries were changed from the ledger; adjust them there"
+
+
+async def test_correct_opening_entry_keeps_it_opening(env):
+    client, _, _ = env
+    own, project, acc = await _setup(client)
+    wallet = await _wallet(client, own, acc, opening_as_of="2026-02-01")
+    (entry,) = await _openings(client, own)
+    body = {
+        "project_id": project,
+        "date": "2026-02-01",
+        "currency": "INR",
+        "status": "posted",
+        "description": "Opening balance",
+        "lines": [
+            {"account_id": wallet["id"], "direction": "debit", "amount": "250"},
+            {"account_id": acc["3100"]["id"], "direction": "credit", "amount": "250"},
+        ],
+    }
+    r = await client.post(f"{API}/transactions/{entry['id']}/correct", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    assert r.json()["is_opening"] is True
+    seen = await _account(client, own, wallet["id"])
+    assert float(seen["opening_balance"]) == 250
+    assert float(seen["current_balance"]) == 250
+    # A single opening entry again, so the account form can replace it as usual.
+    r = await client.patch(
+        f"{API}/accounts/{wallet['id']}", json={"opening_balance": "260"}, headers=own
+    )
+    assert r.status_code == 200, r.text
+    assert float(r.json()["opening_balance"]) == 260
+
+
+async def test_opening_refused_on_income_and_expense(env):
+    client, _, _ = env
+    own, _, acc = await _setup(client)
+    for parent in ("5000", "4000"):
+        r = await client.post(
+            f"{API}/accounts",
+            json={"name": "X", "parent_account_id": acc[parent]["id"], "opening_balance": "100"},
+            headers=own,
+        )
+        assert r.status_code == 400, r.text
+        assert (
+            r.json()["detail"] == "opening balances apply to asset, liability and equity accounts"
+        )

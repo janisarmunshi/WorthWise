@@ -58,10 +58,10 @@ def _recorded(bind) -> list[str]:
     return [r[0] for r in bind.execute(sa.text(f"SELECT object FROM {MARKER} WHERE revision = :r"), {"r": revision})]
 
 
-def _lift_force(bind) -> list[str]:
+def _lift_force(bind, tables=TABLES) -> list[str]:
     """``NO FORCE`` on each table that has FORCE ROW LEVEL SECURITY; returns those tables."""
     forced = []
-    for table in TABLES:
+    for table in tables:
         is_forced = bind.execute(
             sa.text("SELECT relforcerowsecurity FROM pg_class WHERE oid = to_regclass(:t)"), {"t": f'public."{table}"'}
         ).scalar()
@@ -74,6 +74,31 @@ def _lift_force(bind) -> list[str]:
 def _restore_force(forced: list[str]) -> None:
     for table in forced:
         op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
+
+
+def _references_to(bind, table: str) -> list[tuple[str, str]]:
+    """``(referencing table, column)`` for every foreign key pointing at ``table``."""
+    return [
+        (rel, col)
+        for rel, col in bind.execute(
+            sa.text(
+                """
+                SELECT c.conrelid::regclass::text, a.attname
+                FROM pg_constraint c
+                JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+                WHERE c.contype = 'f' AND c.confrelid = to_regclass(:t)
+                """
+            ),
+            {"t": f'public."{table}"'},
+        ).all()
+    ]
+
+
+def _is_referenced(bind, refs: list[tuple[str, str]], obj_id: uuid.UUID) -> bool:
+    return any(
+        bind.execute(sa.text(f'SELECT 1 FROM {rel} WHERE "{col}" = :i LIMIT 1'), {"i": obj_id}).first()
+        for rel, col in refs
+    )
 
 
 def _opposite(direction: str) -> str:
@@ -256,7 +281,12 @@ def downgrade() -> None:
     for obj in created:
         kind, _, value = obj.partition(":")
         by_kind.setdefault(kind, []).append(uuid.UUID(value))
-    forced = _lift_force(bind)
+    # Every table with a foreign key to a project or account is read below, so FORCE is lifted on
+    # those too (an owner under FORCE RLS would otherwise see no referencing rows).
+    project_refs = _references_to(bind, "project")
+    account_refs = _references_to(bind, "account")
+    extra = sorted({rel.strip('"') for rel, _ in project_refs + account_refs} - set(TABLES))
+    forced = _lift_force(bind, (*TABLES, *extra))
 
     txn_ids = by_kind.get("txn", [])
     if txn_ids:
@@ -283,17 +313,17 @@ def downgrade() -> None:
         )
         bind.execute(sa.text("DELETE FROM transaction_line WHERE transaction_id = ANY(:ids)"), {"ids": txn_ids})
         bind.execute(sa.text('DELETE FROM "transaction" WHERE id = ANY(:ids)'), {"ids": txn_ids})
-    # Created accounts and projects go only while nothing else uses them.
+    # A created "Personal" project or equity account is removed only while nothing references
+    # it: any row in any table with a foreign key to it (transactions and lines, member grants,
+    # templates, budgets, account visibility, instruments, vaults, users' defaults, child
+    # accounts, ...) means it has been used since the upgrade, so it is kept. Checking every FK
+    # also avoids a silent ON DELETE CASCADE removing someone's data.
     for account_id in by_kind.get("account", []):
-        bind.execute(
-            sa.text("DELETE FROM account WHERE id = :i AND NOT EXISTS (SELECT 1 FROM transaction_line WHERE account_id = :i)"),
-            {"i": account_id},
-        )
+        if not _is_referenced(bind, account_refs, account_id):
+            bind.execute(sa.text("DELETE FROM account WHERE id = :i"), {"i": account_id})
     for project_id in by_kind.get("project", []):
-        bind.execute(
-            sa.text('DELETE FROM project WHERE id = :i AND NOT EXISTS (SELECT 1 FROM "transaction" WHERE project_id = :i)'),
-            {"i": project_id},
-        )
+        if not _is_referenced(bind, project_refs, project_id):
+            bind.execute(sa.text("DELETE FROM project WHERE id = :i"), {"i": project_id})
     for account_id in by_kind.get("locked", []):
         bind.execute(sa.text("UPDATE account SET system_locked = false WHERE id = :i"), {"i": account_id})
     _restore_force(forced)

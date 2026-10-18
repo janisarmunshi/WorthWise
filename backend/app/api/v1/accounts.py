@@ -22,8 +22,8 @@ from app.services.account_codes import (
 from app.services.balances import compute_account_balances, compute_opening_amounts, rollup
 from app.services.headings import heading_ids
 from app.services.opening import (
-    current_opening_entry,
     find_opening_equity_account,
+    opening_entries,
     set_opening_balance,
 )
 
@@ -96,9 +96,7 @@ async def _visible_balances(ctx: RequestContext, accounts: list[Account]) -> dic
     return rollup(tree, own)
 
 
-async def _opening_amounts(
-    ctx: RequestContext, accounts: list[Account], *, visible: bool = True
-) -> dict[uuid.UUID, Decimal]:
+async def _opening_amounts(ctx: RequestContext, accounts: list[Account]) -> dict[uuid.UUID, Decimal]:
     """Each account's opening balance from its current opening entry (one grouped query)."""
     equity = await find_opening_equity_account(ctx.db, household_id=ctx.household_id)
     return await compute_opening_amounts(
@@ -106,7 +104,7 @@ async def _opening_amounts(
         household_id=ctx.household_id,
         accounts=accounts,
         equity_account_id=equity.id if equity is not None else None,
-        view=await ctx.balance_view() if visible else None,
+        view=await ctx.balance_view(),
     )
 
 
@@ -245,9 +243,14 @@ _OPENING_FIELDS = ("opening_balance", "opening_as_of", "opening_project_id")
 
 async def _apply_opening_change(ctx: RequestContext, account: Account, fields: dict) -> None:
     """Replace the opening entry only when the amount, date or project actually changes (the
-    edit form re-sends an unchanged ``opening_balance`` on every save)."""
-    old = await current_opening_entry(ctx.db, household_id=ctx.household_id, account_id=account.id)
-    current = (await _opening_amounts(ctx, [account], visible=False)).get(account.id, Decimal("0"))
+    edit form re-sends an unchanged ``opening_balance`` on every save).
+
+    The comparison uses the amount the caller can see: a member without access to the opening
+    entry's project is shown 0 (spec 9.1) and re-sends 0 on a plain rename.
+    """
+    entries = await opening_entries(ctx.db, household_id=ctx.household_id, account_id=account.id)
+    old = entries[0] if len(entries) == 1 else None
+    current = (await _opening_amounts(ctx, [account])).get(account.id, Decimal("0"))
     amount = fields.get("opening_balance")
     if amount is None:
         amount = current

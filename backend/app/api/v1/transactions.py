@@ -340,6 +340,8 @@ async def correct_transaction(
         status=TransactionStatus.posted,
         entered_by=ctx.user.id,
         replaces_id=orig.id,
+        # Ruling R7: correcting an opening entry yields the new opening entry.
+        is_opening=orig.is_opening,
     )
     new.lines.extend(build_lines(payload.lines))
     void_txn(ctx, orig, "corrected")
@@ -406,6 +408,8 @@ async def reverse_transaction(
         status=TransactionStatus.posted,
         entered_by=ctx.user.id,
         reversal_of_id=orig.id,
+        # Ruling R7: reversing an opening entry nets the opening balance to 0.
+        is_opening=orig.is_opening,
     )
     rev.lines.extend(mirror_lines(orig))
     ctx.db.add(rev)
