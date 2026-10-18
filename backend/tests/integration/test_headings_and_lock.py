@@ -158,3 +158,79 @@ async def test_lock_blocks_create_post_and_import(env):
     assert r.status_code == 201, r.text
     listed = (await client.get(f"{API}/transactions", headers=own)).json()
     assert len(listed) == 2  # the draft and the 2026-02-01 entry; nothing imported
+
+
+async def test_drafts_checked_for_lock_and_headings(env):
+    client, _, _ = env
+    _, own, project, acc = await _setup(client)
+    r = await client.put(
+        f"{API}/households/current/lock-date", json={"lock_date": "2026-01-31"}, headers=own
+    )
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"{API}/transactions",
+        json=_txn(project, acc["5300"]["id"], acc["1120"]["id"], "2026-01-10", "draft"),
+        headers=own,
+    )
+    assert r.status_code == 409, r.text
+    r = await client.post(
+        f"{API}/transactions",
+        json=_txn(project, acc["5000"]["id"], acc["1120"]["id"], "2026-03-01", "draft"),
+        headers=own,
+    )
+    assert r.status_code == 400, r.text
+    assert "heading account" in r.json()["detail"]
+
+
+def _rule(account_id, field="category_account_id"):
+    return {
+        "conditions": [{"field": "payee_name", "op": "contains", "value": "shop"}],
+        "actions": [{"field": field, "value": account_id}],
+    }
+
+
+async def test_rules_cannot_target_heading_accounts(env):
+    client, _, _ = env
+    _, own, _, acc = await _setup(client)
+    r = await client.post(f"{API}/rules", json=_rule(acc["5000"]["id"]), headers=own)
+    assert r.status_code == 400, r.text
+    assert "heading account" in r.json()["detail"]
+    r = await client.post(f"{API}/rules", json=_rule(acc["5300"]["id"]), headers=own)
+    assert r.status_code == 201, r.text
+    r = await client.patch(
+        f"{API}/rules/{r.json()['id']}",
+        json={"actions": [{"field": "account_id", "value": acc["1000"]["id"]}]},
+        headers=own,
+    )
+    assert r.status_code == 400, r.text
+
+
+async def test_import_preview_does_not_suggest_heading(env):
+    client, _, _ = env
+    _, own, project, acc = await _setup(client)
+    r = await client.post(f"{API}/rules", json=_rule(acc["5300"]["id"]), headers=own)
+    assert r.status_code == 201, r.text
+    form = {
+        "project_id": project,
+        "source_account_id": acc["1120"]["id"],
+        "currency": "INR",
+        "date_column": "date",
+        "amount_column": "amount",
+        "payee_column": "payee",
+    }
+    csv = b"date,amount,payee\n2026-03-01,-10,corner shop\n"
+
+    async def preview():
+        r = await client.post(
+            f"{API}/transactions/import/preview", data=form,
+            files={"file": ("a.csv", csv, "text/csv")}, headers=own,
+        )
+        assert r.status_code == 200, r.text
+        return r.json()["rows"][0]["account_id"]
+
+    assert await preview() == acc["5300"]["id"]
+    r = await client.post(
+        f"{API}/accounts", json={"name": "Veg", "parent_account_id": acc["5300"]["id"]}, headers=own
+    )
+    assert r.status_code == 201, r.text
+    assert await preview() is None

@@ -12,6 +12,21 @@ from sqlalchemy import select
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.rule import Rule
 from app.schemas.rule import RuleCreate, RuleRead, RuleUpdate
+from app.services.headings import assert_posting_accounts
+
+_ACCOUNT_ACTION_FIELDS = {"category_account_id", "account_id"}
+
+
+async def _assert_no_heading_targets(ctx: RequestContext, actions: list[dict]) -> None:
+    ids: list[uuid.UUID] = []
+    for a in actions:
+        if a.get("field") in _ACCOUNT_ACTION_FIELDS and a.get("value"):
+            try:
+                ids.append(uuid.UUID(str(a["value"])))
+            except ValueError:
+                continue
+    if ids:
+        await assert_posting_accounts(ctx.db, household_id=ctx.household_id, account_ids=ids)
 
 router = APIRouter(tags=["rules"])
 
@@ -37,6 +52,7 @@ async def create_rule(
     payload: RuleCreate,
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> RuleRead:
+    await _assert_no_heading_targets(ctx, [a.model_dump() for a in payload.actions])
     rule = Rule(
         household_id=ctx.household_id,
         stage=payload.stage,
@@ -61,6 +77,8 @@ async def update_rule(
         data["conditions"] = [c if isinstance(c, dict) else c.model_dump() for c in data["conditions"]]
     if "actions" in data:
         data["actions"] = [a if isinstance(a, dict) else a.model_dump() for a in data["actions"]]
+    if "actions" in data:
+        await _assert_no_heading_targets(ctx, data["actions"])
     for field, value in data.items():
         setattr(rule, field, value)
     await ctx.db.flush()

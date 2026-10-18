@@ -89,11 +89,11 @@ async def create_transaction(
     ctx.require_project_write(project.id)
 
     await _validate_accounts(ctx, payload.lines)
-    if payload.status is TransactionStatus.posted:
-        assert_unlocked(await get_lock_date(ctx.db, household_id=ctx.household_id), payload.date)
-        await assert_posting_accounts(
-            ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in payload.lines]
-        )
+    # Drafts are checked too: the lock and heading rules hold from the moment of creation.
+    assert_unlocked(await get_lock_date(ctx.db, household_id=ctx.household_id), payload.date)
+    await assert_posting_accounts(
+        ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in payload.lines]
+    )
 
     txn = Transaction(
         household_id=ctx.household_id,

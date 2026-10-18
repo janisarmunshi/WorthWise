@@ -27,8 +27,8 @@ from app.schemas.import_transactions import (
     ImportPreviewResponse,
     ImportPreviewRow,
 )
-from app.services.import_csv import ImportError_, parse_csv
 from app.services.headings import heading_detail, heading_ids
+from app.services.import_csv import ImportError_, parse_csv
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
 from app.services.rules import apply_rules
@@ -79,9 +79,12 @@ async def preview_import(
     except ImportError_ as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     preview_rows = []
     for row in parsed_rows:
         _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name)
+        if category_account_id is not None and uuid.UUID(str(category_account_id)) in headings:
+            category_account_id = None  # a rule pointing at a heading must not be suggested
         preview_rows.append(
             ImportPreviewRow(
                 row_number=row.row_number,

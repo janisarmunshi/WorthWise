@@ -50,6 +50,7 @@ async def read_lock_date(ctx: RequestContext = Depends(require_household)) -> di
 async def set_lock_date(
     body: LockDateBody, ctx: RequestContext = Depends(require_household)
 ) -> dict[str, date | None]:
+    # Product admins acting-as an organization hold owner powers (ruling R3); the act-as is audited.
     is_owner = ctx.acting_as or (ctx.member is not None and ctx.member.org_role == "owner")
     if not is_owner:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only owners can set the lock date")
