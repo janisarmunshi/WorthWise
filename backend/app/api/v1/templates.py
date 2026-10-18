@@ -75,6 +75,9 @@ def _dump_lines(lines: list[TemplateLine]) -> list[dict]:
 
 
 AMOUNTS_REFUSED = "templates can store amounts only for projects where you see full amounts"
+HIDDEN_TEMPLATE = (
+    "this template has amounts you can't see; ask someone with full access to change it"
+)
 
 
 def _check_amounts(
@@ -144,6 +147,16 @@ async def update_template(
     if tpl.project_id is not None:
         ctx.require_project_write(tpl.project_id)
     data = payload.model_dump(exclude_unset=True)
+    # Ruling R15: stored amounts the caller can't see (judged on the template's current scope)
+    # must not be moved to another project or replaced; renames and descriptions stay allowed.
+    moving = "project_id" in data and payload.project_id != tpl.project_id
+    relining = payload.lines is not None
+    if (
+        (moving or relining)
+        and any(ln.get("amount") is not None for ln in tpl.lines)
+        and not ctx.sees_full_amounts(tpl.project_id)
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=HIDDEN_TEMPLATE)
     if "project_id" in data:
         await _check_project(ctx, payload.project_id)
         tpl.project_id = payload.project_id

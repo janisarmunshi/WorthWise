@@ -203,8 +203,7 @@ async def test_template_amounts_hidden_from_restricted_members(env):
     ):
         r = await client.post(f"{API}/templates", json=body, headers=ed)
         assert r.status_code == 422 and r.json()["detail"] == msg, r.text
-    r = await client.patch(f"{API}/templates/{bound['id']}", json={"lines": lines}, headers=ed)
-    assert r.status_code == 422 and r.json()["detail"] == msg, r.text
+    # (a lines PATCH on a template with stored amounts they can't see is 409, see below)
     # ...but may save templates without amounts, and PATCH responses strip amounts too
     r = await client.post(
         f"{API}/templates", json={"name": "Z", "project_id": project, "lines": no_amounts},
@@ -216,3 +215,52 @@ async def test_template_amounts_hidden_from_restricted_members(env):
     # renaming didn't drop the stored amounts
     mine = {t["name"]: t for t in (await client.get(f"{API}/templates", headers=own)).json()}
     assert float(mine["B2"]["lines"][0]["amount"]) == 1234.56
+
+
+async def test_template_with_hidden_amounts_cannot_be_moved_or_relined(env):
+    """R15: a caller without full amounts on a template's current scope can't move its stored
+    amounts elsewhere (e.g. to a project where they do see full amounts) nor replace its lines."""
+    client, _, _ = env
+    own, ed, p1, acc = await _setup(client)
+    p2 = (await client.post(f"{API}/projects", json={"name": "P2"}, headers=own)).json()["id"]
+    r = await client.patch(
+        f"{API}/members/ed/access",
+        json={"project_access": [
+            {"project_id": p1, "access_level": "editor"},
+            {"project_id": p2, "access_level": "editor", "can_view_shadow": True},
+        ]},
+        headers=own,
+    )
+    assert r.status_code == 200, r.text
+    lines = [
+        {"account_id": acc["5300"]["id"], "direction": "debit", "amount": "1234.56"},
+        {"account_id": acc["1110"]["id"], "direction": "credit", "amount": "1234.56"},
+    ]
+    no_amounts = [{k: v for k, v in ln.items() if k != "amount"} for ln in lines]
+    on_p1 = (await client.post(
+        f"{API}/templates", json={"name": "A", "project_id": p1, "lines": lines}, headers=own
+    )).json()
+    wide = (await client.post(
+        f"{API}/templates", json={"name": "W", "lines": lines}, headers=own
+    )).json()
+    msg = "this template has amounts you can't see; ask someone with full access to change it"
+    for tpl in (on_p1, wide):
+        url = f"{API}/templates/{tpl['id']}"
+        r = await client.patch(url, json={"project_id": p2}, headers=ed)
+        assert r.status_code == 409 and r.json()["detail"] == msg, r.text
+        r = await client.patch(url, json={"lines": no_amounts}, headers=ed)
+        assert r.status_code == 409 and r.json()["detail"] == msg, r.text
+        rename = {"name": tpl["name"] + "2", "description": "d"}
+        r = await client.patch(url, json=rename, headers=ed)
+        assert r.status_code == 200, r.text
+        assert all(ln["amount"] is None for ln in r.json()["lines"])
+    mine = {t["name"]: t for t in (await client.get(f"{API}/templates", headers=own)).json()}
+    assert mine["A2"]["project_id"] == p1 and mine["W2"]["project_id"] is None
+    for name in ("A2", "W2"):
+        assert [float(ln["amount"]) for ln in mine[name]["lines"]] == [1234.56, 1234.56]
+    # never shown on P2 either
+    theirs = {t["name"]: t for t in (await client.get(f"{API}/templates", headers=ed)).json()}
+    assert all(ln["amount"] is None for t in theirs.values() for ln in t["lines"])
+    # the owner may still move it
+    r = await client.patch(f"{API}/templates/{on_p1['id']}", json={"project_id": p2}, headers=own)
+    assert r.status_code == 200, r.text
