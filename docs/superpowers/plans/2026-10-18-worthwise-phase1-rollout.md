@@ -17,11 +17,12 @@ Items marked **VERIFY ON SERVER** could not be confirmed from the repo; check th
 - Migration chain: production head is `0006_household_is_active`. Phase 1 adds `0007_phase1_ledger` and `0008_opening_entries` (ids confirmed from `backend/migrations/versions`).
 - nginx site file: `/etc/nginx/sites-available/worthwise-marketmantra-tech`. Domains are `.tech` only.
 - Placeholders: `<TS>` (backup timestamp), `<WW_OWNER_PASSWORD>`, `<ACCESS>` / `<VIEWER_ACCESS>` / `<OTHER_HH_ACCESS>` (bearer tokens from DevTools, Network tab, `POST /oauth/token` response), `<ACCT_ID>`, `<TXN_ID>`.
-- On the VPS, once per session: `export TS=$(date +%Y%m%d-%H%M%S)` (same TS for the whole rollout; write it down).
+- On the VPS, once per session: `export TS=$(date +%Y%m%d-%H%M%S)` (write it down). The **same `TS` must be used on both sides**: also `export TS=<that value>` in the workstation shell below, or the tarball names (`ww-backend-$TS.tgz`) will not match between workstation and VPS.
 - On the workstation (Git Bash):
   ```bash
   export VPS=worker@200.97.160.153
   export SSHK="-i $HOME/.ssh/worthwise_deploy"
+  export TS=<same value as on the VPS>
   ```
 
 ### Lessons from the last rollout (obey them)
@@ -41,9 +42,10 @@ Items marked **VERIFY ON SERVER** could not be confirmed from the repo; check th
    cd /opt/worthwise/backend
    cp -a app migrations scripts pyproject.toml alembic.ini .env /opt/worthwise/backup-$TS/
    cp -a /var/www/worthwise /opt/worthwise/backup-$TS/www
-   chmod 600 /opt/worthwise/backup-$TS/.env
-   sudo -u postgres pg_dump -Fc worthwise > /tmp/worthwise-$TS.dump
-   ls -l /tmp/worthwise-$TS.dump
+   chmod 700 /opt/worthwise/backup-$TS; chmod 600 /opt/worthwise/backup-$TS/.env
+   sudo -u postgres pg_dump -Fc worthwise > /opt/worthwise/backup-$TS/worthwise.dump
+   ls -l /opt/worthwise/backup-$TS/worthwise.dump
+   chmod 600 /opt/worthwise/backup-$TS/worthwise.dump      # dump and CSVs live here (700 dir), not in world-readable /tmp
    ```
    Verify: dump non-empty; backup dir populated (`ls /opt/worthwise/backup-$TS /opt/worthwise/backup-$TS/www`). The dump is the fallback rollback for 0008.
 3. Alembic state: `cd /opt/worthwise/backend && venv/bin/alembic current` -> expect `0006_household_is_active`. Anything else: stop and ask the user.
@@ -84,10 +86,10 @@ Items marked **VERIFY ON SERVER** could not be confirmed from the repo; check th
               ON t.id = l.transaction_id AND t.status = 'posted' AND t.deleted_at IS NULL)
           ON l.account_id = a.id
    GROUP BY a.household_id, a.code, a.opening_balance
-   ORDER BY a.household_id, a.code" > /tmp/balances-before-$TS.csv
-   wc -l /tmp/balances-before-$TS.csv; sha256sum /tmp/balances-before-$TS.csv
+   ORDER BY a.household_id, a.code" > /opt/worthwise/backup-$TS/balances-before.csv
+   chmod 600 /opt/worthwise/backup-$TS/balances-before.csv; wc -l /opt/worthwise/backup-$TS/balances-before.csv; sha256sum /opt/worthwise/backup-$TS/balances-before.csv
    ```
-   Verify: one line per account (compare with `SELECT count(*) FROM account`). Keep the file and copy it to the workstation too (`scp $SSHK $VPS:/tmp/balances-before-$TS.csv .`). Also save: `SELECT (SELECT count(*) FROM household) h, (SELECT count(*) FROM account) a, (SELECT count(*) FROM "transaction") t`.
+   Verify: one line per account (compare with `SELECT count(*) FROM account`). Keep the file and copy it to the workstation too (`scp $SSHK $VPS:/opt/worthwise/backup-$TS/balances-before.csv .`). Also save: `SELECT (SELECT count(*) FROM household) h, (SELECT count(*) FROM account) a, (SELECT count(*) FROM \"transaction\") t` (inside a double-quoted `-c` as above).
 
 ## 2. Phase A: nginx upload limit
 
@@ -97,7 +99,7 @@ sudo cp /etc/nginx/sites-available/worthwise-marketmantra-tech /etc/nginx/sites-
 sudo nano /etc/nginx/sites-available/worthwise-marketmantra-tech     # add: client_max_body_size 11m;  inside location /api/
 sudo nginx -t && sudo systemctl reload nginx
 ```
-Verify: `nginx -t` OK; `sudo nginx -T | grep -n client_max_body_size` shows `11m` inside the `/api/` location (any `/webhooks/` location keeps its own `1m`).
+Verify: `nginx -t` OK; `sudo nginx -T | grep -n client_max_body_size` (needs sudo password) shows `11m` inside the `/api/` location (any `/webhooks/` location keeps its own `1m`).
 
 ## 3. Phase B: attachment storage
 
@@ -106,7 +108,7 @@ mkdir -p /opt/worthwise/data/attachments
 chmod 700 /opt/worthwise/data/attachments
 ls -ld /opt/worthwise/data/attachments          # expect drwx------ worker worker
 ```
-`worker` owns it (it runs the service; **VERIFY ON SERVER** that the systemd unit `User=` is `worker`). Add to `/opt/worthwise/backend/.env` (setting `attachment_dir` in `backend/app/core/config.py`, env prefix `WW_`; the code default is the same path, setting it makes it explicit):
+`worker` owns it (it runs the service; **VERIFY ON SERVER** that the systemd unit `User=` is `worker`). First check it is not already there: `grep -c '^WW_ATTACHMENT_DIR=' /opt/worthwise/backend/.env` (expect 0; if 1, edit that line instead of appending). Add to `/opt/worthwise/backend/.env` (setting `attachment_dir` in `backend/app/core/config.py`, env prefix `WW_`; the code default is the same path, setting it makes it explicit):
 ```
 WW_ATTACHMENT_DIR=/opt/worthwise/data/attachments
 ```
@@ -128,8 +130,7 @@ Then `chmod 600 /opt/worthwise/backend/.env`. **Backups from now on must include
    ```
    On the VPS (check `umask` is `0022` first):
    ```bash
-   cd /opt/worthwise/backend
-   rm -rf app migrations scripts
+   cd /opt/worthwise/backend && rm -rf app migrations scripts
    tar -xzf ~/rollout/ww-backend-$TS.tgz
    ls migrations/versions | grep -E "0007|0008"      # both present
    ```
@@ -148,9 +149,9 @@ Then `chmod 600 /opt/worthwise/backend/.env`. **Backups from now on must include
    venv/bin/alembic current                       # expect 0008_opening_entries (head)
    ```
    If `upgrade` fails, 0008 is transactional and rolls back by itself; read the error, keep the service stopped, and go to section 8 (do not retry blindly). Verify: head is `0008_opening_entries`; `sudo -u postgres psql -d worthwise -c "SELECT relname, relforcerowsecurity FROM pg_class WHERE relname IN ('household','project','account','transaction','transaction_line')"` shows `t` for all five (FORCE restored).
-5. **Balance comparison (HARD GATE).** Re-run the pre-flight step 7 query (same text; `opening_balance` is now 0 and the opening amounts are posted lines, so the formula is unchanged), writing to `/tmp/balances-after-$TS.csv`, then:
+5. **Balance comparison (HARD GATE).** Re-run the pre-flight step 7 query (same text; `opening_balance` is now 0 and the opening amounts are posted lines, so the formula is unchanged), writing to `/opt/worthwise/backup-$TS/balances-after.csv`, then:
    ```bash
-   diff /tmp/balances-before-$TS.csv /tmp/balances-after-$TS.csv
+   diff /opt/worthwise/backup-$TS/balances-before.csv /opt/worthwise/backup-$TS/balances-after.csv
    ```
    Expected differences, and only these: the **3100 Opening Balance** row of each household (new or changed by exactly the sum of the offsets). **Every other account's line must be identical.** Also:
    ```bash
@@ -184,8 +185,7 @@ scp $SSHK /tmp/ww-dist-$TS.tgz $VPS:~/rollout/
 On the VPS (`worker` owns `/var/www/worthwise`, so no sudo is needed):
 ```bash
 umask 022
-cd /var/www/worthwise
-find . -mindepth 1 -delete                     # the pre-flight SPA backup covers a bad copy
+cd /var/www/worthwise && find . -mindepth 1 -delete                     # the pre-flight SPA backup covers a bad copy
 tar -xzf ~/rollout/ww-dist-$TS.tgz --no-same-permissions
 find /var/www/worthwise -type d -exec chmod 755 {} +
 find /var/www/worthwise -type f -exec chmod 644 {} +
@@ -193,7 +193,7 @@ find /var/www/worthwise -type f -exec chmod 644 {} +
 Verify:
 - `find /var/www/worthwise ! -perm -o=r` prints nothing; `ls -ld /var/www/worthwise` shows 755.
 - `curl -s -o /dev/null -w "%{http_code}\n" https://worthwise.marketmantra.tech/` -> `200` (not 403).
-- `curl -s https://worthwise.marketmantra.tech/ | grep -o 'assets/[^"]*\.js'` shows the new bundle; `grep -rl "localhost" /var/www/worthwise` prints nothing.
+- `curl -s https://worthwise.marketmantra.tech/ | grep -o 'assets/[^"]*\.js'` shows the new bundle; `grep -rl "localhost" /var/www/worthwise` is inspected (vendor bundles may contain a harmless fallback string; what matters is that no API base URL points at localhost, e.g. `grep -rho 'https\?://[a-z0-9.:-]*' /var/www/worthwise | sort -u` lists only `.tech` hosts).
 (VERIFY ON SERVER: the redirect path `/callback` and the env var names match `frontend/src/lib/auth.ts`.)
 
 ## 6. Smoke test (spec section 8 acceptance)
@@ -222,7 +222,7 @@ Use a private browser window for browser steps. Tokens come from DevTools. Write
 - Result: ____
 
 ### 6.5 Opening entries (spec 8.5; hard gate)
-- Section 4 step 5 already proved after-balances equal before-balances. Re-confirm live: re-run the balance query; apart from the 3100 rows and any smoke entries you created, it still matches `/tmp/balances-before-$TS.csv`.
+- Section 4 step 5 already proved after-balances equal before-balances. Re-confirm live: re-run the balance query; apart from the 3100 rows and any smoke entries you created, it still matches `/opt/worthwise/backup-$TS/balances-before.csv`.
 - `sudo -u postgres psql -d worthwise -c "SELECT household_id, code, name, system_locked FROM account WHERE code='3100'"` -> one row per household, `system_locked = t`, name `Opening Balance`.
 - Browser: the Chart shows 3100 Opening Balance holding the offsets; each previously non-zero account shows an opening entry in its ledger.
 - Result: ____
@@ -251,7 +251,7 @@ Use a private browser window for browser steps. Tokens come from DevTools. Write
 
 ## 7. Post-flight
 
-1. Logs clean for 15 minutes: `sudo journalctl -u worthwise-api --since "15 min ago" --no-pager | grep -iE "error|traceback"`.
+1. Logs clean for 15 minutes: `sudo journalctl -u worthwise-api --since "15 min ago" --no-pager | grep -iE "error|traceback"` (needs sudo password).
 2. `venv/bin/alembic current` -> `0008_opening_entries (head)`; `systemctl is-enabled worthwise-api` -> `enabled`; health 200 on both domains.
 3. Tidy up: remove `/tmp/ww-dist-*` and `~/rollout/*.tgz`; keep the dump, `backup-$TS` and both balances CSVs for at least a week.
 4. Confirm the backup procedure now includes `/opt/worthwise/data/attachments`.
@@ -269,18 +269,17 @@ Trigger: any difference in the section 4 step 5 comparison, a failed migration, 
    venv/bin/alembic downgrade 0006_household_is_active     # 0008 first (restores opening_balance columns, removes the entries/3100/project it created), then 0007
    venv/bin/alembic current                                # expect 0006_household_is_active
    ```
-   Then re-run the pre-flight step 7 query to `/tmp/balances-rollback-<TS>.csv` and `diff` it against `/tmp/balances-before-<TS>.csv`: must be identical. Entries users created after cutover are not translated back.
+   Then re-run the pre-flight step 7 query to `/opt/worthwise/backup-<TS>/balances-rollback.csv` and `diff` it against `/opt/worthwise/backup-<TS>/balances-before.csv`: must be identical. Entries users created after cutover are not translated back.
 2. **Restore the dump** (last resort; loses data written after the dump):
    ```bash
-   sudo -u postgres pg_restore -c --if-exists -d worthwise /tmp/worthwise-<TS>.dump
+   sudo -u postgres pg_restore -c --if-exists -d worthwise < /opt/worthwise/backup-<TS>/worthwise.dump
    ```
    (`pg_restore` may need the sudo password.) Then confirm `ww_app` still has its grants and `alembic current` is `0006_household_is_active`.
 
 ### 8.2 Code and SPA
 ```bash
 sudo systemctl stop worthwise-api
-cd /opt/worthwise/backend
-rm -rf app migrations scripts
+cd /opt/worthwise/backend && rm -rf app migrations scripts
 cp -a /opt/worthwise/backup-<TS>/{app,migrations,scripts,pyproject.toml,alembic.ini} .
 umask 022
 cd /var/www/worthwise && find . -mindepth 1 -delete
