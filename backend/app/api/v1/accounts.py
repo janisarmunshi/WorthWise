@@ -20,6 +20,7 @@ from app.services.account_codes import (
     next_top_level_code,
 )
 from app.services.balances import compute_account_balances
+from app.services.headings import heading_ids
 
 router = APIRouter(tags=["accounts"])
 
@@ -89,10 +90,12 @@ async def list_accounts(
     accounts = list(result.scalars().all())
 
     balances = await compute_account_balances(ctx.db, household_id=ctx.household_id, accounts=accounts)
+    headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     out = []
     for a in accounts:
         read = AccountRead.model_validate(a)
         read.current_balance = balances.get(a.id, Decimal("0"))
+        read.is_heading = a.id in headings
         out.append(read)
     return out
 
@@ -207,6 +210,32 @@ async def update_account(
     if data.get("currency"):
         data["currency"] = data["currency"].upper()
 
+    headings = await heading_ids(ctx.db, household_id=ctx.household_id)
+    if data.get("is_active") is False and account.is_active:
+        if account.id in headings:
+            active_child = (
+                await ctx.db.execute(
+                    select(Account.id)
+                    .where(
+                        Account.parent_account_id == account.id,
+                        Account.household_id == ctx.household_id,
+                        Account.is_active.is_(True),
+                    )
+                    .limit(1)
+                )
+            ).first()
+            if active_child is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="cannot deactivate an account with active sub-accounts",
+                )
+        current = await compute_account_balances(ctx.db, household_id=ctx.household_id, accounts=[account])
+        if current.get(account.id, Decimal("0")) != 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="cannot deactivate an account with a non-zero balance",
+            )
+
     for field, value in data.items():
         setattr(account, field, value)
     await ctx.db.flush()
@@ -214,4 +243,6 @@ async def update_account(
     balances = await compute_account_balances(ctx.db, household_id=ctx.household_id, accounts=[account])
     read = AccountRead.model_validate(account)
     read.current_balance = balances.get(account.id, Decimal("0"))
+    # Reparenting may change heading status, so recompute rather than reuse ``headings``.
+    read.is_heading = account.id in await heading_ids(ctx.db, household_id=ctx.household_id)
     return read

@@ -28,7 +28,9 @@ from app.schemas.import_transactions import (
     ImportPreviewRow,
 )
 from app.services.import_csv import ImportError_, parse_csv
+from app.services.headings import heading_detail, heading_ids
 from app.services.ledger import compute_split
+from app.services.locks import get_lock_date
 from app.services.rules import apply_rules
 
 router = APIRouter(tags=["import"])
@@ -132,6 +134,31 @@ async def confirm_import(
     source_account = accounts_by_id[payload.source_account_id]
     if source_account.type not in (AccountType.asset, AccountType.liability):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="source_account_id must be an asset or liability account")
+
+    # Validate every row before writing anything.
+    lock_date = await get_lock_date(ctx.db, household_id=ctx.household_id)
+    if lock_date is not None:
+        locked = [(i, r.date) for i, r in enumerate(payload.rows, start=1) if r.date <= lock_date]
+        if locked:
+            listing = ", ".join(f"row {i} ({d.isoformat()})" for i, d in locked)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"books are locked up to {lock_date.isoformat()}: {listing}",
+            )
+    headings = await heading_ids(ctx.db, household_id=ctx.household_id)
+    if source_account.id in headings:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=heading_detail(source_account))
+    on_heading = [
+        (i, accounts_by_id[r.account_id])
+        for i, r in enumerate(payload.rows, start=1)
+        if r.account_id in headings
+    ]
+    if on_heading:
+        listing = ", ".join(f"row {i} ({a.code} {a.name})" for i, a in on_heading)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"heading accounts cannot be posted to; post to a sub-account: {listing}",
+        )
 
     created = 0
     for row in payload.rows:

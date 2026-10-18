@@ -32,7 +32,8 @@ async def _setup(client, org=None):
     b = (await client.post(f"{API}/projects", json={"name": "B"}, headers=auth(own))).json()["id"]
     accounts = (await client.get(f"{API}/accounts", headers=auth(own))).json()
     assert len(accounts) >= 2
-    acct1, acct2 = accounts[0]["id"], accounts[1]["id"]
+    by_code = {a["code"]: a["id"] for a in accounts}
+    acct1, acct2 = by_code["1120"], by_code["5300"]  # leaf accounts; headings refuse postings
     # The editor's first request creates their (grant-less) membership row.
     assert (await client.get(f"{API}/me", headers=auth(ed))).status_code == 200
     return own, ed, a, b, acct1, acct2
@@ -203,8 +204,8 @@ def _import_body(project_id, source, category):
 
 async def _typed_accounts(client, own):
     accounts = (await client.get(f"{API}/accounts", headers=auth(own))).json()
-    asset = next(a["id"] for a in accounts if a["type"] == "asset")
-    expense = next(a["id"] for a in accounts if a["type"] == "expense")
+    asset = next(a["id"] for a in accounts if a["code"] == "1120")  # leaf; headings refuse postings
+    expense = next(a["id"] for a in accounts if a["code"] == "5300")
     return asset, expense
 
 

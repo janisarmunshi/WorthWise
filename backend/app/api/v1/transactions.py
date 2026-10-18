@@ -22,6 +22,7 @@ from app.schemas.transaction import (
     TransactionLineInput,
     TransactionRead,
 )
+from app.services.headings import assert_posting_accounts
 from app.services.ledger import (
     BalanceError,
     LineTotals,
@@ -29,6 +30,7 @@ from app.services.ledger import (
     assert_balanced,
     compute_split,
 )
+from app.services.locks import assert_unlocked, get_lock_date
 
 router = APIRouter(tags=["transactions"])
 
@@ -87,6 +89,11 @@ async def create_transaction(
     ctx.require_project_write(project.id)
 
     await _validate_accounts(ctx, payload.lines)
+    if payload.status is TransactionStatus.posted:
+        assert_unlocked(await get_lock_date(ctx.db, household_id=ctx.household_id), payload.date)
+        await assert_posting_accounts(
+            ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in payload.lines]
+        )
 
     txn = Transaction(
         household_id=ctx.household_id,
@@ -194,6 +201,10 @@ async def post_transaction(
     if txn.status is TransactionStatus.void:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="cannot post a void txn")
     _assert_balanced_or_422(txn.lines)
+    assert_unlocked(await get_lock_date(ctx.db, household_id=ctx.household_id), txn.date)
+    await assert_posting_accounts(
+        ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in txn.lines]
+    )
     txn.status = TransactionStatus.posted
     await ctx.db.flush()
     return TransactionRead.from_transaction(

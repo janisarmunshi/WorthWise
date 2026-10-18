@@ -58,3 +58,4 @@ class AccountRead(ORMModel):
     system_locked: bool
     opening_balance: Decimal
     current_balance: Decimal = Decimal("0")
+    is_heading: bool = False
