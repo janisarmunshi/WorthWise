@@ -226,9 +226,9 @@ Statuses stay `draft`, `posted` and `void`.
    - The chart, ledger and envelope budget all use this one service, so they always agree.
    - Report totals elsewhere (net worth, cash flow) stay as they are until Phase 8.
    - Projects are isolated ledgers by design, so a member without access to the project holding an account's opening entry doesn't see that opening balance. This is accepted.
-2. **Correct and Void on entries with hidden amounts.**
-   - If an entry has a non-zero shadow amount on any line, only callers who can see shadow amounts on that project may Void, Correct or Edit it. Others get 403 with "this entry has amounts you can't see".
-   - Reverse stays allowed, because the server copies the full split. The caller still sees only the primary part.
+2. **Entries with hidden amounts (user decision, 2026-10-18).**
+   - If an entry has a non-zero shadow amount on any line, only callers who can see shadow amounts on that project may Edit, Void, Correct or Reverse it. Others get 403 with "this entry has amounts you can't see".
+   - Duplicate stays available: it creates a new entry from the visible amounts only.
 3. **3100 Opening Balance.**
    - Uses the existing `account.system_locked` flag: it can't be deactivated, re-parented or renamed.
    - Manual posting to it is allowed, as accountants occasionally need.
