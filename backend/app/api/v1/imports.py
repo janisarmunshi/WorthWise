@@ -32,6 +32,7 @@ from app.services.import_csv import ImportError_, parse_csv
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
 from app.services.rules import apply_rules
+from app.services.txn_audit import record, summarize
 
 router = APIRouter(tags=["import"])
 
@@ -163,7 +164,7 @@ async def confirm_import(
             detail=f"heading accounts cannot be posted to; post to a sub-account: {listing}",
         )
 
-    created = 0
+    created: list[Transaction] = []
     for row in payload.rows:
         category_account = accounts_by_id[row.account_id]
 
@@ -225,7 +226,19 @@ async def confirm_import(
             )
         )
         ctx.db.add(txn)
-        created += 1
+        created.append(txn)
 
     await ctx.db.flush()
-    return ImportConfirmResponse(created_count=created)
+    for txn in created:
+        await record(
+            ctx,
+            action="txn.create",
+            txn=txn,
+            details={
+                "date": txn.date.isoformat(),
+                "status": txn.status.value,
+                "source": "import",
+                **summarize(txn.lines),
+            },
+        )
+    return ImportConfirmResponse(created_count=len(created))

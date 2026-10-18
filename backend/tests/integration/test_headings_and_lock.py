@@ -234,3 +234,27 @@ async def test_import_preview_does_not_suggest_heading(env):
     )
     assert r.status_code == 201, r.text
     assert await preview() is None
+
+
+async def test_import_audits_each_created_transaction(env):
+    client, _, _ = env
+    _, own, project, acc = await _setup(client)
+    body = {
+        "project_id": project,
+        "source_account_id": acc["1120"]["id"],
+        "currency": "INR",
+        "rows": [
+            {"date": "2026-03-01", "amount": "-10", "payee_name": "A", "account_id": acc["5300"]["id"]},
+            {"date": "2026-03-02", "amount": "25", "payee_name": "B", "account_id": acc["5300"]["id"]},
+        ],
+    }
+    r = await client.post(f"{API}/transactions/import/confirm", json=body, headers=own)
+    assert r.status_code == 200, r.text
+    assert r.json()["created_count"] == 2
+    txns = (await client.get(f"{API}/transactions", headers=own)).json()
+    assert len(txns) == 2
+    for t in txns:
+        hist = (await client.get(f"{API}/transactions/{t['id']}/history", headers=own)).json()
+        assert [h["action"] for h in hist] == ["txn.create"], hist
+        assert hist[0]["details"]["source"] == "import"
+        assert hist[0]["details"]["line_count"] == 2
