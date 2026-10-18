@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
-import { useOrgKey } from '@/lib/store'
+import { Pencil, Plus } from 'lucide-react'
+import { useOrgKey, useSession } from '@/lib/store'
+import { projectAccess } from '@/lib/permissions'
+import { Ledger } from '@/components/Ledger'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
 
 const TYPE_COLOR: Record<string, string> = {
@@ -21,6 +23,11 @@ function formatMoney(amount: string, currency: string | null): string {
   return currency ? `${currency} ${formatted}` : formatted
 }
 
+function errorDetail(err: unknown): string | null {
+  const d = (err as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail
+  return typeof d === 'string' ? d : null
+}
+
 interface AccountFormState {
   code: string
   name: string
@@ -30,6 +37,8 @@ interface AccountFormState {
   currency: string
   parent_account_id: string
   opening_balance: string
+  opening_as_of: string
+  opening_project_id: string
 }
 
 const EMPTY_FORM: AccountFormState = {
@@ -41,24 +50,44 @@ const EMPTY_FORM: AccountFormState = {
   currency: '',
   parent_account_id: '',
   opening_balance: '0',
+  opening_as_of: new Date().toISOString().slice(0, 10),
+  opening_project_id: '',
 }
 
 function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () => void }) {
   const qc = useQueryClient()
   const k = useOrgKey()
   const [form, setForm] = useState<AccountFormState>(EMPTY_FORM)
+  const [editCode, setEditCode] = useState(false)
+  const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
+  const projectId = form.opening_project_id || projects.data?.[0]?.id || ''
+
+  const parent = accounts.find((a) => a.id === form.parent_account_id)
+  const codeParams = parent ? { parent_account_id: parent.id } : { type: form.type }
+  const nextCode = useQuery({
+    queryKey: k('next-code', codeParams),
+    queryFn: () => wwApi.nextAccountCode(codeParams),
+  })
+
+  const hasOpening = Number(form.opening_balance || '0') !== 0
 
   const create = useMutation({
     mutationFn: () => {
       const payload: AccountCreatePayload = {
-        code: form.code,
+        code: editCode && form.code ? form.code : undefined,
         name: form.name,
-        type: form.type,
-        normal_balance: form.normal_balance,
         subtype: form.subtype || null,
         currency: form.currency || null,
         parent_account_id: form.parent_account_id || null,
-        opening_balance: Number(form.opening_balance || '0'),
+        // a parent supplies type and normal balance
+        ...(parent ? {} : { type: form.type, normal_balance: form.normal_balance }),
+        ...(hasOpening
+          ? {
+              opening_balance: Number(form.opening_balance),
+              opening_as_of: form.opening_as_of || null,
+              opening_project_id: projectId || null,
+            }
+          : {}),
       }
       return wwApi.createAccount(payload)
     },
@@ -68,16 +97,27 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
     },
   })
 
-  const sameTypeParents = accounts.filter((a) => a.type === form.type)
-
   return (
     <div className="border border-slate-200 rounded-lg p-3 mb-3 bg-slate-50 grid grid-cols-2 gap-2">
-      <input
-        placeholder="Code (e.g. 1150)"
-        value={form.code}
-        onChange={(e) => setForm({ ...form, code: e.target.value })}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
-      />
+      <div className="col-span-2 text-xs text-slate-600 flex items-center gap-2">
+        {editCode ? (
+          <input
+            placeholder="Code"
+            value={form.code}
+            onChange={(e) => setForm({ ...form, code: e.target.value })}
+            className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
+          />
+        ) : (
+          <span>Code: <span className="font-mono">{nextCode.data?.code ?? '…'}</span> (automatic)</span>
+        )}
+        <button
+          type="button"
+          onClick={() => { setEditCode(!editCode); setForm({ ...form, code: nextCode.data?.code ?? '' }) }}
+          className="text-emerald-700 underline"
+        >
+          {editCode ? 'use automatic' : 'change'}
+        </button>
+      </div>
       <input
         placeholder="Name"
         value={form.name}
@@ -85,33 +125,37 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
       />
       <select
-        value={form.type}
-        onChange={(e) => setForm({ ...form, type: e.target.value, parent_account_id: '' })}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
-      >
-        {ACCOUNT_TYPES.map((t) => (
-          <option key={t} value={t}>{t}</option>
-        ))}
-      </select>
-      <select
-        value={form.normal_balance}
-        onChange={(e) => setForm({ ...form, normal_balance: e.target.value })}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
-      >
-        {NORMAL_BALANCES.map((n) => (
-          <option key={n} value={n}>{n}</option>
-        ))}
-      </select>
-      <select
         value={form.parent_account_id}
         onChange={(e) => setForm({ ...form, parent_account_id: e.target.value })}
         className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
       >
         <option value="">No parent (top-level)</option>
-        {sameTypeParents.map((a) => (
+        {accounts.map((a) => (
           <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
         ))}
       </select>
+      {!parent && (
+        <>
+          <select
+            value={form.type}
+            onChange={(e) => setForm({ ...form, type: e.target.value })}
+            className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
+          >
+            {ACCOUNT_TYPES.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+          <select
+            value={form.normal_balance}
+            onChange={(e) => setForm({ ...form, normal_balance: e.target.value })}
+            className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
+          >
+            {NORMAL_BALANCES.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </>
+      )}
       <input
         placeholder="Subtype (optional)"
         value={form.subtype}
@@ -133,14 +177,35 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         onChange={(e) => setForm({ ...form, opening_balance: e.target.value })}
         className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
       />
+      {hasOpening && (
+        <>
+          <input
+            type="date"
+            title="Opening balance as of"
+            value={form.opening_as_of}
+            onChange={(e) => setForm({ ...form, opening_as_of: e.target.value })}
+            className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
+          />
+          <select
+            title="Opening balance project"
+            value={projectId}
+            onChange={(e) => setForm({ ...form, opening_project_id: e.target.value })}
+            className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
+          >
+            {(projects.data ?? []).map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </>
+      )}
       {create.isError && (
-        <p className="col-span-2 text-xs text-rose-600">Failed to create account.</p>
+        <p className="col-span-2 text-xs text-rose-600">{errorDetail(create.error) ?? 'Failed to create account.'}</p>
       )}
       <div className="col-span-2 flex gap-2 justify-end">
         <button onClick={onDone} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>
         <button
           onClick={() => create.mutate()}
-          disabled={!form.code || !form.name || create.isPending}
+          disabled={!form.name || (editCode && !form.code) || create.isPending}
           className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50"
         >
           {create.isPending ? 'Creating…' : 'Create'}
@@ -231,7 +296,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         Active
       </label>
       {update.isError && (
-        <p className="col-span-2 text-xs text-rose-600">Failed to update account.</p>
+        <p className="col-span-2 text-xs text-rose-600">{errorDetail(update.error) ?? 'Failed to update account.'}</p>
       )}
       <div className="col-span-2 flex gap-2 justify-end">
         <button onClick={onDone} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>
@@ -252,6 +317,10 @@ export function Accounts() {
   const q = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const [creating, setCreating] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [ledgerId, setLedgerId] = useState<string | null>(null)
+  const canManage = projectAccess(useSession((s) => s.permissions)).canManage
+
+  if (ledgerId) return <Ledger accountId={ledgerId} onClose={() => setLedgerId(null)} />
 
   if (q.isLoading) return <p className="text-sm text-slate-500">Loading accounts…</p>
   if (q.isError) return <p className="text-sm text-rose-600">Failed to load accounts.</p>
@@ -272,18 +341,28 @@ export function Accounts() {
         ) : (
           <div key={a.id}>
             <div
-              className="flex items-center gap-2 py-1.5 border-b border-slate-100 cursor-pointer hover:bg-slate-50"
+              className="flex items-center gap-2 py-1.5 border-b border-slate-100 hover:bg-slate-50"
               style={{ paddingLeft: depth * 20 }}
-              onClick={() => setEditingId(a.id)}
             >
               <span className="text-xs font-mono text-slate-400 w-12">{a.code}</span>
-              <span className={`text-sm ${a.is_active ? 'text-slate-800' : 'text-slate-400 line-through'}`}>{a.name}</span>
+              <button
+                onClick={() => setLedgerId(a.id)}
+                className={`text-sm text-left hover:underline ${a.is_heading ? 'font-bold' : ''} ${a.is_active ? 'text-slate-800' : 'text-slate-400 line-through'}`}
+              >
+                {a.name}
+              </button>
+              {a.is_heading && <span className="text-[10px] text-slate-400">heading</span>}
               <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${TYPE_COLOR[a.type] ?? 'bg-slate-100'}`}>
                 {a.type}
               </span>
-              <span className="ml-auto text-sm font-mono text-slate-700">
+              <span className={`ml-auto text-sm font-mono text-slate-700 ${a.is_heading ? 'font-bold' : ''}`}>
                 {formatMoney(a.current_balance, a.currency)}
               </span>
+              {canManage && (
+                <button onClick={() => setEditingId(a.id)} title="Edit" className="text-slate-400 hover:text-slate-700">
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
             {render(a.id, depth + 1)}
           </div>
@@ -294,7 +373,7 @@ export function Accounts() {
     <div className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="flex items-center justify-between mb-2">
         <h2 className="font-semibold">Chart of Accounts <span className="text-slate-400 font-normal">({rows.length})</span></h2>
-        {!creating && (
+        {!creating && canManage && (
           <button onClick={() => setCreating(true)} className="text-sm text-emerald-700 flex items-center gap-1">
             <Plus className="h-4 w-4" />New Account
           </button>

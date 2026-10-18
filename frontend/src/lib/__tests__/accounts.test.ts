@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest'
+import { filterAccounts, postingAccounts } from '@/lib/accounts'
+import type { Account } from '@/lib/api'
+
+function acct(code: string, name: string, over: Partial<Account> = {}): Account {
+  return {
+    id: code, household_id: 'h', code, name, type: 'expense', subtype: null, parent_account_id: null,
+    normal_balance: 'debit', currency: null, is_active: true, is_heading: false, system_locked: false,
+    opening_balance: '0', current_balance: '0', ...over,
+  }
+}
+
+const accounts = [
+  acct('5200', "Maid's salary"),
+  acct('5100', 'Groceries'),
+  acct('5000', 'Household', { is_heading: true }),
+  acct('5150', 'Old', { is_active: false }),
+  acct('1100', 'Cash', { type: 'asset' }),
+]
+
+describe('postingAccounts', () => {
+  it('drops headings and inactive accounts, sorted by code', () => {
+    expect(postingAccounts(accounts).map((a) => a.code)).toEqual(['1100', '5100', '5200'])
+  })
+})
+
+describe('filterAccounts', () => {
+  it('matches code prefix', () => {
+    expect(filterAccounts(postingAccounts(accounts), '51').map((a) => a.code)).toEqual(['5100'])
+  })
+  it('matches name substring case-insensitively', () => {
+    expect(filterAccounts(postingAccounts(accounts), 'maid').map((a) => a.name)).toEqual(["Maid's salary"])
+  })
+  it('returns all for empty query', () => {
+    expect(filterAccounts(accounts, '  ')).toHaveLength(accounts.length)
+  })
+})

@@ -115,7 +115,7 @@ export default function App() {
           <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
         ) : (
           <>
-            <div className="flex gap-1 mb-4 flex-wrap">
+            <div className="flex gap-1 mb-4 flex-wrap no-print">
               {visibleTabs.map(({ key, label }) => (
                 <button
                   key={key}

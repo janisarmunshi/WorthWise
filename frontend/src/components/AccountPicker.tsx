@@ -1,0 +1,68 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Account } from '@/lib/api'
+import { filterAccounts, postingAccounts } from '@/lib/accounts'
+
+interface Props {
+  value: string
+  onChange: (id: string) => void
+  accounts: Account[]
+  placeholder?: string
+}
+
+/** Type-ahead over posting accounts (headings and inactive accounts are excluded). */
+export function AccountPicker({ value, onChange, accounts, placeholder = 'Account (code or name)' }: Props) {
+  const posting = useMemo(() => postingAccounts(accounts), [accounts])
+  const selected = posting.find((a) => a.id === value)
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false)
+  const [hi, setHi] = useState(0)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [])
+
+  const matches = useMemo(() => filterAccounts(posting, open ? query : '').slice(0, 50), [posting, query, open])
+  const pick = (a: Account) => {
+    onChange(a.id)
+    setQuery('')
+    setOpen(false)
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <input
+        value={open ? query : selected ? `${selected.code} — ${selected.name}` : ''}
+        placeholder={placeholder}
+        onFocus={() => { setOpen(true); setQuery(''); setHi(0) }}
+        onChange={(e) => { setQuery(e.target.value); setHi(0); setOpen(true) }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, matches.length - 1)) }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)) }
+          else if (e.key === 'Enter' && open && matches[hi]) { e.preventDefault(); pick(matches[hi]) }
+          else if (e.key === 'Escape') setOpen(false)
+        }}
+        className="w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
+      />
+      {open && (
+        <ul className="absolute z-20 mt-1 w-full max-h-60 overflow-auto bg-white border border-slate-200 rounded-lg shadow-lg">
+          {matches.length === 0 && <li className="px-2 py-1.5 text-xs text-slate-400">No matching account</li>}
+          {matches.map((a, i) => (
+            <li
+              key={a.id}
+              onMouseDown={(e) => { e.preventDefault(); pick(a) }}
+              onMouseEnter={() => setHi(i)}
+              className={`px-2 py-1.5 text-sm cursor-pointer ${i === hi ? 'bg-emerald-50' : ''}`}
+            >
+              <span className="font-mono text-xs text-slate-400 mr-2">{a.code}</span>{a.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

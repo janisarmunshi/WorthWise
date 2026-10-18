@@ -72,19 +72,22 @@ export interface Account {
   normal_balance: string
   currency: string | null
   is_active: boolean
+  is_heading: boolean
   system_locked: boolean
   opening_balance: string
   current_balance: string
 }
 export interface AccountCreatePayload {
-  code: string
+  code?: string | null
   name: string
-  type: string
+  type?: string
   subtype?: string | null
   parent_account_id?: string | null
-  normal_balance: string
+  normal_balance?: string
   currency?: string | null
   opening_balance?: number
+  opening_as_of?: string | null
+  opening_project_id?: string | null
 }
 export interface AccountUpdatePayload {
   name?: string
@@ -93,6 +96,47 @@ export interface AccountUpdatePayload {
   currency?: string | null
   is_active?: boolean
   opening_balance?: number
+  opening_as_of?: string | null
+  opening_project_id?: string | null
+}
+export interface NextCodeParams {
+  parent_account_id?: string
+  type?: string
+}
+export interface LedgerParams {
+  date_from?: string
+  date_to?: string
+  project_id?: string[]
+  include_children?: boolean
+  limit?: number
+  offset?: number
+}
+export interface LedgerEntry {
+  transaction_id: string
+  date: string
+  project_id: string
+  description: string | null
+  payee_name: string | null
+  reference_no: string | null
+  account_id: string
+  account_name: string
+  other_accounts: string
+  debit: string
+  credit: string
+  balance: string
+  is_reversal: boolean
+  is_replacement: boolean
+  is_opening: boolean
+  restricted: boolean
+}
+export interface LedgerResponse {
+  account: Account
+  opening_balance: string
+  closing_balance: string
+  total_debit: string
+  total_credit: string
+  total_entries: number
+  entries: LedgerEntry[]
 }
 export interface Project {
   id: string
@@ -312,6 +356,21 @@ export const wwApi = {
     api.post<Account>('/accounts', body).then((r) => r.data),
   updateAccount: (id: string, body: AccountUpdatePayload) =>
     api.patch<Account>(`/accounts/${id}`, body).then((r) => r.data),
+  nextAccountCode: (params: NextCodeParams) =>
+    api.get<{ code: string }>('/accounts/next-code', { params }).then((r) => r.data),
+  getLedger: (id: string, params: LedgerParams) =>
+    api
+      .get<LedgerResponse>(`/accounts/${id}/ledger`, { params, paramsSerializer: { indexes: null } })
+      .then((r) => r.data),
+  /** Fetches the CSV with the auth header (a plain link could not send it); returns a blob. */
+  ledgerCsvUrl: (id: string, params: LedgerParams) =>
+    api
+      .get<Blob>(`/accounts/${id}/ledger`, {
+        params: { ...params, format: 'csv', limit: undefined, offset: undefined },
+        paramsSerializer: { indexes: null },
+        responseType: 'blob',
+      })
+      .then((r) => URL.createObjectURL(r.data)),
   listProjects: () => api.get<Project[]>('/projects').then((r) => r.data),
   listAllProjects: () =>
     api.get<Project[]>('/projects', { params: { include_archived: true } }).then((r) => r.data),

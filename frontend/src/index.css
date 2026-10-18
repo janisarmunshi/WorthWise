@@ -4,3 +4,9 @@
 
 :root { color-scheme: light; }
 body { @apply bg-slate-50 text-slate-800; }
+
+@media print {
+  .no-print, header { display: none !important; }
+  body { background: #fff; }
+  main { max-width: none !important; padding: 0 !important; }
+}
