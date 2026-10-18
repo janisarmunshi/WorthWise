@@ -14,6 +14,7 @@ import { Rules } from '@/components/Rules'
 import { Reports } from '@/components/Reports'
 import { Import } from '@/components/Import'
 import { Members } from '@/components/Members'
+import { Projects } from '@/components/Projects'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
 
 const TABS = [
@@ -26,6 +27,7 @@ const TABS = [
   { key: 'import', label: 'Import', Component: Import },
   { key: 'instruments', label: 'Instruments', Component: Instruments },
   { key: 'vaults', label: 'Vaults', Component: Vaults },
+  { key: 'projects', label: 'Projects', Component: Projects },
   { key: 'members', label: 'Members', Component: Members },
 ] as const
 

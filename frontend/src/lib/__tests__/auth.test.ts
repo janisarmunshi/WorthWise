@@ -179,4 +179,12 @@ describe('switchOrg ordering and robustness', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe(`Bearer ${tokenStore.getAccessToken()}`)
   })
+
+  it('listMyOrgs asks authYantra only for orgs connected to WorthWise', async () => {
+    tokenStore.setAccessToken('acc')
+    const fetchMock = vi.fn().mockResolvedValue(new Response('[]', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await listMyOrgs()
+    expect(fetchMock.mock.calls[0][0]).toBe(`${ISSUER}/auth/my-orgs?client_id=client_test`)
+  })
 })

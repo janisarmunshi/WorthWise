@@ -97,6 +97,18 @@ export interface AccountUpdatePayload {
 export interface Project {
   id: string
   name: string
+  description?: string | null
+  color?: string | null
+  base_currency?: string | null
+  is_archived?: boolean
+  sort_order?: number
+}
+export interface ProjectPayload {
+  name?: string
+  description?: string | null
+  color?: string | null
+  base_currency?: string | null
+  is_archived?: boolean
 }
 export interface TxnLine {
   id: string
@@ -301,7 +313,11 @@ export const wwApi = {
   updateAccount: (id: string, body: AccountUpdatePayload) =>
     api.patch<Account>(`/accounts/${id}`, body).then((r) => r.data),
   listProjects: () => api.get<Project[]>('/projects').then((r) => r.data),
-  createProject: (name: string) => api.post<Project>('/projects', { name, kind: 'personal' }).then((r) => r.data),
+  listAllProjects: () =>
+    api.get<Project[]>('/projects', { params: { include_archived: true } }).then((r) => r.data),
+  createProject: (body: ProjectPayload & { name: string }) => api.post<Project>('/projects', body).then((r) => r.data),
+  updateProject: (id: string, body: ProjectPayload) =>
+    api.patch<Project>(`/projects/${id}`, body).then((r) => r.data),
   listInstruments: () => api.get<Instrument[]>('/instruments').then((r) => r.data),
   createInstrument: (body: InstrumentCreatePayload) =>
     api.post<Instrument>('/instruments', body).then((r) => r.data),

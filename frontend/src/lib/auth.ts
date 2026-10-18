@@ -199,7 +199,8 @@ export interface MyOrg {
 }
 
 export async function listMyOrgs(): Promise<MyOrg[]> {
-  const resp = await authedFetch(`${ISSUER}/auth/my-orgs`)
+  // Only orgs that are WorthWise tenants: other authYantra orgs can't be switched into.
+  const resp = await authedFetch(`${ISSUER}/auth/my-orgs?client_id=${encodeURIComponent(CLIENT_ID)}`)
   if (!resp.ok) throw new Error(`my-orgs failed: ${resp.status}`)
   return (await resp.json()) as MyOrg[]
 }

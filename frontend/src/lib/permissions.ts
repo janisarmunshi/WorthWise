@@ -2,6 +2,7 @@
 const TAB_PERMISSION: Record<string, string> = {
   vaults: 'vault.read',
   members: 'member.manage',
+  projects: 'project.manage',
 }
 
 export function canSeeTab(key: string, permissions: readonly string[]): boolean {
@@ -11,4 +12,8 @@ export function canSeeTab(key: string, permissions: readonly string[]): boolean 
 
 export function vaultAccess(permissions: readonly string[]) {
   return { canRead: permissions.includes('vault.read'), canManage: permissions.includes('vault.manage') }
+}
+
+export function projectAccess(permissions: readonly string[]) {
+  return { canManage: permissions.includes('project.manage') }
 }

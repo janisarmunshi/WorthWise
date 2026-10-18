@@ -1,7 +1,9 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
-import { useOrgKey } from '@/lib/store'
+import { useOrgKey, useSession } from '@/lib/store'
+import { projectAccess } from '@/lib/permissions'
+import { ProjectForm } from '@/components/Projects'
 import { wwApi, type NewLine } from '@/lib/api'
 
 type Row = { account_id: string; direction: 'debit' | 'credit'; amount: string; split_primary: string }
@@ -72,13 +74,9 @@ export function Transactions() {
   const acctName = (id: string) => accounts.data?.find((a) => a.id === id)?.code ?? id.slice(0, 6)
 
   if (projects.isLoading) return <p className="text-sm text-slate-500">Loading…</p>
-  if (!projects.data?.length)
-    return (
-      <div className="bg-white rounded-xl border border-slate-200 p-4">
-        <p className="text-sm text-slate-600 mb-2">No project yet — create one to record transactions.</p>
-        <CreateProject />
-      </div>
-    )
+  if (projects.isError) return <p className="text-sm text-red-600">Could not load projects.</p>
+  if (projects.isSuccess && !projects.data.length) return <FirstProjectSetup />
+  if (!projects.data?.length) return <p className="text-sm text-slate-500">Loading…</p>
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -162,18 +160,23 @@ export function Transactions() {
   )
 }
 
-function CreateProject() {
-  const qc = useQueryClient()
-  const k = useOrgKey()
-  const [name, setName] = useState('Personal')
-  const m = useMutation({
-    mutationFn: () => wwApi.createProject(name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: k('projects') }),
-  })
+function FirstProjectSetup() {
+  const { permissions } = useSession()
+  if (!projectAccess(permissions).canManage) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-4 max-w-xl">
+        <h2 className="font-semibold mb-1">No projects yet</h2>
+        <p className="text-sm text-slate-600">Ask your organization's admin to create a project or give you access to one.</p>
+      </div>
+    )
+  }
   return (
-    <div className="flex gap-2">
-      <input value={name} onKeyDown={enterAsTab} onChange={(e) => setName(e.target.value)} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
-      <button onClick={() => m.mutate()} className="px-3 py-1.5 bg-emerald-600 text-white text-sm rounded-lg">Create project</button>
+    <div className="bg-white rounded-xl border border-emerald-200 p-4 max-w-xl">
+      <h2 className="font-semibold mb-1">Set up your first project</h2>
+      <p className="text-sm text-slate-600 mb-3">
+        A project groups transactions, for example Personal, Family or Business. You can add more on the Projects tab.
+      </p>
+      <ProjectForm submitLabel="Create project" />
     </div>
   )
 }
