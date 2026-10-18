@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
+import { localToday } from '@/lib/dates'
 
 function line(over: Partial<TxnLine> = {}): TxnLine {
   return {
@@ -17,7 +18,7 @@ function txn(over: Partial<Transaction> = {}): Transaction {
     lines: [line(), line({ id: 'l2', account_id: 'a2', direction: 'credit' })], ...over,
   }
 }
-const today = new Date().toISOString().slice(0, 10)
+const today = localToday()
 
 describe('formFromTransaction', () => {
   it('correct keeps the date and copies fields and lines', () => {

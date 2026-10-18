@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
+import { localToday } from '@/lib/dates'
 
 export function Budgets() {
   const qc = useQueryClient()
@@ -13,7 +14,7 @@ export function Budgets() {
   const [name, setName] = useState('Monthly Ops')
   const [kind, setKind] = useState('project')
   const [currency, setCurrency] = useState('INR')
-  const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7))
+  const [period, setPeriod] = useState(localToday().slice(0, 7))
   const [limit, setLimit] = useState('15000')
   const [notes, setNotes] = useState('Operations envelope')
 
@@ -31,7 +32,7 @@ export function Budgets() {
       setName('Monthly Ops')
       setKind('project')
       setCurrency('INR')
-      setPeriod(new Date().toISOString().slice(0, 7))
+      setPeriod(localToday().slice(0, 7))
       setLimit('15000')
       setNotes('Operations envelope')
       qc.invalidateQueries({ queryKey: k('budgets') })

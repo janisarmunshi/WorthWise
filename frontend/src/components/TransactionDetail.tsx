@@ -4,7 +4,8 @@ import { X } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi, type Transaction } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
-import { canAct, hasHiddenAmounts, reversePreview, todayISO } from '@/lib/txnForm'
+import { canAct, hasHiddenAmounts, reversePreview } from '@/lib/txnForm'
+import { localToday } from '@/lib/dates'
 import { errorText } from '@/components/TransactionForm'
 
 interface Props {
@@ -27,7 +28,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const [panel, setPanel] = useState<'void' | 'reverse' | null>(null)
   const [reason, setReason] = useState('')
-  const [revDate, setRevDate] = useState(todayISO())
+  const [revDate, setRevDate] = useState(localToday())
   const [error, setError] = useState<string | null>(null)
 
   const refresh = () => {

@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi, type CategoryBudget } from '@/lib/api'
+import { localToday } from '@/lib/dates'
 
 function currentPeriod(): string {
-  return new Date().toISOString().slice(0, 7)
+  return localToday().slice(0, 7)
 }
 
 function shiftPeriod(period: string, delta: number): string {

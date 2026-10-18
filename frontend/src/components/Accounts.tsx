@@ -4,6 +4,7 @@ import { Pencil, Plus } from 'lucide-react'
 import { useOrgKey, useSession, useTxnNav } from '@/lib/store'
 import { projectAccess } from '@/lib/permissions'
 import { formatMoney } from '@/lib/money'
+import { localToday } from '@/lib/dates'
 import { Ledger } from '@/components/Ledger'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
@@ -40,12 +41,6 @@ interface AccountFormState {
   opening_balance: string
   opening_as_of: string
   opening_project_id: string
-}
-
-function localToday(): string {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 const EMPTY_FORM: AccountFormState = {

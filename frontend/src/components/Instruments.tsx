@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
+import { localToday } from '@/lib/dates'
 
 export function Instruments() {
   const qc = useQueryClient()
@@ -14,7 +15,7 @@ export function Instruments() {
   const [provider, setProvider] = useState('DigitalOcean')
   const [currency, setCurrency] = useState('INR')
   const [amount, setAmount] = useState('1499')
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10))
+  const [startDate, setStartDate] = useState(localToday())
   const [endDate, setEndDate] = useState('')
   const [details, setDetails] = useState('{"host":"demo.worthwise.local","size":"2 vCPU"}')
 

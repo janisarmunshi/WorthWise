@@ -1,4 +1,5 @@
 import type { Template, TemplateLine, Transaction, TxnBody, TxnLineInput } from './api'
+import { localToday } from './dates'
 
 export interface FormRow {
   /** Stable React key (rows are added and removed). */
@@ -22,8 +23,6 @@ export interface FormState {
   lines: FormRow[]
 }
 
-export const todayISO = () => new Date().toISOString().slice(0, 10)
-
 let rowSeq = 0
 export const newKey = () => `r${++rowSeq}`
 
@@ -33,7 +32,7 @@ export const emptyRow = (direction: 'debit' | 'credit'): FormRow => ({
 
 export function emptyForm(project_id = '', currency = 'INR'): FormState {
   return {
-    project_id, date: todayISO(), currency, description: '', notes: '', payee_id: '', reference_no: '',
+    project_id, date: localToday(), currency, description: '', notes: '', payee_id: '', reference_no: '',
     status: 'posted', lines: [emptyRow('debit'), emptyRow('credit')],
   }
 }
@@ -42,7 +41,7 @@ export function emptyForm(project_id = '', currency = 'INR'): FormState {
 export function formFromTransaction(t: Transaction, mode: 'correct' | 'duplicate'): FormState {
   return {
     project_id: t.project_id,
-    date: mode === 'duplicate' ? todayISO() : t.date,
+    date: mode === 'duplicate' ? localToday() : t.date,
     currency: t.currency,
     description: t.description ?? '',
     notes: t.notes ?? '',

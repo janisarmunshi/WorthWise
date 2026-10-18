@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSession, useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
+import { localToday } from '@/lib/dates'
 
 type ReportType = 'net-worth' | 'cash-flow' | 'spending'
 
@@ -12,7 +13,7 @@ function defaultRange(): { from: string; to: string } {
   const to = new Date()
   const from = new Date()
   from.setMonth(from.getMonth() - 6)
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }
+  return { from: localToday(from), to: localToday(to) }
 }
 
 function NetWorthChart({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
