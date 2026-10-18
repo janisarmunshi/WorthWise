@@ -322,6 +322,11 @@ async def correct_transaction(
     ctx.require_project_write(orig.project_id)
     assert_can_touch_amounts(ctx, orig)
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be corrected")
+    if payload.status is not TransactionStatus.posted:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="a correction is always posted",
+        )
     await _project_for_write(ctx, payload.project_id)
     await _check_lines(ctx, payload.lines)
     await validate_payee(ctx, payload.payee_id)
@@ -377,6 +382,23 @@ async def reverse_transaction(
     rev_date = (body.date if body else None) or date.today()
     # Only the reversal's own date is checked: this is the supported fix for a locked period.
     await assert_dates_unlocked(ctx, rev_date)
+    # Ruling R5: no heading-account check here. A reversal only nets out an existing posting, and
+    # blocking it would leave entries on accounts that have since become headings unfixable.
+    # The accounts must still belong to this household.
+    await _validate_accounts(ctx, orig.lines)
+    already = (
+        await ctx.db.execute(
+            select(Transaction.id).where(
+                Transaction.reversal_of_id == orig.id,
+                Transaction.status == TransactionStatus.posted,
+                Transaction.deleted_at.is_(None),
+            )
+        )
+    ).first()
+    if already is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="this entry has already been reversed"
+        )
 
     rev = Transaction(
         household_id=ctx.household_id,

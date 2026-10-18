@@ -242,3 +242,46 @@ async def test_lock_date_change_is_audited(env):
             )
         ).all()
     assert any(d[0] == {"old": None, "new": "2026-01-31"} for d in rows), rows
+
+
+async def test_reverse_allowed_onto_account_that_became_heading(env):
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    before = await _food(client, own)
+    orig = await _create(client, own, _body(project, acc))
+    r = await client.post(
+        f"{API}/accounts", json={"name": "Veg", "parent_account_id": acc["5300"]["id"]}, headers=own
+    )
+    assert r.status_code == 201, r.text
+    assert await _food(client, own) == before + 100
+    r = await client.post(f"{API}/transactions/{orig['id']}/reverse", json={}, headers=own)
+    assert r.status_code == 201, r.text
+    assert await _food(client, own) == before
+
+
+async def test_correct_must_be_posted(env):
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    orig = await _create(client, own, _body(project, acc))
+    r = await client.post(
+        f"{API}/transactions/{orig['id']}/correct",
+        json=_body(project, acc, status="draft"),
+        headers=own,
+    )
+    assert r.status_code == 422 and "always posted" in r.json()["detail"]
+    got = (await client.get(f"{API}/transactions/{orig['id']}", headers=own)).json()
+    assert got["status"] == "posted"
+
+
+async def test_cannot_reverse_twice_but_can_reverse_a_reversal(env):
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    orig = await _create(client, own, _body(project, acc))
+    url = f"{API}/transactions/{orig['id']}/reverse"
+    r = await client.post(url, json={}, headers=own)
+    assert r.status_code == 201, r.text
+    rev_id = r.json()["id"]
+    r = await client.post(url, json={}, headers=own)
+    assert r.status_code == 409 and "already been reversed" in r.json()["detail"]
+    r = await client.post(f"{API}/transactions/{rev_id}/reverse", json={}, headers=own)
+    assert r.status_code == 201, r.text

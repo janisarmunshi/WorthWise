@@ -48,7 +48,8 @@ def _add(ctx: RequestContext, *, action: str, txn_id, details: dict) -> None:
 
 
 async def record(ctx: RequestContext, *, action: str, txn: Transaction, details: dict) -> None:
-    assert action in ACTIONS, action
+    if action not in ACTIONS:
+        raise ValueError(f"unknown audit action: {action}")
     _add(ctx, action=action, txn_id=txn.id, details=details)
     await ctx.db.flush()
 
