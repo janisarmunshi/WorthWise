@@ -133,3 +133,44 @@ async def test_correct_keeps_attachment(env):
     assert r.json()["has_attachment"] is True
     g = await client.get(f"{API}/transactions/{r.json()['id']}/attachment", headers=own)
     assert g.status_code == 200 and g.content == PDF
+
+
+async def test_locked_or_void_entries_refuse_attachment_changes(env):
+    """Ruling R13: upload and delete are 409 on void entries and on/before the lock date."""
+    client, _, _ = env
+    _, own, project, acc = await _setup(client)
+    t = await _txn(client, own, project, acc)  # dated 2026-03-01
+    url = f"{API}/transactions/{t['id']}/attachment"
+    assert (await _upload(client, own, t["id"])).status_code == 200
+    r = await client.put(
+        f"{API}/households/current/lock-date", json={"lock_date": "2026-03-01"}, headers=own
+    )
+    assert r.status_code == 200, r.text
+    r = await _upload(client, own, t["id"], PNG, "b.png", "image/png")
+    assert r.status_code == 409 and "locked" in r.json()["detail"], r.text
+    r = await client.delete(url, headers=own)
+    assert r.status_code == 409 and "locked" in r.json()["detail"], r.text
+    assert (await client.get(url, headers=own)).content == PDF  # unchanged
+    r = await client.put(
+        f"{API}/households/current/lock-date", json={"lock_date": None}, headers=own
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.post(f"{API}/transactions/{t['id']}/void", json={"reason": "x"}, headers=own)
+    assert r.status_code == 200, r.text
+    r = await client.delete(url, headers=own)
+    assert r.status_code == 409 and "void" in r.json()["detail"], r.text
+    assert (await _upload(client, own, t["id"])).status_code == 409
+
+
+async def test_attachment_audit_records_storage_key(env):
+    client, _, _ = env
+    _, own, project, acc = await _setup(client)
+    t = await _txn(client, own, project, acc)
+    assert (await _upload(client, own, t["id"])).status_code == 200
+    r = await client.delete(f"{API}/transactions/{t['id']}/attachment", headers=own)
+    assert r.status_code == 200, r.text
+    hist = (await client.get(f"{API}/transactions/{t['id']}/history", headers=own)).json()
+    by = {h["action"]: h["details"] for h in hist}
+    key = by["txn.attachment"]["key"]
+    assert key and by["txn.attachment_remove"]["key"] == key

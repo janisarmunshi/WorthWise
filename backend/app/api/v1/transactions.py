@@ -508,6 +508,13 @@ async def reverse_transaction(
 # --- receipt attachments ------------------------------------------------------------------------
 
 
+async def _assert_attachment_editable(ctx: RequestContext, txn: Transaction) -> None:
+    """Ruling R13: a void or locked entry's receipt is frozen (attach to its fix instead)."""
+    if txn.status is TransactionStatus.void:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="transaction is void")
+    await assert_dates_unlocked(ctx, txn.date)
+
+
 @router.post("/transactions/{txn_id}/attachment", response_model=TransactionRead)
 async def upload_attachment(
     txn_id: uuid.UUID,
@@ -516,8 +523,7 @@ async def upload_attachment(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     ctx.require_project_write(txn.project_id)
-    if txn.status is TransactionStatus.void:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="transaction is void")
+    await _assert_attachment_editable(ctx, txn)
     key, ctype, size = await att.store_upload(ctx.household_id, file)
     txn.attachment_url = key
     txn.attachment_name = att.sanitize_filename(file.filename)
@@ -527,7 +533,7 @@ async def upload_attachment(
         ctx,
         action="txn.attachment",
         txn=txn,
-        details={"name": txn.attachment_name, "type": ctype, "size": size},
+        details={"name": txn.attachment_name, "type": ctype, "size": size, "key": key},
     )
     return await _read_one(ctx, txn)
 
@@ -561,7 +567,10 @@ async def delete_attachment(
     ctx.require_project_write(txn.project_id)
     if not txn.attachment_url:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no attachment")
-    details = {"name": txn.attachment_name, "type": txn.attachment_type}
+    await _assert_attachment_editable(ctx, txn)
+    details = {
+        "name": txn.attachment_name, "type": txn.attachment_type, "key": txn.attachment_url
+    }
     # Unlink only: the file stays on disk (spec 9.8), since a corrected twin may share the key.
     txn.attachment_url = txn.attachment_name = txn.attachment_type = None
     await ctx.db.flush()
