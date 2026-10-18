@@ -306,8 +306,8 @@ async def edit_transaction(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     ctx.require_project_write(txn.project_id)
-    assert_can_touch_amounts(ctx, txn)
     require_status(txn, TransactionStatus.draft, detail="only drafts can be edited")
+    assert_can_touch_amounts(ctx, txn)
 
     changes = payload.model_dump(exclude_unset=True)
     new_date = changes.get("date") or txn.date
@@ -363,10 +363,10 @@ async def void_transaction(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     ctx.require_project_write(txn.project_id)
-    assert_can_touch_amounts(ctx, txn)
     require_status(
         txn, TransactionStatus.draft, TransactionStatus.posted, detail="transaction is already void"
     )
+    assert_can_touch_amounts(ctx, txn)
     await assert_not_reversed(ctx, txn)
     await assert_dates_unlocked(ctx, txn.date)
     void_txn(ctx, txn, body.reason)
@@ -388,8 +388,8 @@ async def correct_transaction(
     """Atomically void the original ("corrected") and post the replacement."""
     orig = await _load_transaction(ctx, txn_id)
     ctx.require_project_write(orig.project_id)
-    assert_can_touch_amounts(ctx, orig)
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be corrected")
+    assert_can_touch_amounts(ctx, orig)
     await assert_not_reversed(ctx, orig)
     if payload.status is not TransactionStatus.posted:
         raise HTTPException(

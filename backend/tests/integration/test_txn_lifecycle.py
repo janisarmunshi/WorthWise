@@ -317,3 +317,34 @@ async def test_reversed_entry_cannot_be_voided_or_corrected(env):
     r = await client.post(f"{base}/void", json={"reason": "x"}, headers=own)
     assert r.status_code == 200, r.text
     assert await _food(client, own) == before
+
+
+async def test_status_conflict_wins_over_hidden_amounts(env):
+    """A wrong-status request is 409 whatever the caller can see (status is checked first)."""
+    client, _, _ = env
+    own, ed, project, acc = await _setup(client)
+    r = await client.patch(
+        f"{API}/members/ed/access",
+        json={"project_access": [{"project_id": project, "access_level": "editor"}]},
+        headers=own,
+    )
+    assert r.status_code == 200, r.text
+    posted = await _create(client, own, _body(project, acc, amount="1000", primary="400"))
+    void = await _create(client, own, _body(project, acc, amount="1000", primary="400"))
+    r = await client.post(
+        f"{API}/transactions/{void['id']}/void", json={"reason": "x"}, headers=own
+    )
+    assert r.status_code == 200, r.text
+
+    r = await client.patch(
+        f"{API}/transactions/{posted['id']}", json={"description": "x"}, headers=ed
+    )
+    assert r.status_code == 409 and "only drafts" in r.json()["detail"], r.text
+    r = await client.post(
+        f"{API}/transactions/{void['id']}/correct", json=_body(project, acc), headers=ed
+    )
+    assert r.status_code == 409 and "only posted" in r.json()["detail"], r.text
+    r = await client.post(
+        f"{API}/transactions/{void['id']}/void", json={"reason": "x"}, headers=ed
+    )
+    assert r.status_code == 409 and "already void" in r.json()["detail"], r.text
