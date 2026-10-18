@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterAccounts, postingAccounts } from '@/lib/accounts'
+import { enterAction, filterAccounts, postingAccounts } from '@/lib/accounts'
 import type { Account } from '@/lib/api'
 
 function acct(code: string, name: string, over: Partial<Account> = {}): Account {
@@ -33,5 +33,22 @@ describe('filterAccounts', () => {
   })
   it('returns all for empty query', () => {
     expect(filterAccounts(accounts, '  ')).toHaveLength(accounts.length)
+  })
+})
+
+describe('enterAction', () => {
+  it('Enter on a filled picker with nothing typed keeps the value and moves on', () => {
+    expect(enterAction('', true)).toBe('advance')
+    expect(enterAction('  ', true)).toBe('advance')
+  })
+  it('picks the highlighted match only once the user has typed or used the arrows', () => {
+    expect(enterAction('rent', true)).toBe('pick')
+    expect(enterAction('', true, true)).toBe('pick')
+  })
+  it('never picks the first account of an untouched list', () => {
+    expect(enterAction('', true)).toBe('advance')
+  })
+  it('typed text with no match moves on without changing the value', () => {
+    expect(enterAction('zzz', false)).toBe('advance')
   })
 })

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Account } from '@/lib/api'
-import { filterAccounts, postingAccounts } from '@/lib/accounts'
+import { enterAction, filterAccounts, postingAccounts } from '@/lib/accounts'
 
 interface Props {
   value: string
@@ -23,6 +23,7 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [hi, setHi] = useState(0)
+  const [navigated, setNavigated] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -45,15 +46,18 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
       <input
         value={open ? query : selected ? `${selected.code} — ${selected.name}` : ''}
         placeholder={placeholder}
-        onFocus={() => { setOpen(true); setQuery(''); setHi(0) }}
+        onFocus={() => { setOpen(true); setQuery(''); setHi(0); setNavigated(false) }}
         onChange={(e) => { setQuery(e.target.value); setHi(0); setOpen(true) }}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, matches.length - 1)) }
-          else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)) }
+          if (e.key === 'ArrowDown') { e.preventDefault(); setNavigated(true); setHi((h) => Math.min(h + 1, matches.length - 1)) }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setNavigated(true); setHi((h) => Math.max(h - 1, 0)) }
           else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
-            if (!onEnter && !(open && matches[hi])) return
+            // an untouched list keeps the current value (focus opens the full list)
+            const action = enterAction(query, open && !!matches[hi], navigated)
+            if (!onEnter && action !== 'pick') return
             e.preventDefault()
-            if (open && matches[hi]) pick(matches[hi])
+            if (action === 'pick') pick(matches[hi])
+            else setOpen(false)
             onEnter?.(e.currentTarget)
           }
           else if (e.key === 'Escape') setOpen(false)

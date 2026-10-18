@@ -13,3 +13,11 @@ export function filterAccounts(accounts: Account[], query: string): Account[] {
   if (!q) return accounts
   return accounts.filter((a) => a.code.toLowerCase().startsWith(q) || a.name.toLowerCase().includes(q))
 }
+
+/**
+ * What Enter does in the account picker. Focusing opens the full list, so an untouched list must
+ * never pick its first entry over the current value: pick only after typing or arrow keys.
+ */
+export function enterAction(query: string, hasMatch: boolean, navigated = false): 'pick' | 'advance' {
+  return hasMatch && (query.trim() !== '' || navigated) ? 'pick' : 'advance'
+}
