@@ -7,10 +7,12 @@ budgets all belong to one. The first user to sign up becomes its owner.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from sqlalchemy import (
     ARRAY,
     Boolean,
+    Date,
     Enum,
     ForeignKey,
     String,
@@ -49,6 +51,9 @@ class Household(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true(), nullable=False
     )
+
+    # Entries dated on or before this day are closed to posting and editing (owner-set).
+    lock_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # Wrapped per-household data key (DEK) for envelope encryption of sensitive fields.
     wrapped_dek: Mapped[str | None] = mapped_column(Text, nullable=True)

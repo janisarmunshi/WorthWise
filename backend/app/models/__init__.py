@@ -20,6 +20,7 @@ from app.models.project import Project
 from app.models.rule import Rule
 from app.models.token_revocation import TokenRevocation
 from app.models.transaction import Transaction, TransactionLine
+from app.models.transaction_template import TransactionTemplate
 from app.models.user import AppUser
 from app.models.vault import Vault
 
@@ -42,6 +43,7 @@ __all__ = [
     "Rule",
     "Transaction",
     "TransactionLine",
+    "TransactionTemplate",
     "AppUser",
     "TokenRevocation",
     "Vault",

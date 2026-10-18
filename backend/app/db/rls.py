@@ -35,6 +35,7 @@ HOUSEHOLD_SCOPED_TABLES = [
     "instrument",
     "vault",
     "audit_log",
+    "transaction_template",
 ]
 
 # Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.

@@ -162,7 +162,7 @@ def _assert_central_iam(eng) -> None:
     pol = _policies(eng)
     assert pol.get("audit_log") == 1, pol
     assert "token_revocation" not in pol, pol
-    assert {c["name"] for c in insp.get_columns("audit_log")} == {
+    assert {c["name"] for c in insp.get_columns("audit_log")} >= {
         "id", "household_id", "actor_sub", "action", "method", "path", "target_org_id", "created_at",
     }
     assert insp.get_pk_constraint("token_revocation")["constrained_columns"] == ["sub", "org_id"]
@@ -382,5 +382,30 @@ def test_household_is_active_preexisting_is_kept_on_downgrade(db_url):
         assert _version(eng) == _head()
         command.downgrade(cfg, REV_0005)
         assert _household_active_col(eng) is not None
+    finally:
+        eng.dispose()
+
+
+REV_0006 = "0006_household_is_active"
+
+
+def test_phase1_schema_and_downgrade(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, "head")
+    eng = create_engine(db_url)
+    try:
+        insp = inspect(eng)
+        tcols = {c["name"] for c in insp.get_columns("transaction")}
+        assert {"notes", "replaces_id", "reversal_of_id", "voided_at", "voided_by",
+                "void_reason", "is_opening", "attachment_name", "attachment_type"} <= tcols
+        assert {"details", "transaction_id"} <= {c["name"] for c in insp.get_columns("audit_log")}
+        assert "lock_date" in {c["name"] for c in insp.get_columns("household")}
+        assert insp.has_table("transaction_template")
+        assert _policies(eng).get("transaction_template") == 1
+        command.downgrade(cfg, REV_0006)
+        insp = inspect(eng)
+        assert not insp.has_table("transaction_template")
+        assert "notes" not in {c["name"] for c in insp.get_columns("transaction")}
+        command.upgrade(cfg, "head")
     finally:
         eng.dispose()
