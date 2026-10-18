@@ -29,12 +29,13 @@ from app.services.account_codes import next_child_code, next_top_level_code
 from app.services.headings import assert_posting_accounts
 from app.services.locks import assert_unlocked, get_lock_date
 from app.services.txn_audit import record, summarize
-from app.services.txn_lifecycle import build_lines, void_txn
+from app.services.txn_lifecycle import assert_can_touch_amounts, build_lines, void_txn
 
 OPENING_NAME = "Opening Balance"
 EQUITY_HEADING_CODE = "3000"
 OPENING_DESCRIPTION = "Opening balance"
 REPLACED_REASON = "opening balance changed"
+CHANGED_IN_LEDGER = "opening entries were changed from the ledger; adjust them there"
 OPENING_TYPES = frozenset({AccountType.asset, AccountType.liability, AccountType.equity})
 
 
@@ -142,6 +143,18 @@ async def opening_entries(
     )
 
 
+def live_opening_entries(entries: list[Transaction]) -> list[Transaction]:
+    """``entries`` without the entry/reversal pairs that cancel (an entry plus its posted
+    reversal). Reverse + re-set from the form then leaves one live entry the form can edit."""
+    by_id = {t.id: t for t in entries}
+    dropped: set[uuid.UUID] = set()
+    for t in entries:  # oldest first: a reversal of a reversal pairs with what is left
+        orig = t.reversal_of_id
+        if orig in by_id and orig not in dropped and t.id not in dropped:
+            dropped |= {orig, t.id}
+    return [t for t in entries if t.id not in dropped]
+
+
 def signed_on_account(account: Account, txns: list[Transaction]) -> Decimal:
     """Net of the entries' lines on ``account``, positive on its normal side."""
     total = Decimal("0")
@@ -201,8 +214,11 @@ async def set_opening_balance(
     """Make ``amount`` (on the account's normal side; negative flips it) the account's opening
     balance.
 
+    Entry/reversal pairs that cancel are ignored (``live_opening_entries``). Then:
+
     * Exactly one posted opening entry: void it and post a replacement (unless ``amount`` is 0),
-      keeping its date and project unless new ones are given.
+      keeping its date and project unless new ones are given. It must touch only this account and
+      the opening-equity account, and carry no amounts hidden from the caller (403).
     * None, or entries netting to zero (fully reversed from the ledger): post a new entry.
     * Anything else (changed from the ledger): 409, to be adjusted there.
 
@@ -223,15 +239,16 @@ async def set_opening_balance(
     # Serialise concurrent edits of the same account's opening balance (double submit).
     await db.execute(select(Account.id).where(Account.id == account.id).with_for_update())
     lock_date = await get_lock_date(db, household_id=ctx.household_id)
-    entries = await opening_entries(db, household_id=ctx.household_id, account_id=account.id)
+    entries = live_opening_entries(
+        await opening_entries(db, household_id=ctx.household_id, account_id=account.id)
+    )
     old: Transaction | None = None
     if len(entries) == 1:
         old = entries[0]
+        if any(ln.account_id not in (account.id, equity.id) for ln in old.lines):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED_IN_LEDGER)
     elif entries and signed_on_account(account, entries) != 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="opening entries were changed from the ledger; adjust them there",
-        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CHANGED_IN_LEDGER)
     if old is None and amount == 0:
         return
 
@@ -245,6 +262,7 @@ async def set_opening_balance(
                 ),
             )
         ctx.require_project_write(old.project_id)
+        assert_can_touch_amounts(ctx, old)
 
     if amount != 0:
         entry_date = as_of or (old.date if old is not None else date.today())

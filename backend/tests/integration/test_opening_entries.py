@@ -330,12 +330,21 @@ async def test_reverse_opening_then_set_again(env):
     assert len(new) == 1 and new[0]["description"] == "Opening balance"
     assert _sides(new[0]) == {(wallet["id"], "debit", 300.0), (acc["3100"]["id"], "credit", 300.0)}
 
-    # Several entries that don't net to zero: adjust them from the ledger instead.
+    # The entry/reversal pair cancels, so the form edits the one remaining entry (void+replace).
     r = await client.patch(
         f"{API}/accounts/{wallet['id']}", json={"opening_balance": "400"}, headers=own
     )
-    assert r.status_code == 409, r.text
-    assert r.json()["detail"] == "opening entries were changed from the ledger; adjust them there"
+    assert r.status_code == 200, r.text
+    assert float(r.json()["opening_balance"]) == 400
+    assert float(r.json()["current_balance"]) == 400
+    posted = await _openings(client, own)
+    assert len(posted) == 3  # entry + reversal + the replacement of the re-set entry
+    latest = [t for t in posted if t["replaces_id"] == new[0]["id"]]
+    assert len(latest) == 1 and _sides(latest[0]) == {
+        (wallet["id"], "debit", 400.0), (acc["3100"]["id"], "credit", 400.0)
+    }
+    voided = await _openings(client, own, status="void")
+    assert [t["id"] for t in voided] == [new[0]["id"]]
 
 
 async def test_correct_opening_entry_keeps_it_opening(env):
@@ -381,3 +390,67 @@ async def test_opening_refused_on_income_and_expense(env):
         assert (
             r.json()["detail"] == "opening balances apply to asset, liability and equity accounts"
         )
+
+
+def _opening_body(project, lines):
+    return {
+        "project_id": project, "date": "2026-02-01", "currency": "INR", "status": "posted",
+        "description": "Opening balance", "lines": lines,
+    }
+
+
+async def test_opening_edit_refuses_hidden_amounts(env):
+    """A restricted member can't void+replace an opening entry carrying amounts they can't see."""
+    client, _, _ = env
+    org = uuid.uuid4()
+    own = auth(dev("own", org, "owner"))
+    perms = ["project.manage", "transaction.create", "transaction.view_shadow"]
+    mgr = auth(signed("mgr", org_id=org, org_role="editor", permissions=perms))
+    project = (await client.post(f"{API}/projects", json={"name": "P"}, headers=own)).json()["id"]
+    acc = {x["code"]: x for x in (await client.get(f"{API}/accounts", headers=own)).json()}
+    wallet = await _wallet(client, own, acc, opening_as_of="2026-02-01")
+    (entry,) = await _openings(client, own)
+    split = {"amount": "500", "split_mode": "absolute", "split_primary": "300"}
+    body = _opening_body(project, [
+        {"account_id": wallet["id"], "direction": "debit", **split},
+        {"account_id": acc["3100"]["id"], "direction": "credit", **split},
+    ])
+    r = await client.post(f"{API}/transactions/{entry['id']}/correct", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    hidden_id = r.json()["id"]
+    assert (await client.get(f"{API}/me", headers=mgr)).status_code == 200
+    r = await client.patch(
+        f"{API}/members/mgr/access",
+        json={"project_access": [{"project_id": project, "access_level": "editor"}]},
+        headers=own,
+    )
+    assert r.status_code == 200, r.text
+    assert float((await _account(client, mgr, wallet["id"]))["opening_balance"]) == 300
+
+    r = await client.patch(
+        f"{API}/accounts/{wallet['id']}", json={"opening_balance": "800"}, headers=mgr
+    )
+    assert r.status_code == 403 and "amounts you" in r.json()["detail"], r.text
+    (still,) = await _openings(client, own)
+    assert still["id"] == hidden_id
+    assert float((await _account(client, own, wallet["id"]))["opening_balance"]) == 500
+
+
+async def test_opening_edit_refuses_entry_with_other_accounts(env):
+    client, _, _ = env
+    own, project, acc = await _setup(client)
+    wallet = await _wallet(client, own, acc, opening_as_of="2026-02-01")
+    (entry,) = await _openings(client, own)
+    body = _opening_body(project, [
+        {"account_id": wallet["id"], "direction": "debit", "amount": "500"},
+        {"account_id": acc["3100"]["id"], "direction": "credit", "amount": "400"},
+        {"account_id": acc["1110"]["id"], "direction": "credit", "amount": "100"},
+    ])
+    r = await client.post(f"{API}/transactions/{entry['id']}/correct", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    r = await client.patch(
+        f"{API}/accounts/{wallet['id']}", json={"opening_balance": "600"}, headers=own
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "opening entries were changed from the ledger; adjust them there"
+    assert float((await _account(client, own, wallet["id"]))["opening_balance"]) == 500

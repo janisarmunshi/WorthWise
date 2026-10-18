@@ -31,6 +31,7 @@ from app.services.headings import heading_ids
 from app.services.ledger_view import account_ledger, descendant_ids
 from app.services.opening import (
     find_opening_equity_account,
+    live_opening_entries,
     opening_entries,
     set_opening_balance,
 )
@@ -340,7 +341,9 @@ async def _apply_opening_change(ctx: RequestContext, account: Account, fields: d
     The comparison uses the amount the caller can see: a member without access to the opening
     entry's project is shown 0 (spec 9.1) and re-sends 0 on a plain rename.
     """
-    entries = await opening_entries(ctx.db, household_id=ctx.household_id, account_id=account.id)
+    entries = live_opening_entries(
+        await opening_entries(ctx.db, household_id=ctx.household_id, account_id=account.id)
+    )
     old = entries[0] if len(entries) == 1 else None
     current = (await _opening_amounts(ctx, [account])).get(account.id, Decimal("0"))
     amount = fields.get("opening_balance")
