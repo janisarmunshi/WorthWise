@@ -60,6 +60,11 @@ Items marked **VERIFY ON SERVER** could not be confirmed from the repo; check th
    sudo -u postgres psql -d worthwise -c "SELECT household_id, code, name, opening_balance FROM account WHERE opening_balance <> 0 ORDER BY household_id, code"
    ```
    Read the list. If any row has `code = '3100'`, **stop and ask the user** (3100 becomes the offset account; its own balance must be dealt with first).
+   Then record what 3100 is in each household before 0008 adopts it:
+   ```bash
+   sudo -u postgres psql -d worthwise -c "SELECT h.id AS household_id, a.code, a.name, a.type, a.system_locked FROM household h LEFT JOIN account a ON a.household_id = h.id AND a.code = '3100' ORDER BY h.id"
+   ```
+   Expect `Opening Balance` / `equity` on every row (system_locked may be `f` today; 0008 sets it). A household with no 3100 row gets one created. If any 3100 has another name or type, **stop and ask the user** (0008 would adopt a user account as the offset account).
 6. **Books-balance gate.** Posted debits must equal credits per household (0008 verifies this too and would abort):
    ```bash
    sudo -u postgres psql -d worthwise -c "
@@ -149,6 +154,11 @@ Then `chmod 600 /opt/worthwise/backend/.env`. **Backups from now on must include
    venv/bin/alembic current                       # expect 0008_opening_entries (head)
    ```
    If `upgrade` fails, 0008 is transactional and rolls back by itself; read the error, keep the service stopped, and go to section 8 (do not retry blindly). Verify: head is `0008_opening_entries`; `sudo -u postgres psql -d worthwise -c "SELECT relname, relforcerowsecurity FROM pg_class WHERE relname IN ('household','project','account','transaction','transaction_line')"` shows `t` for all five (FORCE restored).
+   Also verify the app role can write the new templates table (else "Save as template" fails with 500):
+   ```bash
+   sudo -u postgres psql -d worthwise -tAc "SELECT has_table_privilege('ww_app','transaction_template','INSERT')"      # expect t
+   ```
+   If `f`: stop and ask the user (grant missing from 0007; do not start the service).
 5. **Balance comparison (HARD GATE).** Re-run the pre-flight step 7 query (same text; `opening_balance` is now 0 and the opening amounts are posted lines, so the formula is unchanged), writing to `/opt/worthwise/backup-$TS/balances-after.csv`, then:
    ```bash
    diff /opt/worthwise/backup-$TS/balances-before.csv /opt/worthwise/backup-$TS/balances-after.csv
@@ -219,6 +229,7 @@ Use a private browser window for browser steps. Tokens come from DevTools. Write
 ### 6.4 Ledger (spec 8.4)
 - As owner: `curl -s https://worthwise.marketmantra.tech/api/v1/accounts/<ACCT_ID>/ledger -H "Authorization: Bearer <ACCESS>"` -> 200; the closing balance equals that account's balance in `GET /api/v1/accounts`.
 - As a member **without shadow access** (`<VIEWER_ACCESS>`): the same ledger -> 200, and no hidden amount can be derived (running balance and totals use primary amounts only; compare with the owner's figures on a project that has shadow amounts).
+- **Known limitation (ruling R12, deferred to Phase 8):** an entry split on one side only (one line with a shadow part, the other line without) can let a restricted member derive the hidden amount by subtracting the visible lines. Spec acceptance 8.4b is not fully met for such entries. Do not treat this as a smoke failure; smoke-test shadow hiding with entries split on both sides.
 - Result: ____
 
 ### 6.5 Opening entries (spec 8.5; hard gate)
