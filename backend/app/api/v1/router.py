@@ -18,6 +18,7 @@ from app.api.v1 import (
     projects,
     reports,
     rules,
+    templates,
     transactions,
     vaults,
 )
@@ -36,5 +37,6 @@ api_router.include_router(transactions.router)
 api_router.include_router(imports.router)
 api_router.include_router(payees.router)
 api_router.include_router(rules.router)
+api_router.include_router(templates.router)
 api_router.include_router(reports.router)
 api_router.include_router(fx.router)

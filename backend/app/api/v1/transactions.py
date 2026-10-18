@@ -9,17 +9,19 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.account import Account
 from app.models.audit_log import AuditLog
 from app.models.enums import TransactionStatus
+from app.models.payee import Payee
 from app.models.project import Project
-from app.models.transaction import Transaction
+from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import (
     ReverseBody,
     TransactionCreate,
@@ -29,7 +31,9 @@ from app.schemas.transaction import (
     TransactionUpdate,
     VoidBody,
 )
+from app.services.balances import visible_amount
 from app.services.headings import assert_posting_accounts
+from app.services.ledger_view import descendant_ids
 from app.services.txn_audit import record, summarize
 from app.services.txn_lifecycle import (
     assert_balanced_or_422,
@@ -166,34 +170,97 @@ async def create_transaction(
     return await _read_one(ctx, txn)
 
 
+def _like_pattern(term: str) -> str:
+    """``%term%`` with LIKE wildcards in the user's input escaped (escape char backslash)."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 @router.get("/transactions", response_model=list[TransactionRead])
 async def list_transactions(
+    response: Response,
     project_id: uuid.UUID | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=200),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
-    limit: int = Query(default=50, le=200),
+    account_id: uuid.UUID | None = Query(default=None),
+    status_filter: TransactionStatus | None = Query(default=None, alias="status"),
+    amount_min: Decimal | None = Query(default=None, ge=0),
+    amount_max: Decimal | None = Query(default=None, ge=0),
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     ctx: RequestContext = Depends(require_household),
 ) -> list[TransactionRead]:
-    stmt = (
-        select(Transaction)
-        .where(
-            Transaction.household_id == ctx.household_id,
-            Transaction.deleted_at.is_(None),
-        )
-        .options(selectinload(Transaction.lines))
-        .order_by(Transaction.date.desc(), Transaction.created_at.desc())
-        .limit(limit)
-    )
+    conditions = [
+        Transaction.household_id == ctx.household_id,
+        Transaction.deleted_at.is_(None),
+    ]
     if project_id is not None:
-        stmt = stmt.where(Transaction.project_id == project_id)
+        conditions.append(Transaction.project_id == project_id)
     accessible = ctx.accessible_project_ids()
     if accessible is not None:
-        stmt = stmt.where(Transaction.project_id.in_(accessible))
+        conditions.append(Transaction.project_id.in_(accessible))
     if date_from is not None:
-        stmt = stmt.where(Transaction.date >= date_from)
+        conditions.append(Transaction.date >= date_from)
     if date_to is not None:
-        stmt = stmt.where(Transaction.date <= date_to)
+        conditions.append(Transaction.date <= date_to)
+    if status_filter is not None:
+        conditions.append(Transaction.status == status_filter)
+    if q:
+        pattern = _like_pattern(q)
+        conditions.append(
+            or_(
+                Transaction.description.ilike(pattern, escape="\\"),
+                Transaction.notes.ilike(pattern, escape="\\"),
+                Transaction.reference_no.ilike(pattern, escape="\\"),
+                Transaction.counterparty.ilike(pattern, escape="\\"),
+                Transaction.payee_id.in_(
+                    select(Payee.id).where(
+                        Payee.household_id == ctx.household_id,
+                        Payee.name.ilike(pattern, escape="\\"),
+                    )
+                ),
+            )
+        )
+    if account_id is not None:
+        tree = list(
+            (await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id)))
+            .scalars()
+            .all()
+        )
+        conditions.append(
+            exists().where(
+                TransactionLine.transaction_id == Transaction.id,
+                TransactionLine.account_id.in_(descendant_ids(tree, account_id)),
+            )
+        )
+    if amount_min is not None or amount_max is not None:
+        # Matches when ANY line's visible amount is in range; the visible amount is the same rule
+        # the balances use (full amount, or primary only for a restricted member), so a hidden
+        # shadow part can never decide whether an entry matches.
+        view = await ctx.balance_view()
+        visible = visible_amount(view)
+        line_match = [TransactionLine.transaction_id == Transaction.id]
+        if amount_min is not None:
+            line_match.append(visible >= amount_min)
+        if amount_max is not None:
+            line_match.append(visible <= amount_max)
+        conditions.append(exists().where(*line_match))
 
+    total = (
+        await ctx.db.execute(select(func.count()).select_from(Transaction).where(*conditions))
+    ).scalar_one()
+    response.headers["X-Total-Count"] = str(total)
+
+    stmt = (
+        select(Transaction)
+        .where(*conditions)
+        .options(selectinload(Transaction.lines))
+        .order_by(Transaction.date.desc(), Transaction.created_at.desc(), Transaction.id)
+        .offset(offset)
+    )
+    if limit is not None:
+        stmt = stmt.limit(limit)
     result = await ctx.db.execute(stmt)
     return await _read(ctx, list(result.scalars().all()))
 
