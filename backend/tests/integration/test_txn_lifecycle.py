@@ -348,3 +348,24 @@ async def test_status_conflict_wins_over_hidden_amounts(env):
         f"{API}/transactions/{void['id']}/void", json={"reason": "x"}, headers=ed
     )
     assert r.status_code == 409 and "already void" in r.json()["detail"], r.text
+
+
+async def test_reversal_cannot_be_corrected(env):
+    """Correcting a reversal would void it and unlink it from the original (double count)."""
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    before = await _food(client, own)
+    orig = await _create(client, own, _body(project, acc))
+    r = await client.post(f"{API}/transactions/{orig['id']}/reverse", json={}, headers=own)
+    assert r.status_code == 201, r.text
+    rev_id = r.json()["id"]
+    r = await client.post(
+        f"{API}/transactions/{rev_id}/correct", json=_body(project, acc, amount="70"), headers=own
+    )
+    assert r.status_code == 409 and r.json()["detail"] == "void the reversal and reverse again"
+    rev = (await client.get(f"{API}/transactions/{rev_id}", headers=own)).json()
+    assert rev["status"] == "posted"
+    assert (await client.get(f"{API}/transactions/{orig['id']}", headers=own)).json()[
+        "reversed_by_id"
+    ] == rev_id
+    assert await _food(client, own) == before

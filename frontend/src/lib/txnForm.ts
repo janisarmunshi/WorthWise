@@ -103,13 +103,15 @@ export function reversePreview(t: Transaction): { account_id: string; direction:
 
 /**
  * Which actions to offer, by status and permission only (ruling R11). A reversed entry offers
- * nothing: its reversal must be voided first. The server stays authoritative.
+ * nothing: its reversal must be voided first. A reversal offers no Correct. The server stays
+ * authoritative.
  */
 export function canAct(t: Transaction, perms: readonly string[]) {
   const none = { edit: false, void: false, correct: false, reverse: false }
   if (!perms.includes('transaction.create') || t.status === 'void' || t.reversed_by_id) return none
   const posted = t.status === 'posted'
-  return { edit: t.status === 'draft', void: true, correct: posted, reverse: posted }
+  // a reversal is fixed by voiding it and reversing again, never by Correct (ruling R15)
+  return { edit: t.status === 'draft', void: true, correct: posted && !t.reversal_of_id, reverse: posted }
 }
 
 /** True when any line has a part the viewer cannot see. */

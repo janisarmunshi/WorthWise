@@ -88,6 +88,9 @@ describe('canAct', () => {
   it('reversed entry: nothing (void the reversal first)', () => {
     expect(canAct(txn({ reversed_by_id: 'r1' }), perms)).toEqual({ edit: false, void: false, correct: false, reverse: false })
   })
+  it('a reversal can be voided or reversed but not corrected', () => {
+    expect(canAct(txn({ reversal_of_id: 'o1' }), perms)).toEqual({ edit: false, void: true, correct: false, reverse: true })
+  })
   it('restricted lines do not change the offered actions (R11)', () => {
     const lines = [line({ restricted: true, shadow_amount: null }), line({ direction: 'credit' })]
     expect(canAct(txn({ lines }), perms)).toEqual({ edit: false, void: true, correct: true, reverse: true })

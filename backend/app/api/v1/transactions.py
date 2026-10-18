@@ -389,6 +389,11 @@ async def correct_transaction(
     orig = await _load_transaction(ctx, txn_id)
     ctx.require_project_write(orig.project_id)
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be corrected")
+    if orig.reversal_of_id is not None:
+        # Ruling R15: the replacement would not be a reversal, so the original would count again.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="void the reversal and reverse again"
+        )
     assert_can_touch_amounts(ctx, orig)
     await assert_not_reversed(ctx, orig)
     if payload.status is not TransactionStatus.posted:
