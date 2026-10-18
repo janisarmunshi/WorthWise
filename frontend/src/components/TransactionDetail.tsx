@@ -93,6 +93,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
           <div className="text-xs flex flex-wrap gap-x-3 mt-1">
             {link('Original entry', t.replaces_id)}
             {link('Replaced by', t.replaced_by_id)}
+            {link('Reversed by', t.reversed_by_id)}
             {link(t.reversal_of_id ? 'Reverses' : '', t.reversal_of_id)}
             {t.is_opening && <span className="text-slate-500">Opening balance</span>}
           </div>

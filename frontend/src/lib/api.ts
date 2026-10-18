@@ -178,6 +178,8 @@ export interface Transaction {
   payee_name: string | null
   replaces_id: string | null
   replaced_by_id: string | null
+  /** The posted reversal of this entry, if any (it must be voided before this one can change). */
+  reversed_by_id: string | null
   reversal_of_id: string | null
   voided_at: string | null
   void_reason: string | null

@@ -12,7 +12,7 @@ function txn(over: Partial<Transaction> = {}): Transaction {
   return {
     id: 't1', date: '2026-01-05', description: 'Rent', currency: 'INR', status: 'posted', project_id: 'p1',
     notes: 'n', reference_no: 'R1', payee_id: 'py1', payee_name: 'Landlord', replaces_id: null,
-    replaced_by_id: null, reversal_of_id: null, voided_at: null, void_reason: null, is_opening: false,
+    replaced_by_id: null, reversed_by_id: null, reversal_of_id: null, voided_at: null, void_reason: null, is_opening: false,
     attachment_name: null, has_attachment: false,
     lines: [line(), line({ id: 'l2', account_id: 'a2', direction: 'credit' })], ...over,
   }
@@ -83,6 +83,9 @@ describe('canAct', () => {
   })
   it('needs transaction.create', () => {
     expect(canAct(txn(), [])).toEqual({ edit: false, void: false, correct: false, reverse: false })
+  })
+  it('reversed entry: nothing (void the reversal first)', () => {
+    expect(canAct(txn({ reversed_by_id: 'r1' }), perms)).toEqual({ edit: false, void: false, correct: false, reverse: false })
   })
   it('restricted lines do not change the offered actions (R11)', () => {
     const lines = [line({ restricted: true, shadow_amount: null }), line({ direction: 'credit' })]

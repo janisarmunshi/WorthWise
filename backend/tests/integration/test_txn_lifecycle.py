@@ -285,3 +285,35 @@ async def test_cannot_reverse_twice_but_can_reverse_a_reversal(env):
     assert r.status_code == 409 and "already been reversed" in r.json()["detail"]
     r = await client.post(f"{API}/transactions/{rev_id}/reverse", json={}, headers=own)
     assert r.status_code == 201, r.text
+
+
+async def test_reversed_entry_cannot_be_voided_or_corrected(env):
+    """Void/Correct of a reversed original would count the reversal alone (double effect)."""
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    before = await _food(client, own)
+    orig = await _create(client, own, _body(project, acc))
+    base = f"{API}/transactions/{orig['id']}"
+    r = await client.post(f"{base}/reverse", json={}, headers=own)
+    assert r.status_code == 201, r.text
+    rev_id = r.json()["id"]
+    got = (await client.get(base, headers=own)).json()
+    assert got["reversed_by_id"] == rev_id
+    assert (await client.get(f"{API}/transactions/{rev_id}", headers=own)).json()[
+        "reversed_by_id"
+    ] is None
+
+    msg = "this entry was reversed; void the reversal first"
+    r = await client.post(f"{base}/void", json={"reason": "x"}, headers=own)
+    assert r.status_code == 409 and r.json()["detail"] == msg, r.text
+    r = await client.post(f"{base}/correct", json=_body(project, acc, amount="70"), headers=own)
+    assert r.status_code == 409 and r.json()["detail"] == msg, r.text
+    assert await _food(client, own) == before
+
+    # voiding the reversal un-reverses the original, which can then be voided
+    r = await client.post(f"{API}/transactions/{rev_id}/void", json={"reason": "x"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert (await client.get(base, headers=own)).json()["reversed_by_id"] is None
+    r = await client.post(f"{base}/void", json={"reason": "x"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert await _food(client, own) == before

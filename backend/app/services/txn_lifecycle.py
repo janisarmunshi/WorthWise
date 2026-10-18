@@ -110,6 +110,32 @@ async def replaced_by_ids(ctx: RequestContext, txns: list[Transaction]) -> dict[
     return {orig: new for orig, new in rows.all()}
 
 
+async def reversed_by_ids(
+    ctx: RequestContext, txns: list[Transaction]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Original id -> its posted (live) reversal. A voided reversal no longer counts."""
+    ids = [t.id for t in txns]
+    if not ids:
+        return {}
+    rows = await ctx.db.execute(
+        select(Transaction.reversal_of_id, Transaction.id).where(
+            Transaction.reversal_of_id.in_(ids),
+            Transaction.status == TransactionStatus.posted,
+            Transaction.deleted_at.is_(None),
+        )
+    )
+    return {orig: rev for orig, rev in rows.all()}
+
+
+async def assert_not_reversed(ctx: RequestContext, txn: Transaction) -> None:
+    """409 when ``txn`` has a posted reversal: voiding or correcting it would double-count."""
+    if await reversed_by_ids(ctx, [txn]):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="this entry was reversed; void the reversal first",
+        )
+
+
 def mirror_lines(txn: Transaction) -> list[TransactionLine]:
     """Copy lines with the direction swapped; the full split is copied server-side."""
     return [

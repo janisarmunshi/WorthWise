@@ -41,11 +41,13 @@ from app.services.txn_lifecycle import (
     assert_balanced_or_422,
     assert_can_touch_amounts,
     assert_dates_unlocked,
+    assert_not_reversed,
     build_lines,
     mirror_lines,
     payee_names,
     replaced_by_ids,
     require_status,
+    reversed_by_ids,
     validate_payee,
     void_txn,
 )
@@ -117,12 +119,14 @@ async def _check_lines(ctx: RequestContext, lines: list[TransactionLineInput]) -
 async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[TransactionRead]:
     names = await payee_names(ctx, txns)
     replaced = await replaced_by_ids(ctx, txns)
+    reversed_ = await reversed_by_ids(ctx, txns)
     return [
         TransactionRead.from_transaction(
             t,
             can_view_shadow=ctx.can_view_shadow(t.project_id),
             payee_name=names.get(t.payee_id) if t.payee_id else None,
             replaced_by_id=replaced.get(t.id),
+            reversed_by_id=reversed_.get(t.id),
         )
         for t in txns
     ]
@@ -363,6 +367,7 @@ async def void_transaction(
     require_status(
         txn, TransactionStatus.draft, TransactionStatus.posted, detail="transaction is already void"
     )
+    await assert_not_reversed(ctx, txn)
     await assert_dates_unlocked(ctx, txn.date)
     void_txn(ctx, txn, body.reason)
     await ctx.db.flush()
@@ -385,6 +390,7 @@ async def correct_transaction(
     ctx.require_project_write(orig.project_id)
     assert_can_touch_amounts(ctx, orig)
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be corrected")
+    await assert_not_reversed(ctx, orig)
     if payload.status is not TransactionStatus.posted:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

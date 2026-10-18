@@ -135,6 +135,7 @@ class TransactionRead(ORMModel):
     replaces_id: uuid.UUID | None = None
     reversal_of_id: uuid.UUID | None = None
     replaced_by_id: uuid.UUID | None = None
+    reversed_by_id: uuid.UUID | None = None
     voided_at: datetime | None = None
     void_reason: str | None = None
     is_opening: bool = False
@@ -150,6 +151,7 @@ class TransactionRead(ORMModel):
         can_view_shadow: bool,
         payee_name: str | None = None,
         replaced_by_id: uuid.UUID | None = None,
+        reversed_by_id: uuid.UUID | None = None,
     ) -> TransactionRead:
         return cls(
             id=txn.id,
@@ -167,6 +169,7 @@ class TransactionRead(ORMModel):
             replaces_id=txn.replaces_id,
             reversal_of_id=txn.reversal_of_id,
             replaced_by_id=replaced_by_id,
+            reversed_by_id=reversed_by_id,
             voided_at=txn.voided_at,
             void_reason=txn.void_reason,
             is_opening=txn.is_opening,
