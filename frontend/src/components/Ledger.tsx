@@ -4,6 +4,7 @@ import { ArrowLeft, Download, Printer } from 'lucide-react'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
+import { rangeLabel } from '@/lib/dates'
 
 const PAGE = 50
 
@@ -76,8 +77,7 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
         <>
           <h2 className="font-semibold">{d.account.code} — {d.account.name}</h2>
           <p className="text-xs text-slate-500 mb-2">
-            {/* no date_to means unbounded (R8), so future-dated entries are included */}
-            {dateFrom || dateTo ? `${dateFrom || 'beginning'} to ${dateTo || 'latest'}` : 'All dates'}{d.account.is_heading ? ' (includes sub-accounts)' : ''}
+            {rangeLabel(dateFrom, dateTo)}{d.account.is_heading ? ' (includes sub-accounts)' : ''}
           </p>
           <div className="flex gap-2 items-center mb-3 text-sm no-print">
             <label className="text-slate-500">From</label>
