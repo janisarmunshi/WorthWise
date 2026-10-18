@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
 import { projectAccess } from '@/lib/permissions'
+import { formatMoney } from '@/lib/money'
 import { Ledger } from '@/components/Ledger'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
 
@@ -17,10 +18,9 @@ const TYPE_COLOR: Record<string, string> = {
 const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'] as const
 const NORMAL_BALANCES = ['debit', 'credit'] as const
 
-function formatMoney(amount: string, currency: string | null): string {
-  const n = Number(amount)
-  const formatted = n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return currency ? `${currency} ${formatted}` : formatted
+function withCurrency(amount: string, currency: string | null): string {
+  const f = formatMoney(amount, currency)
+  return currency ? `${currency} ${f}` : f
 }
 
 function errorDetail(err: unknown): string | null {
@@ -41,6 +41,12 @@ interface AccountFormState {
   opening_project_id: string
 }
 
+function localToday(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 const EMPTY_FORM: AccountFormState = {
   code: '',
   name: '',
@@ -50,7 +56,7 @@ const EMPTY_FORM: AccountFormState = {
   currency: '',
   parent_account_id: '',
   opening_balance: '0',
-  opening_as_of: new Date().toISOString().slice(0, 10),
+  opening_as_of: localToday(),
   opening_project_id: '',
 }
 
@@ -69,12 +75,14 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
     queryFn: () => wwApi.nextAccountCode(codeParams),
   })
 
+  const codeFailed = nextCode.isError
+  const manualCode = editCode || codeFailed
   const hasOpening = Number(form.opening_balance || '0') !== 0
 
   const create = useMutation({
     mutationFn: () => {
       const payload: AccountCreatePayload = {
-        code: editCode && form.code ? form.code : undefined,
+        code: manualCode && form.code ? form.code : undefined,
         name: form.name,
         subtype: form.subtype || null,
         currency: form.currency || null,
@@ -100,7 +108,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
   return (
     <div className="border border-slate-200 rounded-lg p-3 mb-3 bg-slate-50 grid grid-cols-2 gap-2">
       <div className="col-span-2 text-xs text-slate-600 flex items-center gap-2">
-        {editCode ? (
+        {manualCode ? (
           <input
             placeholder="Code"
             value={form.code}
@@ -110,13 +118,17 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         ) : (
           <span>Code: <span className="font-mono">{nextCode.data?.code ?? '…'}</span> (automatic)</span>
         )}
-        <button
-          type="button"
-          onClick={() => { setEditCode(!editCode); setForm({ ...form, code: nextCode.data?.code ?? '' }) }}
-          className="text-emerald-700 underline"
-        >
-          {editCode ? 'use automatic' : 'change'}
-        </button>
+        {codeFailed ? (
+          <span className="text-rose-600">couldn't suggest a code — enter one</span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => { setEditCode(!editCode); setForm({ ...form, code: editCode ? '' : nextCode.data?.code ?? '' }) }}
+            className="text-emerald-700 underline"
+          >
+            {editCode ? 'use automatic' : 'change'}
+          </button>
+        )}
       </div>
       <input
         placeholder="Name"
@@ -126,11 +138,11 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
       />
       <select
         value={form.parent_account_id}
-        onChange={(e) => setForm({ ...form, parent_account_id: e.target.value })}
+        onChange={(e) => { setEditCode(false); setForm({ ...form, code: '', parent_account_id: e.target.value }) }}
         className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
       >
         <option value="">No parent (top-level)</option>
-        {accounts.map((a) => (
+        {accounts.filter((a) => a.is_active).map((a) => (
           <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
         ))}
       </select>
@@ -138,7 +150,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         <>
           <select
             value={form.type}
-            onChange={(e) => setForm({ ...form, type: e.target.value })}
+            onChange={(e) => { setEditCode(false); setForm({ ...form, code: '', type: e.target.value }) }}
             className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
           >
             {ACCOUNT_TYPES.map((t) => (
@@ -205,7 +217,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         <button onClick={onDone} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>
         <button
           onClick={() => create.mutate()}
-          disabled={!form.name || (editCode && !form.code) || create.isPending}
+          disabled={!form.name || (manualCode && !form.code) || (!manualCode && !nextCode.data) || create.isPending}
           className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50"
         >
           {create.isPending ? 'Creating…' : 'Create'}
@@ -245,7 +257,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
     },
   })
 
-  const sameTypeParents = accounts.filter((a) => a.type === account.type && a.id !== account.id)
+  const sameTypeParents = accounts.filter((a) => a.is_active && a.type === account.type && a.id !== account.id)
 
   return (
     <div className="border border-slate-200 rounded-lg p-3 mb-2 bg-slate-50 grid grid-cols-2 gap-2">
@@ -356,7 +368,7 @@ export function Accounts() {
                 {a.type}
               </span>
               <span className={`ml-auto text-sm font-mono text-slate-700 ${a.is_heading ? 'font-bold' : ''}`}>
-                {formatMoney(a.current_balance, a.currency)}
+                {withCurrency(a.current_balance, a.currency)}
               </span>
               {canManage && (
                 <button onClick={() => setEditingId(a.id)} title="Edit" className="text-slate-400 hover:text-slate-700">

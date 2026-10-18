@@ -3,13 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Download, Printer } from 'lucide-react'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
+import { formatMoney } from '@/lib/money'
 
 const PAGE = 50
 
-function money(v: string, currency: string | null): string {
-  const digits = currency === 'JPY' ? 0 : 2
-  return Number(v).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
-}
+const money = formatMoney
 
 interface Props {
   accountId: string
@@ -23,6 +21,7 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
   const [dateTo, setDateTo] = useState('')
   const [offset, setOffset] = useState(0)
   const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState(false)
 
   const params = { date_from: dateFrom || undefined, date_to: dateTo || undefined }
   const q = useQuery({
@@ -32,6 +31,7 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
 
   const exportCsv = async () => {
     setExporting(true)
+    setExportError(false)
     try {
       const url = await wwApi.ledgerCsvUrl(accountId, params)
       const a = document.createElement('a')
@@ -41,6 +41,8 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
+    } catch {
+      setExportError(true)
     } finally {
       setExporting(false)
     }
@@ -66,6 +68,7 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
         </div>
       </div>
 
+      {exportError && <p className="text-xs text-rose-600 mb-2 no-print">Export failed. Try again.</p>}
       {q.isLoading && <p className="text-sm text-slate-500">Loading ledger…</p>}
       {q.isError && <p className="text-sm text-rose-600">Failed to load ledger.</p>}
 
