@@ -19,8 +19,13 @@ from app.services.account_codes import (
     next_child_code,
     next_top_level_code,
 )
-from app.services.balances import compute_account_balances, rollup
+from app.services.balances import compute_account_balances, compute_opening_amounts, rollup
 from app.services.headings import heading_ids
+from app.services.opening import (
+    current_opening_entry,
+    find_opening_equity_account,
+    set_opening_balance,
+)
 
 router = APIRouter(tags=["accounts"])
 
@@ -91,6 +96,29 @@ async def _visible_balances(ctx: RequestContext, accounts: list[Account]) -> dic
     return rollup(tree, own)
 
 
+async def _opening_amounts(
+    ctx: RequestContext, accounts: list[Account], *, visible: bool = True
+) -> dict[uuid.UUID, Decimal]:
+    """Each account's opening balance from its current opening entry (one grouped query)."""
+    equity = await find_opening_equity_account(ctx.db, household_id=ctx.household_id)
+    return await compute_opening_amounts(
+        ctx.db,
+        household_id=ctx.household_id,
+        accounts=accounts,
+        equity_account_id=equity.id if equity is not None else None,
+        view=await ctx.balance_view() if visible else None,
+    )
+
+
+async def _read_account(ctx: RequestContext, account: Account) -> AccountRead:
+    balances = await _visible_balances(ctx, [account])
+    read = AccountRead.model_validate(account)
+    read.current_balance = balances.get(account.id, Decimal("0"))
+    read.opening_balance = (await _opening_amounts(ctx, [account])).get(account.id, Decimal("0"))
+    read.is_heading = account.id in await heading_ids(ctx.db, household_id=ctx.household_id)
+    return read
+
+
 @router.get("/accounts", response_model=list[AccountRead])
 async def list_accounts(
     active_only: bool = True,
@@ -104,11 +132,13 @@ async def list_accounts(
     accounts = list(result.scalars().all())
 
     balances = await _visible_balances(ctx, accounts)
+    openings = await _opening_amounts(ctx, accounts)
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     out = []
     for a in accounts:
         read = AccountRead.model_validate(a)
         read.current_balance = balances.get(a.id, Decimal("0"))
+        read.opening_balance = openings.get(a.id, Decimal("0"))
         read.is_heading = a.id in headings
         out.append(read)
     return out
@@ -179,7 +209,6 @@ async def create_account(
             parent_account_id=payload.parent_account_id,
             normal_balance=normal_balance,
             currency=payload.currency.upper() if payload.currency else None,
-            opening_balance=payload.opening_balance,
         )
         try:
             # Savepoint: a lost race must not poison the request transaction.
@@ -199,10 +228,40 @@ async def create_account(
                     detail="could not allocate an account code, please retry",
                 ) from None
             used = await _household_codes(ctx)
-    # A brand-new account has no transactions yet: current_balance == opening_balance.
-    read = AccountRead.model_validate(account)
-    read.current_balance = account.opening_balance
-    return read
+    if payload.opening_balance != 0:
+        await set_opening_balance(
+            ctx,
+            account,
+            payload.opening_balance,
+            as_of=payload.opening_as_of,
+            project_id=payload.opening_project_id,
+        )
+    # A brand-new account's only entry is its opening entry: current_balance == opening_balance.
+    return await _read_account(ctx, account)
+
+
+_OPENING_FIELDS = ("opening_balance", "opening_as_of", "opening_project_id")
+
+
+async def _apply_opening_change(ctx: RequestContext, account: Account, fields: dict) -> None:
+    """Replace the opening entry only when the amount, date or project actually changes (the
+    edit form re-sends an unchanged ``opening_balance`` on every save)."""
+    old = await current_opening_entry(ctx.db, household_id=ctx.household_id, account_id=account.id)
+    current = (await _opening_amounts(ctx, [account], visible=False)).get(account.id, Decimal("0"))
+    amount = fields.get("opening_balance")
+    if amount is None:
+        amount = current
+    as_of = fields.get("opening_as_of")
+    project_id = fields.get("opening_project_id")
+    changed = amount != current or (
+        old is not None
+        and (
+            (as_of is not None and as_of != old.date)
+            or (project_id is not None and project_id != old.project_id)
+        )
+    )
+    if changed:
+        await set_opening_balance(ctx, account, amount, as_of=as_of, project_id=project_id)
 
 
 @router.patch("/accounts/{account_id}", response_model=AccountRead)
@@ -213,16 +272,32 @@ async def update_account(
 ) -> AccountRead:
     account = await _get_owned_account(ctx, account_id)
     data = payload.model_dump(exclude_unset=True)
+    opening = {k: data.pop(k) for k in _OPENING_FIELDS if k in data}
 
-    if "parent_account_id" in data and account.system_locked:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="system accounts cannot be reparented",
-        )
+    # The edit form re-sends every field, so only an actual change is refused.
+    if account.system_locked:
+        if "parent_account_id" in data and data["parent_account_id"] != account.parent_account_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="system accounts cannot be reparented",
+            )
+        if data.get("name") is not None and data["name"] != account.name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="system accounts cannot be renamed",
+            )
+        if data.get("is_active") is False and account.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="system accounts cannot be deactivated",
+            )
     if "parent_account_id" in data:
         await _assert_valid_parent(ctx, parent_account_id=data["parent_account_id"], self_id=account.id)
     if data.get("currency"):
         data["currency"] = data["currency"].upper()
+
+    if opening:
+        await _apply_opening_change(ctx, account, opening)
 
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     if data.get("is_active") is False and account.is_active:
@@ -254,9 +329,5 @@ async def update_account(
         setattr(account, field, value)
     await ctx.db.flush()
 
-    balances = await _visible_balances(ctx, [account])
-    read = AccountRead.model_validate(account)
-    read.current_balance = balances.get(account.id, Decimal("0"))
-    # Reparenting may change heading status, so recompute rather than reuse ``headings``.
-    read.is_heading = account.id in await heading_ids(ctx.db, household_id=ctx.household_id)
-    return read
+    # Reparenting may change heading status, so ``_read_account`` recomputes it.
+    return await _read_account(ctx, account)

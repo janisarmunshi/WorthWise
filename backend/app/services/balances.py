@@ -1,8 +1,9 @@
 """Account balance computation.
 
-``current_balance`` is never stored — it is always derived from
-``opening_balance + net(posted transaction lines)`` so it can never drift out of sync with the
-ledger. Kept separate from ``app.services.ledger`` (pure, no DB/I/O by design).
+``current_balance`` is never stored — it is always derived from the net of posted transaction
+lines, so it can never drift out of sync with the ledger. Opening balances are posted entries
+(``Transaction.is_opening``, see ``app.services.opening``); the ``account.opening_balance`` column
+is no longer read. Kept separate from ``app.services.ledger`` (pure, no DB/I/O by design).
 """
 
 from __future__ import annotations
@@ -118,7 +119,7 @@ async def compute_account_balances(
     balances: dict[uuid.UUID, Decimal] = {}
     for account in accounts:
         sums = net_by_account.get(account.id, {})
-        balances[account.id] = account.opening_balance + _net_for_account(account, sums)
+        balances[account.id] = _net_for_account(account, sums)
 
     return balances
 
@@ -134,9 +135,8 @@ async def compute_account_activity(
     view: BalanceView | None = None,
 ) -> dict[uuid.UUID, Decimal]:
     """Return ``{account_id: net_activity}`` for posted transactions within ``[date_from, date_to]``
-    (either bound may be omitted for an open range). Unlike ``compute_account_balances``, this does
-    NOT add ``opening_balance`` — it's the period's movement only, used by envelope budgeting
-    (activity within one month) and period-bucketed reports.
+    (either bound may be omitted for an open range). It's the period's movement only, used by
+    envelope budgeting (activity within one month) and period-bucketed reports.
 
     ``project_id``, when given, restricts to that project's transactions only (used by flat
     Budget spend tracking — see ``app.services.budgets``); omitted, activity is household-wide.
@@ -187,10 +187,50 @@ async def compute_balances_as_of(
     as_of: date,
     view: BalanceView | None = None,
 ) -> dict[uuid.UUID, Decimal]:
-    """Balance per account at the end of ``as_of`` — ``opening_balance + net(activity up to that
-    date)``. Used by the net-worth report to build a trend series (call once per sampled date).
+    """Balance per account at the end of ``as_of`` — the net of all activity up to that date
+    (opening entries included). Used by the net-worth report to build a trend series (call once
+    per sampled date).
     """
     accounts = list(accounts)
     activity = await compute_account_activity(db, household_id=household_id, accounts=accounts, date_to=as_of, view=view
     )
-    return {a.id: a.opening_balance + activity.get(a.id, Decimal("0")) for a in accounts}
+    return {a.id: activity.get(a.id, Decimal("0")) for a in accounts}
+
+
+async def compute_opening_amounts(
+    db: AsyncSession,
+    *,
+    household_id: uuid.UUID,
+    accounts: Iterable[Account],
+    equity_account_id: uuid.UUID | None,
+    view: BalanceView | None = None,
+) -> dict[uuid.UUID, Decimal]:
+    """``{account_id: signed opening amount}`` from current (posted, non-deleted) opening entries.
+
+    Positive means the account's normal side. The equity account's own offset lines are not an
+    opening balance of it, so they are skipped. One grouped query for any number of accounts.
+    """
+    accounts = [a for a in accounts if a.id != equity_account_id]
+    if not accounts:
+        return {}
+    stmt = (
+        select(
+            TransactionLine.account_id,
+            TransactionLine.direction,
+            func.sum(_amount_column(view)),
+        )
+        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+        .where(
+            Transaction.household_id == household_id,
+            Transaction.is_opening.is_(True),
+            Transaction.status == TransactionStatus.posted,
+            Transaction.deleted_at.is_(None),
+            TransactionLine.account_id.in_([a.id for a in accounts]),
+            *_view_conditions(view),
+        )
+        .group_by(TransactionLine.account_id, TransactionLine.direction)
+    )
+    sums: dict[uuid.UUID, dict[EntryDirection, Decimal]] = {}
+    for account_id, direction, total in (await db.execute(stmt)).all():
+        sums.setdefault(account_id, {})[direction] = total or Decimal("0")
+    return {a.id: _net_for_account(a, sums.get(a.id, {})) for a in accounts}

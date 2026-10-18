@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -127,6 +127,14 @@ def mirror_lines(txn: Transaction) -> list[TransactionLine]:
         )
         for ln in txn.lines
     ]
+
+
+def void_txn(ctx: RequestContext, txn: Transaction, reason: str) -> None:
+    """Mark ``txn`` void (soft: it stays in the ledger history, but no balance counts it)."""
+    txn.status = TransactionStatus.void
+    txn.voided_at = datetime.now(timezone.utc)
+    txn.voided_by = ctx.user.id
+    txn.void_reason = reason
 
 
 def require_status(txn: Transaction, *allowed: TransactionStatus, detail: str) -> None:

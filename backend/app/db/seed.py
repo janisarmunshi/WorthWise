@@ -11,6 +11,9 @@ from app.models.enums import AccountType, NormalBalance
 D = NormalBalance.debit
 C = NormalBalance.credit
 
+# The equity account every opening entry is posted against; seeded system-locked.
+OPENING_CODE = "3100"
+
 # (code, name, type, normal_balance, parent_code)
 PERSONAL_COA_TEMPLATE: list[tuple[str, str, AccountType, NormalBalance, str | None]] = [
     # --- Assets (debit-normal) ---

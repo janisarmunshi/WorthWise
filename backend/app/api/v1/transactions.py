@@ -8,7 +8,7 @@ Lifecycle rules live in ``app.services.txn_lifecycle``; every change is audited 
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -41,6 +41,7 @@ from app.services.txn_lifecycle import (
     replaced_by_ids,
     require_status,
     validate_payee,
+    void_txn,
 )
 
 router = APIRouter(tags=["transactions"])
@@ -127,13 +128,6 @@ async def _read_one(ctx: RequestContext, txn: Transaction) -> TransactionRead:
 
 def _header_details(txn: Transaction) -> dict:
     return {"date": txn.date.isoformat(), "status": txn.status.value, **summarize(txn.lines)}
-
-
-def _void(ctx: RequestContext, txn: Transaction, reason: str) -> None:
-    txn.status = TransactionStatus.void
-    txn.voided_at = datetime.now(timezone.utc)
-    txn.voided_by = ctx.user.id
-    txn.void_reason = reason
 
 
 @router.post("/transactions", response_model=TransactionRead, status_code=status.HTTP_201_CREATED)
@@ -301,7 +295,7 @@ async def void_transaction(
         txn, TransactionStatus.draft, TransactionStatus.posted, detail="transaction is already void"
     )
     await assert_dates_unlocked(ctx, txn.date)
-    _void(ctx, txn, body.reason)
+    void_txn(ctx, txn, body.reason)
     await ctx.db.flush()
     await record(ctx, action="txn.void", txn=txn, details={"reason": body.reason})
     return await _read_one(ctx, txn)
@@ -348,7 +342,7 @@ async def correct_transaction(
         replaces_id=orig.id,
     )
     new.lines.extend(build_lines(payload.lines))
-    _void(ctx, orig, "corrected")
+    void_txn(ctx, orig, "corrected")
     ctx.db.add(new)
     await ctx.db.flush()
     await record(

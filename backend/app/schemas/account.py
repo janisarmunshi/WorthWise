@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal
 
 from pydantic import BaseModel, Field, model_validator
@@ -21,7 +22,11 @@ class AccountCreate(BaseModel):
     parent_account_id: uuid.UUID | None = None
     normal_balance: NormalBalance | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
+    # A non-zero opening balance posts an opening entry against 3100 Opening Balance, dated
+    # ``opening_as_of`` (default today) in ``opening_project_id`` (default the oldest active one).
     opening_balance: Decimal = Field(default=Decimal("0"))
+    opening_as_of: date | None = None
+    opening_project_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _top_level_needs_type(self) -> "AccountCreate":
@@ -41,7 +46,11 @@ class AccountUpdate(BaseModel):
     parent_account_id: uuid.UUID | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     is_active: bool | None = None
+    # Changing the opening balance voids the current opening entry and posts a replacement, which
+    # keeps the old date and project unless these are given.
     opening_balance: Decimal | None = None
+    opening_as_of: date | None = None
+    opening_project_id: uuid.UUID | None = None
 
 
 class AccountRead(ORMModel):
@@ -56,6 +65,7 @@ class AccountRead(ORMModel):
     currency: str | None
     is_active: bool
     system_locked: bool
-    opening_balance: Decimal
+    # Signed amount of the current opening entry (normal side positive), or 0; never the column.
+    opening_balance: Decimal = Decimal("0")
     current_balance: Decimal = Decimal("0")
     is_heading: bool = False
