@@ -5,21 +5,29 @@ from __future__ import annotations
 import uuid
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import AccountType, NormalBalance
 from app.schemas.common import ORMModel
 
 
 class AccountCreate(BaseModel):
-    code: str = Field(min_length=1, max_length=40)
+    # ``code`` is assigned by the server when omitted. With a parent, ``type`` and
+    # ``normal_balance`` are taken from the parent and ignored if sent.
+    code: str | None = Field(default=None, min_length=1, max_length=40)
     name: str = Field(min_length=1, max_length=200)
-    type: AccountType
+    type: AccountType | None = None
     subtype: str | None = Field(default=None, max_length=80)
     parent_account_id: uuid.UUID | None = None
-    normal_balance: NormalBalance
+    normal_balance: NormalBalance | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     opening_balance: Decimal = Field(default=Decimal("0"))
+
+    @model_validator(mode="after")
+    def _top_level_needs_type(self) -> "AccountCreate":
+        if self.parent_account_id is None and self.type is None:
+            raise ValueError("type is required for a top-level account")
+        return self
 
 
 class AccountUpdate(BaseModel):

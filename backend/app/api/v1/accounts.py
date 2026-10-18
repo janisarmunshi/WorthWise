@@ -7,10 +7,18 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.account import Account
+from app.models.enums import AccountType
 from app.schemas.account import AccountCreate, AccountRead, AccountUpdate
+from app.services.account_codes import (
+    DEFAULT_NORMAL_BALANCE,
+    SERIES_BY_TYPE,
+    next_child_code,
+    next_top_level_code,
+)
 from app.services.balances import compute_account_balances
 
 router = APIRouter(tags=["accounts"])
@@ -34,10 +42,10 @@ async def _assert_valid_parent(
     *,
     parent_account_id: uuid.UUID | None,
     self_id: uuid.UUID | None,
-) -> None:
+) -> Account | None:
     """Reject a parent from another household, or one that would create a cycle."""
     if parent_account_id is None:
-        return
+        return None
 
     result = await ctx.db.execute(
         select(Account).where(Account.id == parent_account_id)
@@ -65,6 +73,7 @@ async def _assert_valid_parent(
                 select(Account).where(Account.id == cursor.parent_account_id)
             )
             cursor = result.scalar_one_or_none()
+    return parent
 
 
 @router.get("/accounts", response_model=list[AccountRead])
@@ -88,39 +97,91 @@ async def list_accounts(
     return out
 
 
+async def _household_codes(ctx: RequestContext) -> set[str]:
+    """Every code in the household, inactive accounts included."""
+    result = await ctx.db.execute(
+        select(Account.code).where(Account.household_id == ctx.household_id)
+    )
+    return set(result.scalars().all())
+
+
+def _suggest_code(parent: Account | None, type_: AccountType | None, used: set[str]) -> str:
+    if parent is not None:
+        return next_child_code(parent.code, used)
+    assert type_ is not None
+    return next_top_level_code(SERIES_BY_TYPE[type_], used)
+
+
+@router.get("/accounts/next-code")
+async def preview_next_code(
+    parent_account_id: uuid.UUID | None = None,
+    type: AccountType | None = None,
+    ctx: RequestContext = Depends(require_permission("project.manage")),
+) -> dict[str, str]:
+    parent = await _assert_valid_parent(ctx, parent_account_id=parent_account_id, self_id=None)
+    if parent is None and type is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="parent_account_id or type is required",
+        )
+    return {"code": _suggest_code(parent, type, await _household_codes(ctx))}
+
+
+_MAX_CODE_ATTEMPTS = 3
+
+
 @router.post("/accounts", response_model=AccountRead, status_code=status.HTTP_201_CREATED)
 async def create_account(
     payload: AccountCreate,
     ctx: RequestContext = Depends(require_permission("project.manage")),
 ) -> AccountRead:
-    # Enforce unique code within the household before insert for a friendly error.
-    existing = await ctx.db.execute(
-        select(Account.id).where(
-            Account.household_id == ctx.household_id,
-            Account.code == payload.code,
-        )
-    )
-    if existing.scalar_one_or_none() is not None:
+    parent = await _assert_valid_parent(ctx, parent_account_id=payload.parent_account_id, self_id=None)
+    if parent is not None:
+        type_, normal_balance = parent.type, parent.normal_balance
+    else:
+        type_ = payload.type
+        assert type_ is not None  # enforced by AccountCreate
+        normal_balance = payload.normal_balance or DEFAULT_NORMAL_BALANCE[type_]
+
+    used = await _household_codes(ctx)
+    user_code = payload.code
+    if user_code is not None and user_code in used:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"account code '{payload.code}' already exists",
+            detail=f"account code '{user_code}' already exists",
         )
 
-    await _assert_valid_parent(ctx, parent_account_id=payload.parent_account_id, self_id=None)
-
-    account = Account(
-        household_id=ctx.household_id,
-        code=payload.code,
-        name=payload.name,
-        type=payload.type,
-        subtype=payload.subtype,
-        parent_account_id=payload.parent_account_id,
-        normal_balance=payload.normal_balance,
-        currency=payload.currency.upper() if payload.currency else None,
-        opening_balance=payload.opening_balance,
-    )
-    ctx.db.add(account)
-    await ctx.db.flush()
+    for attempt in range(_MAX_CODE_ATTEMPTS):
+        code = user_code or _suggest_code(parent, type_, used)
+        account = Account(
+            household_id=ctx.household_id,
+            code=code,
+            name=payload.name,
+            type=type_,
+            subtype=payload.subtype,
+            parent_account_id=payload.parent_account_id,
+            normal_balance=normal_balance,
+            currency=payload.currency.upper() if payload.currency else None,
+            opening_balance=payload.opening_balance,
+        )
+        try:
+            # Savepoint: a lost race must not poison the request transaction.
+            async with ctx.db.begin_nested():
+                ctx.db.add(account)
+                await ctx.db.flush()
+            break
+        except IntegrityError:
+            if user_code is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"account code '{user_code}' already exists",
+                ) from None
+            if attempt == _MAX_CODE_ATTEMPTS - 1:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="could not allocate an account code, please retry",
+                ) from None
+            used = await _household_codes(ctx)
     # A brand-new account has no transactions yet: current_balance == opening_balance.
     read = AccountRead.model_validate(account)
     read.current_balance = account.opening_balance
