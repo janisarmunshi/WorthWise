@@ -16,16 +16,21 @@ export function errorText(e: unknown, fallback: string): string {
   return typeof d === 'string' ? d : Array.isArray(d) ? JSON.stringify(d) : fallback
 }
 
-/** Enter moves to the next field within the same form (Ctrl+Enter saves, handled on the form). */
-function enterAsTab(e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) {
-  if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return
-  e.preventDefault()
-  const root = e.currentTarget.closest('[data-txn-form]') ?? document
+/** Moves focus to the next field in the same form (document order). */
+export function focusNext(current: HTMLElement) {
+  const root = current.closest('[data-txn-form]') ?? document
   const fields = Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')).filter(
     (node) => !node.disabled && node.type !== 'file',
   )
-  const idx = fields.indexOf(e.currentTarget)
+  const idx = fields.indexOf(current as HTMLInputElement)
   if (idx >= 0 && idx < fields.length - 1) fields[idx + 1].focus()
+}
+
+/** Enter acts as Tab; Ctrl+Enter is left for the form's save shortcut. */
+function enterAsTab(e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) {
+  if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return
+  e.preventDefault()
+  focusNext(e.currentTarget)
 }
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
@@ -72,24 +77,27 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   })
 
   const saveTemplate = useMutation({
-    mutationFn: (name: string) =>
-      wwApi.createTemplate({
+    mutationFn: (name: string) => {
+      const rows = f.lines.filter((r) => r.account_id)
+      if (!rows.length) return Promise.reject(new Error('no account'))
+      return wwApi.createTemplate({
         name,
         project_id: f.project_id || null,
         description: f.description.trim() || null,
         payee_id: f.payee_id || null,
-        lines: f.lines.map((r) => ({
+        lines: rows.map((r) => ({
           account_id: r.account_id,
           direction: r.direction,
           amount: r.amount.trim() || null,
           memo: r.memo.trim() || null,
         })),
-      }),
+      })
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: k('templates') })
       setTemplateName(null)
     },
-    onError: (e) => setError(errorText(e, 'Could not save the template.')),
+    onError: (e) => setError(e instanceof Error && e.message === 'no account' ? 'Pick at least one account before saving a template.' : errorText(e, 'Could not save the template.')),
   })
 
   const save = useMutation({
@@ -142,12 +150,17 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
     >
       <div className="flex items-center justify-between mb-3">
         <h2 className="font-semibold">{title}</h2>
-        {mode !== 'correct' && (templates.data?.length ?? 0) > 0 && (
+        {mode === 'new' && (templates.data?.length ?? 0) > 0 && (
           <select
             value=""
             onChange={(e) => {
               const t = templates.data?.find((x) => x.id === e.target.value)
-              if (t) setF((s) => ({ ...formFromTemplate(t), project_id: t.project_id ?? s.project_id, currency: s.currency }))
+              if (t) {
+                setF((s) => {
+                  const pid = t.project_id ?? s.project_id
+                  return { ...formFromTemplate(t), project_id: pid, currency: projects.find((p) => p.id === pid)?.base_currency ?? s.currency }
+                })
+              }
             }}
             className={field}
           >
@@ -193,7 +206,10 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
             value={newPayee}
             onChange={(e) => setNewPayee(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); if (newPayee.trim()) addPayee.mutate() }
+              if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return
+              e.preventDefault()
+              if (newPayee.trim()) addPayee.mutate()
+              else focusNext(e.currentTarget)
             }}
             placeholder="new payee"
             className={`${field} w-28`}
@@ -206,9 +222,9 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
 
       <div className="space-y-2">
         {f.lines.map((r, i) => (
-          <div key={i} className="flex gap-1.5 items-center">
+          <div key={r.key} className="flex gap-1.5 items-center">
             <div className="flex-1 min-w-0">
-              <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} />
+              <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
             </div>
             <select value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { direction: e.target.value as 'debit' | 'credit' })} className={cell}>
               <option value="debit">Dr</option>

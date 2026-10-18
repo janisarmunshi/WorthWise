@@ -9,10 +9,12 @@ interface Props {
   placeholder?: string
   /** Also offer heading accounts (for filters; entries can only post to non-headings). */
   includeHeadings?: boolean
+  /** Called when Enter should move on: pressed while closed, or right after picking. */
+  onEnter?: (input: HTMLInputElement) => void
 }
 
 /** Type-ahead over posting accounts (headings and inactive accounts are excluded unless asked). */
-export function AccountPicker({ value, onChange, accounts, placeholder = 'Account (code or name)', includeHeadings = false }: Props) {
+export function AccountPicker({ value, onChange, accounts, placeholder = 'Account (code or name)', includeHeadings = false, onEnter }: Props) {
   const posting = useMemo(
     () => (includeHeadings ? accounts.filter((a) => a.is_active).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })) : postingAccounts(accounts)),
     [accounts, includeHeadings],
@@ -48,7 +50,12 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, matches.length - 1)) }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)) }
-          else if (e.key === 'Enter' && open && matches[hi]) { e.preventDefault(); pick(matches[hi]) }
+          else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
+            if (!onEnter && !(open && matches[hi])) return
+            e.preventDefault()
+            if (open && matches[hi]) pick(matches[hi])
+            onEnter?.(e.currentTarget)
+          }
           else if (e.key === 'Escape') setOpen(false)
         }}
         className="w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"

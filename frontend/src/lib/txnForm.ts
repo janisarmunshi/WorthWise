@@ -1,6 +1,8 @@
 import type { Template, Transaction, TxnBody, TxnLineInput } from './api'
 
 export interface FormRow {
+  /** Stable React key (rows are added and removed). */
+  key: string
   account_id: string
   direction: 'debit' | 'credit'
   amount: string
@@ -22,8 +24,11 @@ export interface FormState {
 
 export const todayISO = () => new Date().toISOString().slice(0, 10)
 
+let rowSeq = 0
+export const newKey = () => `r${++rowSeq}`
+
 export const emptyRow = (direction: 'debit' | 'credit'): FormRow => ({
-  account_id: '', direction, amount: '', split_primary: '', memo: '',
+  key: newKey(), account_id: '', direction, amount: '', split_primary: '', memo: '',
 })
 
 export function emptyForm(project_id = '', currency = 'INR'): FormState {
@@ -45,6 +50,7 @@ export function formFromTransaction(t: Transaction, mode: 'correct' | 'duplicate
     reference_no: t.reference_no ?? '',
     status: 'posted',
     lines: t.lines.map((l) => ({
+      key: newKey(),
       account_id: l.account_id,
       direction: l.direction,
       amount: l.amount,
@@ -62,6 +68,7 @@ export function formFromTemplate(t: Template): FormState {
     description: t.description ?? '',
     payee_id: t.payee_id ?? '',
     lines: t.lines.map((l) => ({
+      key: newKey(),
       account_id: l.account_id,
       direction: l.direction,
       amount: l.amount ?? '',
@@ -79,19 +86,16 @@ export function reversePreview(t: Transaction): { account_id: string; direction:
   }))
 }
 
-/** Which actions to offer. The server stays authoritative. */
+/** Which actions to offer, by status and permission only (ruling R11). The server stays authoritative. */
 export function canAct(t: Transaction, perms: readonly string[]) {
   const none = { edit: false, void: false, correct: false, reverse: false }
   if (!perms.includes('transaction.create') || t.status === 'void') return none
   const posted = t.status === 'posted'
-  const hidden = t.lines.some((l) => l.restricted && l.shadow_amount == null)
-  return {
-    edit: t.status === 'draft' && !hidden,
-    void: !hidden,
-    correct: posted && !hidden,
-    reverse: posted,
-  }
+  return { edit: t.status === 'draft', void: true, correct: posted, reverse: posted }
 }
+
+/** True when any line has a part the viewer cannot see. */
+export const hasHiddenAmounts = (t: Transaction) => t.lines.some((l) => l.restricted)
 
 /** Sum of debit and credit amounts as integers in 1/10000 units (no float drift). */
 export function formTotals(rows: FormRow[]) {
@@ -104,10 +108,23 @@ export function formTotals(rows: FormRow[]) {
   return { debit: d, credit: c, balanced: d === c && d > 0n }
 }
 
+/**
+ * Normalises typed money: thousands commas are stripped ("1,000" -> "1000") and a missing
+ * leading zero is added (".5" -> "0.5"). Anything else non-numeric returns null.
+ */
+export function normalizeAmount(v: string): string | null {
+  const t = v.trim().replace(/,/g, '')
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null
+  const [i, f] = t.split('.')
+  return f ? `${i || '0'}.${f}` : i || '0'
+}
+
+/** Integer units of 1/10000; extra decimals beyond 4 are truncated (the server rejects them on save). */
 export function toUnits(v: string): bigint {
-  const m = /^(\d+)(?:\.(\d*))?$/.exec(v.trim())
-  if (!m) return 0n
-  return BigInt(m[1] + (m[2] ?? '').padEnd(4, '0').slice(0, 4))
+  const n = normalizeAmount(v)
+  if (n === null) return 0n
+  const [i, f = ''] = n.split('.')
+  return BigInt(i + f.padEnd(4, '0').slice(0, 4))
 }
 
 export function unitsToString(u: bigint): string {
@@ -118,8 +135,8 @@ export function unitsToString(u: bigint): string {
 /** Builds the API body. Amounts stay strings so no float conversion happens. */
 export function toBody(f: FormState, status: 'draft' | 'posted'): TxnBody {
   const lines: TxnLineInput[] = f.lines.map((r) => {
-    const l: TxnLineInput = { account_id: r.account_id, direction: r.direction, amount: r.amount.trim() || '0' }
-    if (r.split_primary.trim() !== '') { l.split_mode = 'absolute'; l.split_primary = r.split_primary.trim() }
+    const l: TxnLineInput = { account_id: r.account_id, direction: r.direction, amount: normalizeAmount(r.amount) ?? (r.amount.trim() || '0') }
+    if (r.split_primary.trim() !== '') { l.split_mode = 'absolute'; l.split_primary = normalizeAmount(r.split_primary) ?? r.split_primary.trim() }
     if (r.memo.trim()) l.memo = r.memo.trim()
     return l
   })

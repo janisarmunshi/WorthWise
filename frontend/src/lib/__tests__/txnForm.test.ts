@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, reversePreview } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, toBody, toUnits, emptyForm } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 
 function line(over: Partial<TxnLine> = {}): TxnLine {
@@ -84,10 +84,41 @@ describe('canAct', () => {
   it('needs transaction.create', () => {
     expect(canAct(txn(), [])).toEqual({ edit: false, void: false, correct: false, reverse: false })
   })
-  it('restricted lines with a hidden part block void, correct and edit but not reverse', () => {
-    const r = txn({ lines: [line({ restricted: true, shadow_amount: null }), line({ direction: 'credit' })] })
-    expect(canAct(r, perms)).toEqual({ edit: false, void: false, correct: false, reverse: true })
-    const d = txn({ status: 'draft', lines: r.lines })
-    expect(canAct(d, perms).edit).toBe(false)
+  it('restricted lines do not change the offered actions (R11)', () => {
+    const lines = [line({ restricted: true, shadow_amount: null }), line({ direction: 'credit' })]
+    expect(canAct(txn({ lines }), perms)).toEqual({ edit: false, void: true, correct: true, reverse: true })
+    expect(canAct(txn({ status: 'draft', lines }), perms)).toEqual({ edit: true, void: true, correct: false, reverse: false })
+  })
+})
+
+describe('money helpers', () => {
+  it('normalizeAmount adds a leading zero and strips commas', () => {
+    expect(normalizeAmount('.5')).toBe('0.5')
+    expect(normalizeAmount('1,000')).toBe('1000')
+    expect(normalizeAmount('12.')).toBe('12')
+    expect(normalizeAmount('abc')).toBeNull()
+    expect(normalizeAmount('-3')).toBeNull()
+  })
+  it('toUnits handles .5, commas and truncates beyond 4 decimals', () => {
+    expect(toUnits('.5')).toBe(5000n)
+    expect(toUnits('1,000')).toBe(10000000n)
+    expect(toUnits('1.23456')).toBe(12345n)
+    expect(toUnits('x')).toBe(0n)
+  })
+  it('formTotals compares exactly', () => {
+    const r = (direction: 'debit' | 'credit', amount: string) => ({ key: amount + direction, account_id: 'a', direction, amount, split_primary: '', memo: '' })
+    expect(formTotals([r('debit', '0.1'), r('debit', '0.2'), r('credit', '.3')]).balanced).toBe(true)
+    expect(formTotals([r('debit', '1'), r('credit', '2')]).balanced).toBe(false)
+    expect(formTotals([]).balanced).toBe(false)
+  })
+  it('toBody normalises amounts and omits empty optional fields', () => {
+    const f = emptyForm('p1')
+    f.lines[0] = { ...f.lines[0], account_id: 'a1', amount: '1,000', split_primary: '.5', memo: ' m ' }
+    f.lines[1] = { ...f.lines[1], account_id: 'a2', amount: '1000' }
+    const b = toBody(f, 'posted')
+    expect(b.lines[0]).toMatchObject({ amount: '1000', split_mode: 'absolute', split_primary: '0.5', memo: 'm' })
+    expect(b.lines[1].split_mode).toBeUndefined()
+    expect(b.payee_id).toBeNull()
+    expect(b.notes).toBeNull()
   })
 })

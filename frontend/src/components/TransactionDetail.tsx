@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi, type Transaction } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
-import { canAct, reversePreview, todayISO } from '@/lib/txnForm'
+import { canAct, hasHiddenAmounts, reversePreview, todayISO } from '@/lib/txnForm'
 import { errorText } from '@/components/TransactionForm'
 
 interface Props {
@@ -97,6 +97,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
             {t.is_opening && <span className="text-slate-500">Opening balance</span>}
           </div>
 
+          {hasHiddenAmounts(t) && <p className="text-xs text-amber-700 mt-2">Some amounts may be hidden from you.</p>}
           <div className="mt-3 border-t border-slate-100 pt-2 space-y-1">
             {t.lines.map((l) => (
               <div key={l.id} className="flex justify-between text-xs">
@@ -106,7 +107,6 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
                   {l.shadow_amount != null && Number(l.shadow_amount) > 0 && (
                     <span className="text-amber-600"> (P {formatMoney(l.primary_amount, t.currency)} · S {formatMoney(l.shadow_amount, t.currency)})</span>
                   )}
-                  {l.restricted && <span className="text-amber-600"> (partly hidden)</span>}
                 </span>
               </div>
             ))}

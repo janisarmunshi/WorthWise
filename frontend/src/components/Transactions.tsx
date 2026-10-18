@@ -8,7 +8,7 @@ import { TransactionForm, errorText } from '@/components/TransactionForm'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { wwApi, type Transaction } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
-import { formFromTransaction, type FormState } from '@/lib/txnForm'
+import { formFromTransaction, hasHiddenAmounts, type FormState } from '@/lib/txnForm'
 
 const PAGE = 50
 
@@ -33,6 +33,8 @@ export function Transactions() {
   const [dateTo, setDateTo] = useState('')
   const [accountId, setAccountId] = useState('')
   const [status, setStatus] = useState('')
+  const [amountMin, setAmountMin] = useState('')
+  const [amountMax, setAmountMax] = useState('')
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [view, setView] = useState<View>({ kind: 'new', nonce: 0 })
@@ -50,6 +52,8 @@ export function Transactions() {
     account_id: accountId || undefined,
     project_id: projectFilter || undefined,
     status: status || undefined,
+    amount_min: amountMin.trim() || undefined,
+    amount_max: amountMax.trim() || undefined,
     limit: PAGE,
     offset,
   }
@@ -62,6 +66,7 @@ export function Transactions() {
   const openForm = (kind: 'edit' | 'correct' | 'duplicate', t: Transaction) => {
     setNotice(null)
     const nonce = Date.now()
+    if (kind === 'duplicate' && hasHiddenAmounts(t)) setNotice('Hidden amounts are not copied.')
     if (kind === 'duplicate') setView({ kind: 'new', initial: formFromTransaction(t, 'duplicate'), nonce })
     else if (kind === 'edit') setView({ kind, t, initial: { ...formFromTransaction(t, 'correct'), status: 'draft' }, nonce })
     else setView({ kind, t, initial: formFromTransaction(t, 'correct'), nonce })
@@ -149,6 +154,8 @@ export function Transactions() {
               <option value="draft">draft</option>
               <option value="void">void</option>
             </select>
+            <input value={amountMin} inputMode="decimal" onChange={(e) => { setAmountMin(e.target.value); resetPage() }} placeholder="Min amount" className={field} />
+            <input value={amountMax} inputMode="decimal" onChange={(e) => { setAmountMax(e.target.value); resetPage() }} placeholder="Max amount" className={field} />
             <select value={projectFilter} onChange={(e) => { setProjectFilter(e.target.value); resetPage() }} className={`${field} col-span-2`}>
               <option value="">All projects</option>
               {projects.data.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
