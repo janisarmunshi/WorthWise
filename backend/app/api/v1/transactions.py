@@ -1,12 +1,14 @@
-"""Transactions: create (double-entry + primary/shadow split), list, read, post/void.
+"""Transactions: create, list, read, edit drafts, post, void, correct, reverse, history.
 
-Reads are redacted per the caller's shadow visibility for the relevant project.
+Reads are redacted per the caller's shadow visibility for the relevant project. Posted entries are
+never edited in place: fix them with Void, Correct (atomic void + replacement) or Reverse.
+Lifecycle rules live in ``app.services.txn_lifecycle``; every change is audited in-session.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -14,25 +16,36 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.account import Account
+from app.models.audit_log import AuditLog
 from app.models.enums import TransactionStatus
 from app.models.project import Project
-from app.models.transaction import Transaction, TransactionLine
+from app.models.transaction import Transaction
 from app.schemas.transaction import (
+    ReverseBody,
     TransactionCreate,
+    TransactionHistoryEntry,
     TransactionLineInput,
     TransactionRead,
+    TransactionUpdate,
+    VoidBody,
 )
 from app.services.headings import assert_posting_accounts
-from app.services.ledger import (
-    BalanceError,
-    LineTotals,
-    SplitError,
-    assert_balanced,
-    compute_split,
+from app.services.txn_audit import record, summarize
+from app.services.txn_lifecycle import (
+    assert_balanced_or_422,
+    assert_can_touch_amounts,
+    assert_dates_unlocked,
+    build_lines,
+    mirror_lines,
+    payee_names,
+    replaced_by_ids,
+    require_status,
+    validate_payee,
 )
-from app.services.locks import assert_unlocked, get_lock_date
 
 router = APIRouter(tags=["transactions"])
+
+_NULLABLE_EDIT_FIELDS = ("description", "counterparty", "reference_no", "notes", "payee_id")
 
 
 async def _load_transaction(ctx: RequestContext, txn_id: uuid.UUID) -> Transaction:
@@ -45,6 +58,7 @@ async def _load_transaction(ctx: RequestContext, txn_id: uuid.UUID) -> Transacti
             Transaction.deleted_at.is_(None),
         )
         .options(selectinload(Transaction.lines))
+        .execution_options(populate_existing=True)
     )
     txn = result.scalar_one_or_none()
     if txn is None or not ctx.can_access_project(txn.project_id):
@@ -69,16 +83,12 @@ async def _validate_accounts(ctx: RequestContext, lines: list[TransactionLineInp
         )
 
 
-@router.post("/transactions", response_model=TransactionRead, status_code=status.HTTP_201_CREATED)
-async def create_transaction(
-    payload: TransactionCreate,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
-) -> TransactionRead:
-    # Project must belong to the active household.
+async def _project_for_write(ctx: RequestContext, project_id: uuid.UUID) -> Project:
+    """The active-household project (400 if invalid), with write access required (403)."""
     project = (
         await ctx.db.execute(
             select(Project).where(
-                Project.id == payload.project_id,
+                Project.id == project_id,
                 Project.household_id == ctx.household_id,
                 Project.deleted_at.is_(None),
             )
@@ -87,13 +97,55 @@ async def create_transaction(
     if project is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
     ctx.require_project_write(project.id)
+    return project
 
-    await _validate_accounts(ctx, payload.lines)
-    # Drafts are checked too: the lock and heading rules hold from the moment of creation.
-    assert_unlocked(await get_lock_date(ctx.db, household_id=ctx.household_id), payload.date)
+
+async def _check_lines(ctx: RequestContext, lines: list[TransactionLineInput]) -> None:
+    await _validate_accounts(ctx, lines)
     await assert_posting_accounts(
-        ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in payload.lines]
+        ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in lines]
     )
+
+
+async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[TransactionRead]:
+    names = await payee_names(ctx, txns)
+    replaced = await replaced_by_ids(ctx, txns)
+    return [
+        TransactionRead.from_transaction(
+            t,
+            can_view_shadow=ctx.can_view_shadow(t.project_id),
+            payee_name=names.get(t.payee_id) if t.payee_id else None,
+            replaced_by_id=replaced.get(t.id),
+        )
+        for t in txns
+    ]
+
+
+async def _read_one(ctx: RequestContext, txn: Transaction) -> TransactionRead:
+    return (await _read(ctx, [txn]))[0]
+
+
+def _header_details(txn: Transaction) -> dict:
+    return {"date": txn.date.isoformat(), "status": txn.status.value, **summarize(txn.lines)}
+
+
+def _void(ctx: RequestContext, txn: Transaction, reason: str) -> None:
+    txn.status = TransactionStatus.void
+    txn.voided_at = datetime.now(timezone.utc)
+    txn.voided_by = ctx.user.id
+    txn.void_reason = reason
+
+
+@router.post("/transactions", response_model=TransactionRead, status_code=status.HTTP_201_CREATED)
+async def create_transaction(
+    payload: TransactionCreate,
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> TransactionRead:
+    await _project_for_write(ctx, payload.project_id)
+    await _check_lines(ctx, payload.lines)
+    await validate_payee(ctx, payload.payee_id)
+    # Drafts are checked too: the lock and heading rules hold from the moment of creation.
+    await assert_dates_unlocked(ctx, payload.date)
 
     txn = Transaction(
         household_id=ctx.household_id,
@@ -101,46 +153,23 @@ async def create_transaction(
         date=payload.date,
         description=payload.description,
         counterparty=payload.counterparty,
+        payee_id=payload.payee_id,
         reference_no=payload.reference_no,
+        notes=payload.notes,
         currency=payload.currency.upper(),
         status=payload.status,
         entered_by=ctx.user.id,
     )
-
-    try:
-        for idx, line_in in enumerate(payload.lines):
-            split = compute_split(
-                line_in.amount,
-                mode=line_in.split_mode,
-                percent=line_in.split_percent,
-                primary=line_in.split_primary,
-            )
-            txn.lines.append(
-                TransactionLine(
-                    account_id=line_in.account_id,
-                    direction=line_in.direction,
-                    amount=line_in.amount,
-                    split_mode=line_in.split_mode,
-                    primary_amount=split.primary_amount,
-                    shadow_amount=split.shadow_amount,
-                    memo=line_in.memo,
-                    sort_order=idx,
-                )
-            )
-    except SplitError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
-        ) from exc
+    txn.lines.extend(build_lines(payload.lines))
 
     # Double-entry: a posted transaction must balance. Drafts may be unbalanced while editing.
     if payload.status is TransactionStatus.posted:
-        _assert_balanced_or_422(payload.lines)
+        assert_balanced_or_422(payload.lines)
 
     ctx.db.add(txn)
     await ctx.db.flush()
-
-    can_view = ctx.can_view_shadow(txn.project_id)
-    return TransactionRead.from_transaction(txn, can_view_shadow=can_view)
+    await record(ctx, action="txn.create", txn=txn, details=_header_details(txn))
+    return await _read_one(ctx, txn)
 
 
 @router.get("/transactions", response_model=list[TransactionRead])
@@ -172,12 +201,7 @@ async def list_transactions(
         stmt = stmt.where(Transaction.date <= date_to)
 
     result = await ctx.db.execute(stmt)
-    return [
-        TransactionRead.from_transaction(
-            txn, can_view_shadow=ctx.can_view_shadow(txn.project_id)
-        )
-        for txn in result.scalars().all()
-    ]
+    return await _read(ctx, list(result.scalars().all()))
 
 
 @router.get("/transactions/{txn_id}", response_model=TransactionRead)
@@ -185,10 +209,63 @@ async def read_transaction(
     txn_id: uuid.UUID,
     ctx: RequestContext = Depends(require_household),
 ) -> TransactionRead:
+    return await _read_one(ctx, await _load_transaction(ctx, txn_id))
+
+
+@router.get("/transactions/{txn_id}/history", response_model=list[TransactionHistoryEntry])
+async def transaction_history(
+    txn_id: uuid.UUID,
+    ctx: RequestContext = Depends(require_household),
+) -> list[TransactionHistoryEntry]:
     txn = await _load_transaction(ctx, txn_id)
-    return TransactionRead.from_transaction(
-        txn, can_view_shadow=ctx.can_view_shadow(txn.project_id)
+    rows = await ctx.db.execute(
+        select(AuditLog)
+        .where(AuditLog.transaction_id == txn.id, AuditLog.household_id == ctx.household_id)
+        .order_by(AuditLog.created_at, AuditLog.id)
     )
+    return [
+        TransactionHistoryEntry(
+            action=r.action, actor_sub=r.actor_sub, created_at=r.created_at, details=r.details
+        )
+        for r in rows.scalars().all()
+    ]
+
+
+@router.patch("/transactions/{txn_id}", response_model=TransactionRead)
+async def edit_transaction(
+    txn_id: uuid.UUID,
+    payload: TransactionUpdate,
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> TransactionRead:
+    txn = await _load_transaction(ctx, txn_id)
+    ctx.require_project_write(txn.project_id)
+    assert_can_touch_amounts(ctx, txn)
+    require_status(txn, TransactionStatus.draft, detail="only drafts can be edited")
+
+    changes = payload.model_dump(exclude_unset=True)
+    new_date = changes.get("date") or txn.date
+    await assert_dates_unlocked(ctx, txn.date, new_date)
+    if changes.get("project_id") is not None:
+        await _project_for_write(ctx, changes["project_id"])
+    if "payee_id" in changes:
+        await validate_payee(ctx, changes["payee_id"])
+    if payload.lines is not None:
+        await _check_lines(ctx, payload.lines)
+
+    for field in ("project_id", "date", *_NULLABLE_EDIT_FIELDS):
+        if field in changes and (changes[field] is not None or field in _NULLABLE_EDIT_FIELDS):
+            setattr(txn, field, changes[field])
+    if changes.get("currency"):
+        txn.currency = changes["currency"].upper()
+    if payload.lines is not None:
+        txn.lines = build_lines(payload.lines)
+    await ctx.db.flush()
+
+    details: dict = {"changed": sorted(changes)}
+    if payload.lines is not None:
+        details |= summarize(txn.lines)
+    await record(ctx, action="txn.edit", txn=txn, details=details)
+    return await _read_one(ctx, txn)
 
 
 @router.post("/transactions/{txn_id}/post", response_model=TransactionRead)
@@ -200,36 +277,133 @@ async def post_transaction(
     ctx.require_project_write(txn.project_id)
     if txn.status is TransactionStatus.void:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="cannot post a void txn")
-    _assert_balanced_or_422(txn.lines)
-    assert_unlocked(await get_lock_date(ctx.db, household_id=ctx.household_id), txn.date)
+    assert_balanced_or_422(txn.lines)
+    await assert_dates_unlocked(ctx, txn.date)
     await assert_posting_accounts(
         ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in txn.lines]
     )
     txn.status = TransactionStatus.posted
     await ctx.db.flush()
-    return TransactionRead.from_transaction(
-        txn, can_view_shadow=ctx.can_view_shadow(txn.project_id)
-    )
+    await record(ctx, action="txn.post", txn=txn, details=_header_details(txn))
+    return await _read_one(ctx, txn)
 
 
 @router.post("/transactions/{txn_id}/void", response_model=TransactionRead)
 async def void_transaction(
     txn_id: uuid.UUID,
+    body: VoidBody,
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     ctx.require_project_write(txn.project_id)
-    txn.status = TransactionStatus.void
-    await ctx.db.flush()
-    return TransactionRead.from_transaction(
-        txn, can_view_shadow=ctx.can_view_shadow(txn.project_id)
+    assert_can_touch_amounts(ctx, txn)
+    require_status(
+        txn, TransactionStatus.draft, TransactionStatus.posted, detail="transaction is already void"
     )
+    await assert_dates_unlocked(ctx, txn.date)
+    _void(ctx, txn, body.reason)
+    await ctx.db.flush()
+    await record(ctx, action="txn.void", txn=txn, details={"reason": body.reason})
+    return await _read_one(ctx, txn)
 
 
-def _assert_balanced_or_422(lines) -> None:
-    try:
-        assert_balanced(LineTotals(direction=ln.direction, amount=ln.amount) for ln in lines)
-    except BalanceError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
-        ) from exc
+@router.post(
+    "/transactions/{txn_id}/correct",
+    response_model=TransactionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def correct_transaction(
+    txn_id: uuid.UUID,
+    payload: TransactionCreate,
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> TransactionRead:
+    """Atomically void the original ("corrected") and post the replacement."""
+    orig = await _load_transaction(ctx, txn_id)
+    ctx.require_project_write(orig.project_id)
+    assert_can_touch_amounts(ctx, orig)
+    require_status(orig, TransactionStatus.posted, detail="only posted entries can be corrected")
+    await _project_for_write(ctx, payload.project_id)
+    await _check_lines(ctx, payload.lines)
+    await validate_payee(ctx, payload.payee_id)
+    await assert_dates_unlocked(ctx, orig.date, payload.date)
+    assert_balanced_or_422(payload.lines)
+
+    new = Transaction(
+        household_id=ctx.household_id,
+        project_id=payload.project_id,
+        date=payload.date,
+        description=payload.description,
+        counterparty=payload.counterparty,
+        payee_id=payload.payee_id,
+        reference_no=payload.reference_no,
+        notes=payload.notes,
+        currency=payload.currency.upper(),
+        status=TransactionStatus.posted,
+        entered_by=ctx.user.id,
+        replaces_id=orig.id,
+    )
+    new.lines.extend(build_lines(payload.lines))
+    _void(ctx, orig, "corrected")
+    ctx.db.add(new)
+    await ctx.db.flush()
+    await record(
+        ctx,
+        action="txn.correct",
+        txn=orig,
+        details={"replaced_by": str(new.id), "reason": "corrected"},
+    )
+    await record(
+        ctx,
+        action="txn.correct",
+        txn=new,
+        details={"replaces": str(orig.id), **summarize(new.lines)},
+    )
+    return await _read_one(ctx, new)
+
+
+@router.post(
+    "/transactions/{txn_id}/reverse",
+    response_model=TransactionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def reverse_transaction(
+    txn_id: uuid.UUID,
+    body: ReverseBody | None = None,
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> TransactionRead:
+    orig = await _load_transaction(ctx, txn_id)
+    ctx.require_project_write(orig.project_id)
+    require_status(orig, TransactionStatus.posted, detail="only posted entries can be reversed")
+    rev_date = (body.date if body else None) or date.today()
+    # Only the reversal's own date is checked: this is the supported fix for a locked period.
+    await assert_dates_unlocked(ctx, rev_date)
+
+    rev = Transaction(
+        household_id=ctx.household_id,
+        project_id=orig.project_id,
+        date=rev_date,
+        description=f"Reversal of: {orig.description or ''}",
+        counterparty=orig.counterparty,
+        payee_id=orig.payee_id,
+        reference_no=orig.reference_no,
+        currency=orig.currency,
+        status=TransactionStatus.posted,
+        entered_by=ctx.user.id,
+        reversal_of_id=orig.id,
+    )
+    rev.lines.extend(mirror_lines(orig))
+    ctx.db.add(rev)
+    await ctx.db.flush()
+    await record(
+        ctx,
+        action="txn.reverse",
+        txn=orig,
+        details={"reversed_by": str(rev.id), "date": rev_date.isoformat()},
+    )
+    await record(
+        ctx,
+        action="txn.reverse",
+        txn=rev,
+        details={"reversal_of": str(orig.id), **summarize(rev.lines)},
+    )
+    return await _read_one(ctx, rev)

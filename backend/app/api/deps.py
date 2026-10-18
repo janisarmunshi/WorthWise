@@ -88,6 +88,8 @@ class RequestContext:
     acting_as: bool = False
     # The authYantra organization the request is scoped to (the household's ``auth_org_id``).
     org_id: uuid.UUID | None = None
+    # The HTTP request, so ledger audit rows can record method/path in the request's own session.
+    request: Request | None = None
 
     def has_permission(self, permission: str) -> bool:
         return self.acting_as or permission in self.permissions
@@ -235,6 +237,7 @@ async def get_context(
                 permissions=claims.permissions,
                 acting_as=acting_as,
                 org_id=target_org,
+                request=request,
             )
 
 

@@ -122,7 +122,9 @@ async def test_editor_needs_editor_grant_to_write(env):
     txn_id = r.json()["id"]
     assert (await client.get(f"{API}/transactions/{txn_id}", headers=auth(ed))).status_code == 200
     for action in ("post", "void"):
-        r = await client.post(f"{API}/transactions/{txn_id}/{action}", headers=auth(ed))
+        r = await client.post(
+            f"{API}/transactions/{txn_id}/{action}", json={"reason": "x"}, headers=auth(ed)
+        )
         assert r.status_code == 403, action
 
     await _grant(client, own, "ed", a, "editor")
@@ -130,8 +132,13 @@ async def test_editor_needs_editor_grant_to_write(env):
     assert r.status_code == 201, r.text
     r = await client.post(f"{API}/transactions/{txn_id}/post", headers=auth(ed))
     assert r.status_code == 200, r.text
-    r = await client.post(f"{API}/transactions/{txn_id}/void", headers=auth(ed))
-    assert r.status_code == 200, r.text
+    # The entry has a shadow part the editor cannot see: void is refused (spec 9.2), reverse is not.
+    r = await client.post(
+        f"{API}/transactions/{txn_id}/void", json={"reason": "x"}, headers=auth(ed)
+    )
+    assert r.status_code == 403, r.text
+    r = await client.post(f"{API}/transactions/{txn_id}/reverse", json={}, headers=auth(ed))
+    assert r.status_code == 201, r.text
 
 
 async def test_editor_cannot_see_transactions_in_ungranted_project(env):
@@ -151,7 +158,9 @@ async def test_editor_cannot_see_transactions_in_ungranted_project(env):
     assert r.status_code == 200 and r.json() == []
 
     # post/void on an invisible txn: 404, not a hint that it exists
-    r = await client.post(f"{API}/transactions/{tb_id}/void", headers=auth(ed))
+    r = await client.post(
+        f"{API}/transactions/{tb_id}/void", json={"reason": "x"}, headers=auth(ed)
+    )
     assert r.status_code == 404
 
 

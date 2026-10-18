@@ -13,7 +13,8 @@ to the primary amount, ``shadow_amount`` is ``None``, and ``restricted`` is ``Tr
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
+from datetime import date as Date  # alias: a field named ``date`` shadows the type in class bodies
 from decimal import Decimal
 
 from pydantic import BaseModel, Field, model_validator
@@ -49,8 +50,32 @@ class TransactionCreate(BaseModel):
     description: str | None = None
     counterparty: str | None = Field(default=None, max_length=200)
     reference_no: str | None = Field(default=None, max_length=100)
+    notes: str | None = None
+    payee_id: uuid.UUID | None = None
     status: TransactionStatus = TransactionStatus.draft
     lines: list[TransactionLineInput] = Field(min_length=2)
+
+
+class TransactionUpdate(BaseModel):
+    """Draft edit: every field optional; ``lines`` (when given) replaces all lines."""
+
+    project_id: uuid.UUID | None = None
+    date: Date | None = None
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    description: str | None = None
+    counterparty: str | None = Field(default=None, max_length=200)
+    reference_no: str | None = Field(default=None, max_length=100)
+    notes: str | None = None
+    payee_id: uuid.UUID | None = None
+    lines: list[TransactionLineInput] | None = Field(default=None, min_length=2)
+
+
+class VoidBody(BaseModel):
+    reason: str = Field(min_length=1, max_length=200)
+
+
+class ReverseBody(BaseModel):
+    date: Date | None = None
 
 
 class TransactionLineRead(BaseModel):
@@ -104,10 +129,28 @@ class TransactionRead(ORMModel):
     reference_no: str | None
     currency: str
     status: TransactionStatus
+    notes: str | None = None
+    payee_id: uuid.UUID | None = None
+    payee_name: str | None = None
+    replaces_id: uuid.UUID | None = None
+    reversal_of_id: uuid.UUID | None = None
+    replaced_by_id: uuid.UUID | None = None
+    voided_at: datetime | None = None
+    void_reason: str | None = None
+    is_opening: bool = False
+    attachment_name: str | None = None
+    has_attachment: bool = False
     lines: list[TransactionLineRead]
 
     @classmethod
-    def from_transaction(cls, txn, *, can_view_shadow: bool) -> TransactionRead:
+    def from_transaction(
+        cls,
+        txn,
+        *,
+        can_view_shadow: bool,
+        payee_name: str | None = None,
+        replaced_by_id: uuid.UUID | None = None,
+    ) -> TransactionRead:
         return cls(
             id=txn.id,
             household_id=txn.household_id,
@@ -118,8 +161,26 @@ class TransactionRead(ORMModel):
             reference_no=txn.reference_no,
             currency=txn.currency,
             status=txn.status,
+            notes=txn.notes,
+            payee_id=txn.payee_id,
+            payee_name=payee_name,
+            replaces_id=txn.replaces_id,
+            reversal_of_id=txn.reversal_of_id,
+            replaced_by_id=replaced_by_id,
+            voided_at=txn.voided_at,
+            void_reason=txn.void_reason,
+            is_opening=txn.is_opening,
+            attachment_name=txn.attachment_name,
+            has_attachment=bool(txn.attachment_url),
             lines=[
                 TransactionLineRead.from_line(ln, can_view_shadow=can_view_shadow)
                 for ln in txn.lines
             ],
         )
+
+
+class TransactionHistoryEntry(BaseModel):
+    action: str
+    actor_sub: str
+    created_at: datetime
+    details: dict | None

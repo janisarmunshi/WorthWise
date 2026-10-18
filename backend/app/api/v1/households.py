@@ -13,6 +13,7 @@ from app.core.security import TokenClaims
 from app.models.household import Household, HouseholdMember
 from app.schemas.household import HouseholdRead
 from app.services.locks import get_lock_date
+from app.services.txn_audit import record_household
 
 router = APIRouter(tags=["households"])
 
@@ -57,7 +58,15 @@ async def set_lock_date(
     household = (
         await ctx.db.execute(select(Household).where(Household.id == ctx.household_id))
     ).scalar_one()
+    old_lock = household.lock_date
     household.lock_date = body.lock_date
     await ctx.db.flush()
-    # TODO(Task 5): audit lock-date change
+    await record_household(
+        ctx,
+        action="household.lock_date",
+        details={
+            "old": old_lock.isoformat() if old_lock else None,
+            "new": body.lock_date.isoformat() if body.lock_date else None,
+        },
+    )
     return {"lock_date": household.lock_date}
