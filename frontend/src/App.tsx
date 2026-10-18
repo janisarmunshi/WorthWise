@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Wallet } from 'lucide-react'
-import { useSession } from '@/lib/store'
+import { useSession, useTxnNav } from '@/lib/store'
 import { canSeeTab } from '@/lib/permissions'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { Login } from '@/components/Login'
@@ -39,6 +39,10 @@ export default function App() {
   const { claims, orgId, permissions, setClaims } = useSession()
   const [tab, setTab] = useState<TabKey>('transactions')
   const [boot, setBoot] = useState<BootState>('loading')
+  const txnRequest = useTxnNav((s) => s.request)
+  useEffect(() => {
+    if (txnRequest && txnRequest.action !== 'open') setTab('transactions')
+  }, [txnRequest])
   const [callbackError, setCallbackError] = useState<string | null>(null)
 
   useEffect(() => {

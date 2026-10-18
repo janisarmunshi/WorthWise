@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
-import { useOrgKey, useSession } from '@/lib/store'
+import { useOrgKey, useSession, useTxnNav } from '@/lib/store'
 import { projectAccess } from '@/lib/permissions'
 import { formatMoney } from '@/lib/money'
 import { Ledger } from '@/components/Ledger'
+import { TransactionDetail } from '@/components/TransactionDetail'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
 
 const TYPE_COLOR: Record<string, string> = {
@@ -330,9 +331,27 @@ export function Accounts() {
   const [creating, setCreating] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [ledgerId, setLedgerId] = useState<string | null>(null)
+  const [openTxn, setOpenTxn] = useState<string | null>(null)
+  const ask = useTxnNav((s) => s.ask)
   const canManage = projectAccess(useSession((s) => s.permissions)).canManage
 
-  if (ledgerId) return <Ledger accountId={ledgerId} onClose={() => setLedgerId(null)} />
+  if (ledgerId) {
+    return (
+      <div className={openTxn ? 'grid gap-4 lg:grid-cols-[1fr_380px]' : ''}>
+        <Ledger accountId={ledgerId} onClose={() => setLedgerId(null)} onOpenTransaction={setOpenTxn} />
+        {openTxn && (
+          <TransactionDetail
+            id={openTxn}
+            onClose={() => setOpenTxn(null)}
+            onOpen={setOpenTxn}
+            onEdit={(t) => ask({ id: t.id, action: 'edit' })}
+            onCorrect={(t) => ask({ id: t.id, action: 'correct' })}
+            onDuplicate={(t) => ask({ id: t.id, action: 'duplicate' })}
+          />
+        )}
+      </div>
+    )
+  }
 
   if (q.isLoading) return <p className="text-sm text-slate-500">Loading accounts…</p>
   if (q.isError) return <p className="text-sm text-rose-600">Failed to load accounts.</p>

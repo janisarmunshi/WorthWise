@@ -40,3 +40,19 @@ export function useOrgKey() {
   const orgId = useSession((s) => s.orgId)
   return (...parts: unknown[]) => orgKey(orgId, ...parts)
 }
+
+/** Hands a transaction from another tab (e.g. an account ledger) to the Transactions tab. */
+export interface TxnRequest {
+  id: string
+  action: 'open' | 'edit' | 'correct' | 'duplicate'
+}
+interface TxnNavState {
+  request: TxnRequest | null
+  ask: (r: TxnRequest) => void
+  clear: () => void
+}
+export const useTxnNav = create<TxnNavState>()((set) => ({
+  request: null,
+  ask: (request) => set({ request }),
+  clear: () => set({ request: null }),
+}))

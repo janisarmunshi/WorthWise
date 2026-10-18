@@ -174,6 +174,53 @@ function ProjectRow({ project }: { project: Project }) {
   )
 }
 
+function OrganizationSection() {
+  const qc = useQueryClient()
+  const k = useOrgKey()
+  const isOwner = useSession((s) => s.orgRole) === 'owner'
+  const lock = useQuery({ queryKey: k('lock-date'), queryFn: wwApi.getLockDate })
+  const [value, setValue] = useState<string | null>(null)
+  const current = value ?? lock.data ?? ''
+  const save = useMutation({
+    mutationFn: (d: string | null) => wwApi.setLockDate(d),
+    onSuccess: () => {
+      setValue(null)
+      void qc.invalidateQueries({ queryKey: k('lock-date') })
+    },
+  })
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-4 max-w-2xl mt-4">
+      <h2 className="font-semibold mb-2">Organization</h2>
+      <p className="text-sm text-slate-700">
+        Lock date: {lock.isLoading ? '…' : lock.data ? <strong>{lock.data}</strong> : <span className="text-slate-500">not set</span>}
+      </p>
+      <p className="text-xs text-slate-500 mb-2">
+        Entries dated on or before the lock date cannot be created, changed, voided or corrected. Reversals dated after it are still allowed.
+      </p>
+      {isOwner ? (
+        <div className="flex items-center gap-2">
+          <input type="date" value={current} onChange={(e) => setValue(e.target.value)} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+          <button
+            disabled={save.isPending || !current || current === (lock.data ?? '')}
+            onClick={() => save.mutate(current)}
+            className="px-3 py-1.5 bg-emerald-600 text-white text-sm rounded-lg disabled:opacity-50"
+          >
+            Set lock date
+          </button>
+          {lock.data && (
+            <button disabled={save.isPending} onClick={() => save.mutate(null)} className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">
+              Remove lock
+            </button>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-slate-500">Only the organization owner can change the lock date.</p>
+      )}
+      {save.isError && <p className="text-sm text-red-600 mt-2">{errorText(save.error)}</p>}
+    </div>
+  )
+}
+
 export function Projects() {
   const k = useOrgKey()
   const { permissions } = useSession()
@@ -187,6 +234,7 @@ export function Projects() {
 
   const list = projects.data ?? []
   return (
+    <>
     <div className="bg-white rounded-xl border border-slate-200 p-4 max-w-2xl">
       <div className="flex items-center justify-between mb-3">
         <h2 className="font-semibold">Projects</h2>
@@ -217,5 +265,7 @@ export function Projects() {
         Members tab.
       </p>
     </div>
+    <OrganizationSection />
+    </>
   )
 }

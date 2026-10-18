@@ -1,0 +1,271 @@
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus, Trash2 } from 'lucide-react'
+import { useOrgKey } from '@/lib/store'
+import { wwApi, type Account, type Project, type Transaction } from '@/lib/api'
+import { AccountPicker } from '@/components/AccountPicker'
+import { formatMoney } from '@/lib/money'
+import {
+  emptyForm, emptyRow, formFromTemplate, formTotals, toBody, unitsToString, type FormState,
+} from '@/lib/txnForm'
+
+export type FormMode = 'new' | 'edit' | 'correct'
+
+export function errorText(e: unknown, fallback: string): string {
+  const d = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  return typeof d === 'string' ? d : Array.isArray(d) ? JSON.stringify(d) : fallback
+}
+
+/** Enter moves to the next field within the same form (Ctrl+Enter saves, handled on the form). */
+function enterAsTab(e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) {
+  if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return
+  e.preventDefault()
+  const root = e.currentTarget.closest('[data-txn-form]') ?? document
+  const fields = Array.from(root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')).filter(
+    (node) => !node.disabled && node.type !== 'file',
+  )
+  const idx = fields.indexOf(e.currentTarget)
+  if (idx >= 0 && idx < fields.length - 1) fields[idx + 1].focus()
+}
+
+const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
+const cell = 'text-xs border border-slate-300 rounded px-1 py-1'
+
+interface Props {
+  mode: FormMode
+  initial?: FormState
+  /** The entry being edited or corrected. */
+  txnId?: string
+  projects: Project[]
+  accounts: Account[]
+  onSaved: (t: Transaction, warning?: string) => void
+  onCancel?: () => void
+}
+
+export function TransactionForm({ mode, initial, txnId, projects, accounts, onSaved, onCancel }: Props) {
+  const qc = useQueryClient()
+  const k = useOrgKey()
+  const [f, setF] = useState<FormState>(
+    () => initial ?? emptyForm(projects[0]?.id ?? '', projects[0]?.base_currency ?? 'INR'),
+  )
+  const [error, setError] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [newPayee, setNewPayee] = useState('')
+  const [templateName, setTemplateName] = useState<string | null>(null)
+
+  const payees = useQuery({ queryKey: k('payees'), queryFn: wwApi.listPayees })
+  const templates = useQuery({ queryKey: k('templates'), queryFn: wwApi.listTemplates })
+
+  const totals = useMemo(() => formTotals(f.lines), [f.lines])
+  const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }))
+  const setRow = (i: number, patch: Partial<FormState['lines'][number]>) =>
+    setF((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
+
+  const addPayee = useMutation({
+    mutationFn: () => wwApi.createPayee(newPayee.trim()),
+    onSuccess: (p) => {
+      void qc.invalidateQueries({ queryKey: k('payees') })
+      set({ payee_id: p.id })
+      setNewPayee('')
+    },
+    onError: (e) => setError(errorText(e, 'Could not add the payee.')),
+  })
+
+  const saveTemplate = useMutation({
+    mutationFn: (name: string) =>
+      wwApi.createTemplate({
+        name,
+        project_id: f.project_id || null,
+        description: f.description.trim() || null,
+        payee_id: f.payee_id || null,
+        lines: f.lines.map((r) => ({
+          account_id: r.account_id,
+          direction: r.direction,
+          amount: r.amount.trim() || null,
+          memo: r.memo.trim() || null,
+        })),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: k('templates') })
+      setTemplateName(null)
+    },
+    onError: (e) => setError(errorText(e, 'Could not save the template.')),
+  })
+
+  const save = useMutation({
+    mutationFn: async (status: 'draft' | 'posted') => {
+      const body = toBody(f, status)
+      let t: Transaction
+      if (mode === 'correct' && txnId) t = await wwApi.correctTransaction(txnId, body)
+      else if (mode === 'edit' && txnId) {
+        t = await wwApi.updateTransaction(txnId, body)
+        if (status === 'posted') t = await wwApi.postTransaction(txnId)
+      } else t = await wwApi.createTransaction(body)
+      let warning: string | undefined
+      if (file) {
+        try {
+          t = await wwApi.uploadAttachment(t.id, file)
+        } catch (e) {
+          warning = `Saved, but the attachment was not uploaded: ${errorText(e, 'upload failed')}`
+        }
+      }
+      return { t, warning }
+    },
+    onSuccess: ({ t, warning }) => {
+      setError(null)
+      setFile(null)
+      if (mode === 'new') setF(emptyForm(f.project_id, f.currency))
+      void qc.invalidateQueries({ queryKey: k('transactions') })
+      void qc.invalidateQueries({ queryKey: k('accounts') })
+      void qc.invalidateQueries({ queryKey: k('ledger') })
+      onSaved(t, warning)
+    },
+    onError: (e) => setError(errorText(e, 'Failed to save the transaction.')),
+  })
+
+  const wantPosted = mode === 'correct' || f.status === 'posted'
+  const canSubmit = !save.isPending && !(wantPosted && !totals.balanced)
+  const submit = () => {
+    if (canSubmit) save.mutate(wantPosted ? 'posted' : 'draft')
+  }
+
+  const title = mode === 'new' ? 'New transaction' : mode === 'edit' ? 'Edit draft' : 'Correct transaction'
+  const money = (u: bigint) => formatMoney(unitsToString(u), f.currency)
+
+  return (
+    <div
+      data-txn-form
+      className="bg-white rounded-xl border border-slate-200 p-4"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() }
+      }}
+    >
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="font-semibold">{title}</h2>
+        {mode !== 'correct' && (templates.data?.length ?? 0) > 0 && (
+          <select
+            value=""
+            onChange={(e) => {
+              const t = templates.data?.find((x) => x.id === e.target.value)
+              if (t) setF((s) => ({ ...formFromTemplate(t), project_id: t.project_id ?? s.project_id, currency: s.currency }))
+            }}
+            className={field}
+          >
+            <option value="">Use template…</option>
+            {templates.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        )}
+      </div>
+      {mode === 'correct' && (
+        <p className="text-xs text-slate-500 mb-3">
+          Saving voids the original entry and posts this one in its place.
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-2 mb-3">
+        <select
+          value={f.project_id}
+          disabled={mode !== 'new'}
+          onKeyDown={enterAsTab}
+          onChange={(e) => set({ project_id: e.target.value, currency: projects.find((p) => p.id === e.target.value)?.base_currency ?? f.currency })}
+          className={field}
+        >
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <input type="date" value={f.date} onKeyDown={enterAsTab} onChange={(e) => set({ date: e.target.value })} className={field} />
+        {mode !== 'correct' && (
+          <select value={f.status} onKeyDown={enterAsTab} onChange={(e) => set({ status: e.target.value as 'draft' | 'posted' })} className={field}>
+            <option value="posted">posted</option>
+            <option value="draft">draft</option>
+          </select>
+        )}
+      </div>
+
+      <input value={f.description} onKeyDown={enterAsTab} onChange={(e) => set({ description: e.target.value })} placeholder="Description" className={`w-full ${field} mb-2`} />
+
+      <div className="grid gap-2 sm:grid-cols-2 mb-2">
+        <div className="flex gap-1">
+          <select value={f.payee_id} onKeyDown={enterAsTab} onChange={(e) => set({ payee_id: e.target.value })} className={`${field} flex-1 min-w-0`}>
+            <option value="">Payee…</option>
+            {payees.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <input
+            value={newPayee}
+            onChange={(e) => setNewPayee(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); if (newPayee.trim()) addPayee.mutate() }
+            }}
+            placeholder="new payee"
+            className={`${field} w-28`}
+          />
+          <button type="button" disabled={!newPayee.trim() || addPayee.isPending} onClick={() => addPayee.mutate()} className="text-xs text-emerald-700 disabled:opacity-40">add</button>
+        </div>
+        <input value={f.reference_no} onKeyDown={enterAsTab} onChange={(e) => set({ reference_no: e.target.value })} placeholder="Reference no." maxLength={100} className={field} />
+      </div>
+      <textarea value={f.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Notes" rows={2} className={`w-full ${field} mb-3`} />
+
+      <div className="space-y-2">
+        {f.lines.map((r, i) => (
+          <div key={i} className="flex gap-1.5 items-center">
+            <div className="flex-1 min-w-0">
+              <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} />
+            </div>
+            <select value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { direction: e.target.value as 'debit' | 'credit' })} className={cell}>
+              <option value="debit">Dr</option>
+              <option value="credit">Cr</option>
+            </select>
+            <input value={r.amount} inputMode="decimal" onKeyDown={enterAsTab} onChange={(e) => setRow(i, { amount: e.target.value })} placeholder="amount" className={`${cell} w-20`} />
+            <input value={r.split_primary} inputMode="decimal" onKeyDown={enterAsTab} onChange={(e) => setRow(i, { split_primary: e.target.value })} placeholder="primary" title="Optional: visible primary amount; rest becomes shadow" className={`${cell} w-16`} />
+            <input value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} w-24`} />
+            <button type="button" onClick={() => setF((s) => ({ ...s, lines: s.lines.filter((_, j) => j !== i) }))} className="text-slate-400 hover:text-rose-500"><Trash2 className="h-3.5 w-3.5" /></button>
+          </div>
+        ))}
+      </div>
+      <button type="button" onClick={() => setF((s) => ({ ...s, lines: [...s.lines, emptyRow('debit')] }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
+
+      <div className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+        <label className="flex items-center gap-2">
+          Attachment
+          <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-xs" />
+        </label>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className={totals.balanced ? 'text-emerald-600' : 'text-slate-500'}>
+          Dr {money(totals.debit)} / Cr {money(totals.credit)} {totals.balanced ? 'balanced' : wantPosted ? '(must balance)' : ''}
+        </span>
+        <div className="flex items-center gap-2">
+          {onCancel && <button type="button" onClick={onCancel} className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">Cancel</button>}
+          {templateName === null ? (
+            <button type="button" onClick={() => setTemplateName(f.description)} className="text-xs text-slate-600 hover:text-slate-900">Save as template</button>
+          ) : (
+            <span className="flex items-center gap-1">
+              <input
+                autoFocus
+                value={templateName}
+                onChange={(e) => setTemplateName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (templateName.trim()) saveTemplate.mutate(templateName.trim()) }
+                  if (e.key === 'Escape') setTemplateName(null)
+                }}
+                placeholder="Template name"
+                className={`${cell} w-32`}
+              />
+              <button type="button" disabled={!templateName.trim() || saveTemplate.isPending} onClick={() => saveTemplate.mutate(templateName.trim())} className="text-xs text-emerald-700 disabled:opacity-40">save</button>
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={!canSubmit}
+            onClick={submit}
+            title="Ctrl+Enter"
+            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg"
+          >
+            {save.isPending ? 'Saving…' : mode === 'correct' ? 'Post correction' : 'Save'}
+          </button>
+        </div>
+      </div>
+      {error && <p className="text-xs text-rose-600 mt-2">{error}</p>}
+    </div>
+  )
+}

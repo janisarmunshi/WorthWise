@@ -160,7 +160,7 @@ export interface TxnLine {
   direction: 'debit' | 'credit'
   amount: string
   primary_amount: string
-  shadow_amount: string
+  shadow_amount: string | null
   restricted: boolean
   memo: string | null
 }
@@ -171,7 +171,79 @@ export interface Transaction {
   currency: string
   status: 'draft' | 'posted' | 'void'
   project_id: string
+  notes: string | null
+  reference_no: string | null
+  counterparty?: string | null
+  payee_id: string | null
+  payee_name: string | null
+  replaces_id: string | null
+  replaced_by_id: string | null
+  reversal_of_id: string | null
+  voided_at: string | null
+  void_reason: string | null
+  is_opening: boolean
+  attachment_name: string | null
+  has_attachment: boolean
   lines: TxnLine[]
+}
+export interface TxnLineInput {
+  account_id: string
+  direction: 'debit' | 'credit'
+  amount: number | string
+  split_mode?: 'none' | 'percent' | 'absolute'
+  split_percent?: number
+  split_primary?: number | string
+  memo?: string | null
+}
+export interface TxnBody {
+  project_id: string
+  date: string
+  currency: string
+  description?: string | null
+  notes?: string | null
+  payee_id?: string | null
+  reference_no?: string | null
+  status: 'draft' | 'posted'
+  lines: TxnLineInput[]
+}
+export interface TxnFilters {
+  q?: string
+  date_from?: string
+  date_to?: string
+  account_id?: string
+  project_id?: string
+  status?: string
+  amount_min?: string
+  amount_max?: string
+  limit?: number
+  offset?: number
+}
+export interface TxnHistoryEntry {
+  action: string
+  actor_sub: string | null
+  created_at: string
+  details: Record<string, unknown> | null
+}
+export interface TemplateLine {
+  account_id: string
+  direction: 'debit' | 'credit'
+  amount?: string | null
+  memo?: string | null
+}
+export interface Template {
+  id: string
+  name: string
+  project_id: string | null
+  description: string | null
+  payee_id: string | null
+  lines: TemplateLine[]
+}
+export interface TemplatePayload {
+  name: string
+  project_id?: string | null
+  description?: string | null
+  payee_id?: string | null
+  lines: TemplateLine[]
 }
 export interface NewLine {
   account_id: string
@@ -419,12 +491,42 @@ export const wwApi = {
     api.post<Vault>('/vaults', body).then((r) => r.data),
   listTransactions: (project_id?: string) =>
     api.get<Transaction[]>('/transactions', { params: project_id ? { project_id } : {} }).then((r) => r.data),
-  createTransaction: (body: {
-    project_id: string
-    date: string
-    currency: string
-    description?: string
-    status: 'draft' | 'posted'
-    lines: NewLine[]
-  }) => api.post<Transaction>('/transactions', body).then((r) => r.data),
+  createTransaction: (body: TxnBody) => api.post<Transaction>('/transactions', body).then((r) => r.data),
+  /** Paged search; the total row count comes from the X-Total-Count header. */
+  searchTransactions: (params: TxnFilters) =>
+    api.get<Transaction[]>('/transactions', { params }).then((r) => ({
+      items: r.data,
+      total: Number(r.headers['x-total-count'] ?? r.data.length),
+    })),
+  getTransaction: (id: string) => api.get<Transaction>(`/transactions/${id}`).then((r) => r.data),
+  updateTransaction: (id: string, body: Partial<TxnBody>) =>
+    api.patch<Transaction>(`/transactions/${id}`, body).then((r) => r.data),
+  postTransaction: (id: string) => api.post<Transaction>(`/transactions/${id}/post`).then((r) => r.data),
+  voidTransaction: (id: string, reason: string) =>
+    api.post<Transaction>(`/transactions/${id}/void`, { reason }).then((r) => r.data),
+  /** Atomic void + replacement. The body must say status "posted" explicitly. */
+  correctTransaction: (id: string, body: TxnBody) =>
+    api.post<Transaction>(`/transactions/${id}/correct`, { ...body, status: 'posted' }).then((r) => r.data),
+  reverseTransaction: (id: string, date: string | null) =>
+    api.post<Transaction>(`/transactions/${id}/reverse`, { date }).then((r) => r.data),
+  transactionHistory: (id: string) =>
+    api.get<TxnHistoryEntry[]>(`/transactions/${id}/history`).then((r) => r.data),
+  uploadAttachment: (id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api
+      .post<Transaction>(`/transactions/${id}/attachment`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+      .then((r) => r.data)
+  },
+  /** Fetched with the auth header (a plain link could not send it); returns an object URL. */
+  attachmentUrl: (id: string) =>
+    api.get<Blob>(`/transactions/${id}/attachment`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data)),
+  deleteAttachment: (id: string) => api.delete(`/transactions/${id}/attachment`).then(() => undefined),
+  listTemplates: () => api.get<Template[]>('/templates').then((r) => r.data),
+  createTemplate: (body: TemplatePayload) => api.post<Template>('/templates', body).then((r) => r.data),
+  deleteTemplate: (id: string) => api.delete(`/templates/${id}`).then(() => undefined),
+  getLockDate: () =>
+    api.get<{ lock_date: string | null }>('/households/current/lock-date').then((r) => r.data.lock_date),
+  setLockDate: (lock_date: string | null) =>
+    api.put<{ lock_date: string | null }>('/households/current/lock-date', { lock_date }).then((r) => r.data.lock_date),
 }

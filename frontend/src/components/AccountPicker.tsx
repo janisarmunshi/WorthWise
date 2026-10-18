@@ -7,11 +7,16 @@ interface Props {
   onChange: (id: string) => void
   accounts: Account[]
   placeholder?: string
+  /** Also offer heading accounts (for filters; entries can only post to non-headings). */
+  includeHeadings?: boolean
 }
 
-/** Type-ahead over posting accounts (headings and inactive accounts are excluded). */
-export function AccountPicker({ value, onChange, accounts, placeholder = 'Account (code or name)' }: Props) {
-  const posting = useMemo(() => postingAccounts(accounts), [accounts])
+/** Type-ahead over posting accounts (headings and inactive accounts are excluded unless asked). */
+export function AccountPicker({ value, onChange, accounts, placeholder = 'Account (code or name)', includeHeadings = false }: Props) {
+  const posting = useMemo(
+    () => (includeHeadings ? accounts.filter((a) => a.is_active).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })) : postingAccounts(accounts)),
+    [accounts, includeHeadings],
+  )
   const selected = posting.find((a) => a.id === value)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
