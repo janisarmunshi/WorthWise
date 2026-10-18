@@ -45,16 +45,14 @@ def visible_amount(view: BalanceView | None):
 
 
 def is_restricted(view: BalanceView | None):
-    """SQL boolean: the line has a hidden (shadow) part this caller may not see.
+    """SQL boolean: the caller sees only primary amounts on this line's project.
 
-    Says only that something is hidden, never how much.
+    Mirrors ``TransactionLineRead.from_line``: true for every line in such a project, whether or
+    not it has a shadow part, so the flag never reveals which entries are split.
     """
     if view is None or view.full_amount_project_ids is None:
         return false()
-    return case(
-        (Transaction.project_id.in_(view.full_amount_project_ids), false()),
-        else_=TransactionLine.shadow_amount > 0,
-    )
+    return Transaction.project_id.not_in(view.full_amount_project_ids)
 
 
 def view_conditions(view: BalanceView | None) -> list:

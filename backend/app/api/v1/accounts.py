@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.account import Account
+from app.models.currency import Currency
 from app.models.enums import AccountType
 from app.models.project import Project
 from app.schemas.account import AccountCreate, AccountRead, AccountUpdate
@@ -149,6 +150,15 @@ async def list_accounts(
     return out
 
 
+def _csv_text(value: str) -> str:
+    """Neutralise spreadsheet formulas in user text (CSV injection)."""
+    return "'" + value if value[:1] in ("=", "+", "-", "@", chr(9), chr(13)) else value
+
+
+def _csv_money(value: Decimal, places: int) -> str:
+    return f"{value:.{places}f}"
+
+
 LEDGER_CSV_COLUMNS = [
     "Date", "Project", "Description", "Payee", "Reference", "Account", "Other accounts",
     "Debit", "Credit", "Balance",
@@ -192,13 +202,21 @@ async def get_account_ledger(
         names = dict(
             (await ctx.db.execute(select(Project.id, Project.name).where(Project.household_id == ctx.household_id))).all()
         )
+        places = 2
+        if account.currency:
+            found = (await ctx.db.execute(select(Currency.decimals).where(Currency.code == account.currency))).scalar_one_or_none()
+            places = found if found is not None else 2
         out = io.StringIO()
         writer = csv.writer(out)
         writer.writerow(LEDGER_CSV_COLUMNS)
         for e in data.entries:
             writer.writerow([
-                e.date.isoformat(), names.get(e.project_id, ""), e.description or "", e.payee_name or "",
-                e.reference_no or "", e.account_name, e.other_accounts, e.debit, e.credit, e.balance,
+                e.date.isoformat(),
+                *(_csv_text(v) for v in (
+                    names.get(e.project_id, ""), e.description or "", e.payee_name or "",
+                    e.reference_no or "", e.account_name, e.other_accounts,
+                )),
+                _csv_money(e.debit, places), _csv_money(e.credit, places), _csv_money(e.balance, places),
             ])
         return StreamingResponse(
             iter([out.getvalue()]),

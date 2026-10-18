@@ -89,7 +89,7 @@ async def test_ledger_running_balance_matches_chart(env):
     assert [Decimal(e["balance"]) for e in data["entries"]] == [1000, 900, 700, 650]
     assert Decimal(data["entries"][-1]["balance"]) == Decimal(data["closing_balance"])
     assert Decimal(data["total_debit"]) == 1000 and Decimal(data["total_credit"]) == 350
-    assert data["entries"][1]["other_accounts"] == "Food & Groceries"
+    assert data["entries"][1]["other_accounts"] == "Food & Groceries"  # one other account: its name
 
 
 async def test_ledger_date_range_opening(env):
@@ -151,14 +151,18 @@ async def test_ledger_restricted_member_no_shadow_leak(env):
     spent = data["entries"][-1]
     assert spent["restricted"] is True
     assert Decimal(spent["credit"]) == 600
-    assert data["entries"][0]["restricted"] is False
+    # Every entry in a project the caller sees only primary amounts for is restricted,
+    # split or not (the opening entry is in the same project).
+    assert all(e["restricted"] for e in data["entries"])
     assert (
         Decimal(data["opening_balance"]) + Decimal(data["total_debit"]) - Decimal(data["total_credit"])
         == Decimal(data["closing_balance"])
     )
-    for hidden in ("1234.56", "634.56", "400.56"):
+    full_closing = (await _ledger(client, own, acc["1110"])).json()["closing_balance"]
+    csv_text = (await _ledger(client, ed, acc["1110"], format="csv")).text
+    for hidden in ("1234.56", "634.56", "234.56", str(Decimal(full_closing)), "1234.5600"):
         assert hidden not in resp.text
-    assert hidden not in (await _ledger(client, ed, acc["1110"], format="csv")).text
+        assert hidden not in csv_text
 
     # The owner sees the full amount and nothing is flagged restricted.
     full = (await _ledger(client, own, acc["1110"])).json()
@@ -219,3 +223,44 @@ async def test_ledger_other_account_is_404(env):
     own, _ed, _project, _acc = await _setup(client)
     r = await client.get(f"{API}/accounts/{uuid.uuid4()}/ledger", headers=own)
     assert r.status_code == 404
+
+
+async def test_ledger_split_label_for_several_other_accounts(env):
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    body = _body(project, acc, "100")
+    body["lines"] = [
+        {"account_id": acc["5300"]["id"], "direction": "debit", "amount": "60"},
+        {"account_id": acc["5400"]["id"], "direction": "debit", "amount": "40"},
+        {"account_id": acc["1110"]["id"], "direction": "credit", "amount": "100"},
+    ]
+    await _post(client, own, body)
+    data = (await _ledger(client, own, acc["1110"])).json()
+    assert data["entries"][0]["other_accounts"] == "Split"
+
+
+async def test_ledger_csv_formula_injection_and_money_format(env):
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    body = _body(project, acc, "100.5")
+    body["description"] = '=HYPERLINK("http://x","x")'
+    body["counterparty"] = "+cmd"
+    await _post(client, own, body)
+    rows = list(csv.reader(io.StringIO((await _ledger(client, own, acc["1110"], format="csv")).text)))
+    assert rows[1][2] == "'" + '=HYPERLINK("http://x","x")'
+    assert rows[1][3] == "'+cmd"
+    assert rows[1][8] == "100.50" and rows[1][9] == "-100.50"  # negative stays numeric
+
+
+async def test_ledger_heading_transfer_between_children(env):
+    client, _, _ = env
+    own, _ed, project, acc = await _setup(client)
+    body = _body(project, acc, "30", expense="5300")
+    body["lines"][1] = {"account_id": acc["5400"]["id"], "direction": "credit", "amount": "30"}
+    await _post(client, own, body)
+    await _post(client, own, _body(project, acc, "100", "2026-03-02"))
+    data = (await _ledger(client, own, acc["5000"])).json()
+    assert len([e for e in data["entries"] if e["transaction_id"] == data["entries"][0]["transaction_id"]]) == 2
+    assert Decimal(data["total_entries"]) == 3
+    assert Decimal(data["closing_balance"]) == await _chart_balance(client, own, "5000") == 100
+    assert Decimal(data["total_debit"]) - Decimal(data["total_credit"]) == 100

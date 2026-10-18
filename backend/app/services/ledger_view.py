@@ -180,7 +180,7 @@ async def account_ledger(
             reference_no=r[5],
             account_id=r[6],
             account_name=r[7],
-            other_accounts="Split" if r[8] > 2 else (r[9] or ""),
+            other_accounts="Split" if r[8] > 1 else (r[9] or ""),
             debit=r[10],
             credit=r[11],
             balance=r[12],
