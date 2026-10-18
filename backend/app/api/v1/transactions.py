@@ -11,7 +11,8 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import selectinload
 
@@ -31,6 +32,7 @@ from app.schemas.transaction import (
     TransactionUpdate,
     VoidBody,
 )
+from app.services import attachments as att
 from app.services.balances import visible_amount
 from app.services.headings import assert_posting_accounts
 from app.services.ledger_view import descendant_ids
@@ -411,6 +413,7 @@ async def correct_transaction(
         is_opening=orig.is_opening,
     )
     new.lines.extend(build_lines(payload.lines))
+    att.copy_attachment_fields(orig, new)
     void_txn(ctx, orig, "corrected")
     ctx.db.add(new)
     await ctx.db.flush()
@@ -494,3 +497,67 @@ async def reverse_transaction(
         details={"reversal_of": str(orig.id), **summarize(rev.lines)},
     )
     return await _read_one(ctx, rev)
+
+
+# --- receipt attachments ------------------------------------------------------------------------
+
+
+@router.post("/transactions/{txn_id}/attachment", response_model=TransactionRead)
+async def upload_attachment(
+    txn_id: uuid.UUID,
+    file: UploadFile = File(...),
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> TransactionRead:
+    txn = await _load_transaction(ctx, txn_id)
+    ctx.require_project_write(txn.project_id)
+    if txn.status is TransactionStatus.void:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="transaction is void")
+    key, ctype, size = await att.store_upload(ctx.household_id, file)
+    txn.attachment_url = key
+    txn.attachment_name = att.sanitize_filename(file.filename)
+    txn.attachment_type = ctype
+    await ctx.db.flush()
+    await record(
+        ctx,
+        action="txn.attachment",
+        txn=txn,
+        details={"name": txn.attachment_name, "type": ctype, "size": size},
+    )
+    return await _read_one(ctx, txn)
+
+
+@router.get("/transactions/{txn_id}/attachment")
+async def download_attachment(
+    txn_id: uuid.UUID,
+    ctx: RequestContext = Depends(require_household),
+) -> FileResponse:
+    txn = await _load_transaction(ctx, txn_id)
+    path = att.resolve(txn.attachment_url) if txn.attachment_url else None
+    if path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no attachment")
+    return FileResponse(
+        path,
+        media_type=txn.attachment_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": att.content_disposition(txn.attachment_name),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.delete("/transactions/{txn_id}/attachment", response_model=TransactionRead)
+async def delete_attachment(
+    txn_id: uuid.UUID,
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> TransactionRead:
+    txn = await _load_transaction(ctx, txn_id)
+    ctx.require_project_write(txn.project_id)
+    if not txn.attachment_url:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no attachment")
+    details = {"name": txn.attachment_name, "type": txn.attachment_type}
+    # Unlink only: the file stays on disk (spec 9.8), since a corrected twin may share the key.
+    txn.attachment_url = txn.attachment_name = txn.attachment_type = None
+    await ctx.db.flush()
+    await record(ctx, action="txn.attachment_remove", txn=txn, details=details)
+    return await _read_one(ctx, txn)

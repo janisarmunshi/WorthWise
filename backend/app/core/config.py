@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     # Local-dev only: enables the ``dev:<sub>`` token shortcut (also requires a dev/test env).
     dev_auth_bypass: bool = False
 
+    # --- Receipt attachments (private; served only via the authenticated endpoint) ---
+    attachment_dir: str = "/opt/worthwise/data/attachments"
+    attachment_max_bytes: int = 10 * 1024 * 1024
+
     # --- Encryption ---
     master_key: str = ""  # base64-encoded 32-byte KEK; required outside tests
 
