@@ -35,7 +35,9 @@ async def list_category_budgets(
     ctx: RequestContext = Depends(require_household),
 ) -> list[CategoryBudgetRead]:
     _validate_period(period)
-    envelopes = await compute_envelopes(ctx.db, household_id=ctx.household_id, period=period)
+    envelopes = await compute_envelopes(
+        ctx.db, household_id=ctx.household_id, period=period, view=await ctx.balance_view()
+    )
     return [
         CategoryBudgetRead(
             account_id=e.account_id,
@@ -59,7 +61,9 @@ async def get_budget_summary(
     ctx: RequestContext = Depends(require_household),
 ) -> BudgetSummaryRead:
     _validate_period(period)
-    to_budget = await compute_to_budget(ctx.db, household_id=ctx.household_id, period=period)
+    to_budget = await compute_to_budget(
+        ctx.db, household_id=ctx.household_id, period=period, view=await ctx.balance_view()
+    )
     return BudgetSummaryRead(period=period, to_budget=to_budget)
 
 
@@ -103,7 +107,9 @@ async def set_category_budget(
     row.hold_for_next_month = payload.hold_for_next_month
     await ctx.db.flush()
 
-    envelopes = await compute_envelopes(ctx.db, household_id=ctx.household_id, period=period)
+    envelopes = await compute_envelopes(
+        ctx.db, household_id=ctx.household_id, period=period, view=await ctx.balance_view()
+    )
     envelope = next(e for e in envelopes if e.account_id == account_id)
     return CategoryBudgetRead(
         account_id=envelope.account_id,

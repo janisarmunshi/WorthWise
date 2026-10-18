@@ -20,10 +20,12 @@ async def list_budgets(
     stmt = select(Budget).where(Budget.household_id == ctx.household_id)
     result = await ctx.db.execute(stmt)
     budgets = list(result.scalars().all())
+    view = await ctx.balance_view()
     reads = []
     for budget in budgets:
         spent = await compute_budget_spend(
-            ctx.db, household_id=budget.household_id, project_id=budget.project_id, period=budget.period
+            ctx.db, household_id=budget.household_id, project_id=budget.project_id, period=budget.period,
+            view=view,
         )
         reads.append(BudgetRead.from_budget(budget, spent=spent))
     return reads
@@ -47,6 +49,7 @@ async def create_budget(
     ctx.db.add(budget)
     await ctx.db.flush()
     spent = await compute_budget_spend(
-        ctx.db, household_id=budget.household_id, project_id=budget.project_id, period=budget.period
+        ctx.db, household_id=budget.household_id, project_id=budget.project_id, period=budget.period,
+        view=await ctx.balance_view(),
     )
     return BudgetRead.from_budget(budget, spent=spent)

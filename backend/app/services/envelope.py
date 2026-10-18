@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.category_budget import CategoryBudget
 from app.models.enums import AccountType, CarryoverMode
-from app.services.balances import compute_account_activity
+from app.services.balances import BalanceView, compute_account_activity
 
 __all__ = ["CategoryEnvelope", "compute_envelopes", "compute_to_budget"]
 
@@ -82,6 +82,7 @@ async def compute_envelopes(
     *,
     household_id: uuid.UUID,
     period: str,
+    view: BalanceView | None = None,
 ) -> list[CategoryEnvelope]:
     """Return every expense/income account's envelope figures for ``period``.
 
@@ -100,7 +101,7 @@ async def compute_envelopes(
 
     date_from, date_to = _period_bounds(period)
     activity = await compute_account_activity(
-        db, household_id=household_id, accounts=accounts, date_from=date_from, date_to=date_to
+        db, household_id=household_id, accounts=accounts, date_from=date_from, date_to=date_to, view=view
     )
 
     budget_rows = await _load_budget_rows(db, household_id=household_id, period=period)
@@ -112,7 +113,7 @@ async def compute_envelopes(
     # far back a household's history goes.
     prev_date_from, prev_date_to = _period_bounds(_prev_period(period))
     prev_activity = await compute_account_activity(
-        db, household_id=household_id, accounts=accounts, date_from=prev_date_from, date_to=prev_date_to
+        db, household_id=household_id, accounts=accounts, date_from=prev_date_from, date_to=prev_date_to, view=view
     )
 
     envelopes = []
@@ -160,6 +161,7 @@ async def compute_to_budget(
     *,
     household_id: uuid.UUID,
     period: str,
+    view: BalanceView | None = None,
 ) -> Decimal:
     """The household-level unallocated pool for ``period``.
 
@@ -168,7 +170,7 @@ async def compute_to_budget(
     - any reset-mode category's overspend (negative available) from the PRIOR period, which is
       deducted here rather than left as a negative category balance.
     """
-    envelopes = await compute_envelopes(db, household_id=household_id, period=period)
+    envelopes = await compute_envelopes(db, household_id=household_id, period=period, view=view)
 
     income_activity = sum(
         (e.activity for e in envelopes if e.activity > 0 and not e.hold_for_next_month),
@@ -176,7 +178,9 @@ async def compute_to_budget(
     )
     total_allocated = sum((e.allocated for e in envelopes), Decimal("0"))
 
-    prev_envelopes = await compute_envelopes(db, household_id=household_id, period=_prev_period(period))
+    prev_envelopes = await compute_envelopes(
+        db, household_id=household_id, period=_prev_period(period), view=view
+    )
     reset_overspend = sum(
         (-e.available for e in prev_envelopes if e.carryover_mode is CarryoverMode.reset and e.available < 0),
         Decimal("0"),

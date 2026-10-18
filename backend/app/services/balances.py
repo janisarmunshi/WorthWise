@@ -9,15 +9,65 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.enums import EntryDirection, NormalBalance, TransactionStatus
 from app.models.transaction import Transaction, TransactionLine
+
+
+@dataclass(frozen=True)
+class BalanceView:
+    """What a caller may see. ``None`` means unrestricted on that axis.
+
+    ``project_ids``: projects whose lines count (``None`` = all). ``full_amount_project_ids``:
+    projects where the full ``amount`` counts; elsewhere only ``primary_amount`` (``None`` = full
+    amounts everywhere).
+    """
+
+    project_ids: frozenset[uuid.UUID] | None = None
+    full_amount_project_ids: frozenset[uuid.UUID] | None = None
+
+
+def _amount_column(view: BalanceView | None):
+    if view is None or view.full_amount_project_ids is None:
+        return TransactionLine.amount
+    return case(
+        (Transaction.project_id.in_(view.full_amount_project_ids), TransactionLine.amount),
+        else_=TransactionLine.primary_amount,
+    )
+
+
+def _view_conditions(view: BalanceView | None) -> list:
+    if view is None or view.project_ids is None:
+        return []
+    return [Transaction.project_id.in_(view.project_ids)]
+
+
+def rollup(accounts: list[Account], own: dict[uuid.UUID, Decimal]) -> dict[uuid.UUID, Decimal]:
+    """Each account's own balance plus all its descendants' (``accounts`` must hold the tree)."""
+    children: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for a in accounts:
+        if a.parent_account_id is not None:
+            children.setdefault(a.parent_account_id, []).append(a.id)
+    totals: dict[uuid.UUID, Decimal] = {}
+
+    def total(account_id: uuid.UUID, seen: frozenset[uuid.UUID]) -> Decimal:
+        if account_id in totals:
+            return totals[account_id]
+        value = own.get(account_id, Decimal("0"))
+        for child in children.get(account_id, []):
+            if child not in seen:  # defensive against cycles
+                value += total(child, seen | {account_id})
+        totals[account_id] = value
+        return value
+
+    return {a.id: total(a.id, frozenset()) for a in accounts}
 
 
 def _net_for_account(account: Account, sums: dict[EntryDirection, Decimal]) -> Decimal:
@@ -31,6 +81,7 @@ async def compute_account_balances(
     *,
     household_id: uuid.UUID,
     accounts: Iterable[Account],
+    view: BalanceView | None = None,
 ) -> dict[uuid.UUID, Decimal]:
     """Return ``{account_id: current_balance}`` for the given accounts.
 
@@ -46,7 +97,7 @@ async def compute_account_balances(
         select(
             TransactionLine.account_id,
             TransactionLine.direction,
-            func.sum(TransactionLine.amount),
+            func.sum(_amount_column(view)),
         )
         .join(Transaction, Transaction.id == TransactionLine.transaction_id)
         .where(
@@ -54,6 +105,7 @@ async def compute_account_balances(
             Transaction.status == TransactionStatus.posted,
             Transaction.deleted_at.is_(None),
             TransactionLine.account_id.in_(account_ids),
+            *_view_conditions(view),
         )
         .group_by(TransactionLine.account_id, TransactionLine.direction)
     )
@@ -79,6 +131,7 @@ async def compute_account_activity(
     date_from: date | None = None,
     date_to: date | None = None,
     project_id: uuid.UUID | None = None,
+    view: BalanceView | None = None,
 ) -> dict[uuid.UUID, Decimal]:
     """Return ``{account_id: net_activity}`` for posted transactions within ``[date_from, date_to]``
     (either bound may be omitted for an open range). Unlike ``compute_account_balances``, this does
@@ -98,6 +151,7 @@ async def compute_account_activity(
         Transaction.status == TransactionStatus.posted,
         Transaction.deleted_at.is_(None),
         TransactionLine.account_id.in_(account_ids),
+        *_view_conditions(view),
     ]
     if date_from is not None:
         conditions.append(Transaction.date >= date_from)
@@ -110,7 +164,7 @@ async def compute_account_activity(
         select(
             TransactionLine.account_id,
             TransactionLine.direction,
-            func.sum(TransactionLine.amount),
+            func.sum(_amount_column(view)),
         )
         .join(Transaction, Transaction.id == TransactionLine.transaction_id)
         .where(*conditions)
@@ -131,10 +185,12 @@ async def compute_balances_as_of(
     household_id: uuid.UUID,
     accounts: Iterable[Account],
     as_of: date,
+    view: BalanceView | None = None,
 ) -> dict[uuid.UUID, Decimal]:
     """Balance per account at the end of ``as_of`` — ``opening_balance + net(activity up to that
     date)``. Used by the net-worth report to build a trend series (call once per sampled date).
     """
     accounts = list(accounts)
-    activity = await compute_account_activity(db, household_id=household_id, accounts=accounts, date_to=as_of)
+    activity = await compute_account_activity(db, household_id=household_id, accounts=accounts, date_to=as_of, view=view
+    )
     return {a.id: a.opening_balance + activity.get(a.id, Decimal("0")) for a in accounts}

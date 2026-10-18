@@ -19,7 +19,7 @@ from app.services.account_codes import (
     next_child_code,
     next_top_level_code,
 )
-from app.services.balances import compute_account_balances
+from app.services.balances import compute_account_balances, rollup
 from app.services.headings import heading_ids
 
 router = APIRouter(tags=["accounts"])
@@ -77,6 +77,20 @@ async def _assert_valid_parent(
     return parent
 
 
+async def _visible_balances(ctx: RequestContext, accounts: list[Account]) -> dict[uuid.UUID, Decimal]:
+    """Balances for the caller's view; a heading's figure is its own plus all descendants'."""
+    view = await ctx.balance_view()
+    tree = list(
+        (await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id)))
+        .scalars()
+        .all()
+    )
+    own = await compute_account_balances(
+        ctx.db, household_id=ctx.household_id, accounts=tree, view=view
+    )
+    return rollup(tree, own)
+
+
 @router.get("/accounts", response_model=list[AccountRead])
 async def list_accounts(
     active_only: bool = True,
@@ -89,7 +103,7 @@ async def list_accounts(
     result = await ctx.db.execute(stmt)
     accounts = list(result.scalars().all())
 
-    balances = await compute_account_balances(ctx.db, household_id=ctx.household_id, accounts=accounts)
+    balances = await _visible_balances(ctx, accounts)
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     out = []
     for a in accounts:
@@ -240,7 +254,7 @@ async def update_account(
         setattr(account, field, value)
     await ctx.db.flush()
 
-    balances = await compute_account_balances(ctx.db, household_id=ctx.household_id, accounts=[account])
+    balances = await _visible_balances(ctx, [account])
     read = AccountRead.model_validate(account)
     read.current_balance = balances.get(account.id, Decimal("0"))
     # Reparenting may change heading status, so recompute rather than reuse ``headings``.

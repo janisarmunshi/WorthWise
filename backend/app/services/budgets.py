@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.enums import AccountType
-from app.services.balances import compute_account_activity
+from app.services.balances import BalanceView, compute_account_activity
 
 __all__ = ["compute_budget_spend"]
 
@@ -36,6 +36,7 @@ async def compute_budget_spend(
     household_id: uuid.UUID,
     project_id: uuid.UUID | None,
     period: str,
+    view: BalanceView | None = None,
 ) -> Decimal:
     """Net posted expense-account activity for ``period``, scoped to ``project_id`` (household-wide
     when ``None``). Mirrors a Budget's own scoping rules (see app.models.budget.Budget).
@@ -58,5 +59,6 @@ async def compute_budget_spend(
         date_from=date_from,
         date_to=date_to,
         project_id=project_id,
+        view=view,
     )
     return sum(activity.values(), Decimal("0"))

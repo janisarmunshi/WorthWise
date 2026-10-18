@@ -35,7 +35,9 @@ from app.models.audit_log import AuditLog
 from app.models.enums import MemberRelationship, MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember
 from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
+from app.models.project import Project
 from app.models.user import AppUser
+from app.services.balances import BalanceView
 from app.services.provisioning import create_household, get_or_create_user
 
 ACT_AS_HEADER = "X-Act-As-Org"
@@ -144,6 +146,28 @@ class RequestContext:
                 if access.project_id == project_id and access.can_view_shadow is not None:
                     return access.can_view_shadow
         return self.member.can_view_shadow
+
+    async def balance_view(self) -> BalanceView:
+        """The projects and amount precision this caller may see in balances."""
+        project_ids = self.accessible_project_ids()
+        if project_ids is None and self._shadow_everywhere():
+            return BalanceView(None, None)
+        stmt = select(Project.id).where(Project.household_id == self.household_id)
+        if project_ids is not None:
+            stmt = stmt.where(Project.id.in_(project_ids))
+        visible = (await self.db.execute(stmt)).scalars().all()
+        return BalanceView(
+            project_ids=frozenset(visible),
+            full_amount_project_ids=frozenset(p for p in visible if self.can_view_shadow(p)),
+        )
+
+    def _shadow_everywhere(self) -> bool:
+        """True when the caller sees full amounts in every project, including future ones."""
+        if self.acting_as:
+            return True
+        if self.member is None or not self.can_view_shadow():
+            return False
+        return all(a.can_view_shadow is not False for a in self.member.project_access)
 
 
 @dataclass(frozen=True)
