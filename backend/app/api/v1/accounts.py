@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
+from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.account import Account
 from app.models.enums import AccountType
+from app.models.project import Project
 from app.schemas.account import AccountCreate, AccountRead, AccountUpdate
+from app.schemas.ledger import LedgerResponse
 from app.services.account_codes import (
     DEFAULT_NORMAL_BALANCE,
     SERIES_BY_TYPE,
@@ -21,6 +27,7 @@ from app.services.account_codes import (
 )
 from app.services.balances import compute_account_balances, compute_opening_amounts, rollup
 from app.services.headings import heading_ids
+from app.services.ledger_view import account_ledger, descendant_ids
 from app.services.opening import (
     find_opening_equity_account,
     opening_entries,
@@ -140,6 +147,73 @@ async def list_accounts(
         read.is_heading = a.id in headings
         out.append(read)
     return out
+
+
+LEDGER_CSV_COLUMNS = [
+    "Date", "Project", "Description", "Payee", "Reference", "Account", "Other accounts",
+    "Debit", "Credit", "Balance",
+]
+
+
+@router.get("/accounts/{account_id}/ledger", response_model=LedgerResponse)
+async def get_account_ledger(
+    account_id: uuid.UUID,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    project_id: list[uuid.UUID] = Query(default=[]),
+    include_children: bool = True,
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    format: str | None = Query(default=None, pattern="^csv$"),
+    ctx: RequestContext = Depends(require_household),
+):
+    account = await _get_owned_account(ctx, account_id)
+    ids = {account.id}
+    if include_children:
+        tree = list(
+            (await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id)))
+            .scalars()
+            .all()
+        )
+        ids = descendant_ids(tree, account.id)
+    as_csv = format == "csv"
+    data = await account_ledger(
+        ctx.db,
+        household_id=ctx.household_id,
+        account_ids=ids,
+        view=await ctx.balance_view(),
+        date_from=date_from,
+        date_to=date_to,
+        project_ids=project_id,
+        limit=None if as_csv else limit,  # an export is the whole range, not one page
+        offset=0 if as_csv else offset,
+    )
+    if as_csv:
+        names = dict(
+            (await ctx.db.execute(select(Project.id, Project.name).where(Project.household_id == ctx.household_id))).all()
+        )
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(LEDGER_CSV_COLUMNS)
+        for e in data.entries:
+            writer.writerow([
+                e.date.isoformat(), names.get(e.project_id, ""), e.description or "", e.payee_name or "",
+                e.reference_no or "", e.account_name, e.other_accounts, e.debit, e.credit, e.balance,
+            ])
+        return StreamingResponse(
+            iter([out.getvalue()]),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="ledger-{account.code}.csv"'},
+        )
+    return LedgerResponse(
+        account=await _read_account(ctx, account),
+        opening_balance=data.opening_balance,
+        closing_balance=data.closing_balance,
+        total_debit=data.total_debit,
+        total_credit=data.total_credit,
+        total_entries=data.total_entries,
+        entries=data.entries,
+    )
 
 
 async def _household_codes(ctx: RequestContext) -> set[str]:

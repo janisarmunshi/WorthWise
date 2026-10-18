@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
@@ -35,7 +35,7 @@ class BalanceView:
     full_amount_project_ids: frozenset[uuid.UUID] | None = None
 
 
-def _amount_column(view: BalanceView | None):
+def visible_amount(view: BalanceView | None):
     if view is None or view.full_amount_project_ids is None:
         return TransactionLine.amount
     return case(
@@ -44,7 +44,20 @@ def _amount_column(view: BalanceView | None):
     )
 
 
-def _view_conditions(view: BalanceView | None) -> list:
+def is_restricted(view: BalanceView | None):
+    """SQL boolean: the line has a hidden (shadow) part this caller may not see.
+
+    Says only that something is hidden, never how much.
+    """
+    if view is None or view.full_amount_project_ids is None:
+        return false()
+    return case(
+        (Transaction.project_id.in_(view.full_amount_project_ids), false()),
+        else_=TransactionLine.shadow_amount > 0,
+    )
+
+
+def view_conditions(view: BalanceView | None) -> list:
     if view is None or view.project_ids is None:
         return []
     return [Transaction.project_id.in_(view.project_ids)]
@@ -98,7 +111,7 @@ async def compute_account_balances(
         select(
             TransactionLine.account_id,
             TransactionLine.direction,
-            func.sum(_amount_column(view)),
+            func.sum(visible_amount(view)),
         )
         .join(Transaction, Transaction.id == TransactionLine.transaction_id)
         .where(
@@ -106,7 +119,7 @@ async def compute_account_balances(
             Transaction.status == TransactionStatus.posted,
             Transaction.deleted_at.is_(None),
             TransactionLine.account_id.in_(account_ids),
-            *_view_conditions(view),
+            *view_conditions(view),
         )
         .group_by(TransactionLine.account_id, TransactionLine.direction)
     )
@@ -151,7 +164,7 @@ async def compute_account_activity(
         Transaction.status == TransactionStatus.posted,
         Transaction.deleted_at.is_(None),
         TransactionLine.account_id.in_(account_ids),
-        *_view_conditions(view),
+        *view_conditions(view),
     ]
     if date_from is not None:
         conditions.append(Transaction.date >= date_from)
@@ -164,7 +177,7 @@ async def compute_account_activity(
         select(
             TransactionLine.account_id,
             TransactionLine.direction,
-            func.sum(_amount_column(view)),
+            func.sum(visible_amount(view)),
         )
         .join(Transaction, Transaction.id == TransactionLine.transaction_id)
         .where(*conditions)
@@ -217,7 +230,7 @@ async def compute_opening_amounts(
         select(
             TransactionLine.account_id,
             TransactionLine.direction,
-            func.sum(_amount_column(view)),
+            func.sum(visible_amount(view)),
         )
         .join(Transaction, Transaction.id == TransactionLine.transaction_id)
         .where(
@@ -226,7 +239,7 @@ async def compute_opening_amounts(
             Transaction.status == TransactionStatus.posted,
             Transaction.deleted_at.is_(None),
             TransactionLine.account_id.in_([a.id for a in accounts]),
-            *_view_conditions(view),
+            *view_conditions(view),
         )
         .group_by(TransactionLine.account_id, TransactionLine.direction)
     )
