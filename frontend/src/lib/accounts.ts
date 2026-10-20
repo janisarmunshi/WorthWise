@@ -21,3 +21,13 @@ export function filterAccounts(accounts: Account[], query: string): Account[] {
 export function enterAction(query: string, hasMatch: boolean, navigated = false): 'pick' | 'advance' {
   return hasMatch && (query.trim() !== '' || navigated) ? 'pick' : 'advance'
 }
+
+/** What the edit form allows. The code is never editable; system accounts also keep their name. */
+export function editRules(account: Account) {
+  return {
+    canRename: !account.system_locked,
+    codeNote: "The code can't be changed",
+    nameNote: account.system_locked ? 'System account: the name is protected' : null,
+  }
+}
+

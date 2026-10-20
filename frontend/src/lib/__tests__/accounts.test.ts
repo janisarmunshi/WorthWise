@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { enterAction, filterAccounts, postingAccounts } from '@/lib/accounts'
+import { editRules, enterAction, filterAccounts, postingAccounts } from '@/lib/accounts'
 import type { Account } from '@/lib/api'
 
 function acct(code: string, name: string, over: Partial<Account> = {}): Account {
@@ -52,3 +52,19 @@ describe('enterAction', () => {
     expect(enterAction('zzz', false)).toBe('advance')
   })
 })
+
+describe('editRules', () => {
+  it('lets an ordinary account be renamed, with the code shown but never editable', () => {
+    const r = editRules(acct('5100', 'Groceries'))
+    expect(r.canRename).toBe(true)
+    expect(r.codeNote).toBe("The code can't be changed")
+    expect(r.nameNote).toBeNull()
+  })
+  it('protects the name of a system account and says why', () => {
+    const r = editRules(acct('3100', 'Opening Balance', { system_locked: true }))
+    expect(r.canRename).toBe(false)
+    expect(r.nameNote).toBe('System account: the name is protected')
+    expect(r.codeNote).toBe("The code can't be changed")
+  })
+})
+

@@ -5,6 +5,7 @@ import { useOrgKey, useSession, useTxnNav } from '@/lib/store'
 import { projectAccess } from '@/lib/permissions'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
+import { editRules } from '@/lib/accounts'
 import { Ledger } from '@/components/Ledger'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
@@ -79,7 +80,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
     mutationFn: () => {
       const payload: AccountCreatePayload = {
         code: manualCode && form.code ? form.code : undefined,
-        name: form.name,
+        name: form.name.trim(),
         subtype: form.subtype || null,
         currency: form.currency || null,
         parent_account_id: form.parent_account_id || null,
@@ -255,14 +256,45 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
 
   const sameTypeParents = accounts.filter((a) => a.is_active && a.type === account.type && a.id !== account.id)
 
+  const rules = editRules(account)
+  const save = () => {
+    if (form.name.trim() && !update.isPending) update.mutate()
+  }
+
   return (
-    <div className="border border-slate-200 rounded-lg p-3 mb-2 bg-slate-50 grid grid-cols-2 gap-2">
-      <input
-        placeholder="Name"
-        value={form.name}
-        onChange={(e) => setForm({ ...form, name: e.target.value })}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
-      />
+    <div
+      className="border border-slate-200 rounded-lg p-3 mb-2 bg-slate-50 grid grid-cols-2 gap-2"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onDone()
+      }}
+    >
+      <label className="text-xs text-slate-500">
+        Code
+        <input
+          value={account.code}
+          readOnly
+          tabIndex={-1}
+          title={rules.codeNote}
+          className="mt-1 w-full text-sm font-mono border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-100 text-slate-500"
+        />
+        <span className="block mt-0.5 text-[11px] text-slate-400">{rules.codeNote}</span>
+      </label>
+      <label className="text-xs text-slate-500">
+        Name
+        <input
+          autoFocus
+          placeholder="Name"
+          value={form.name}
+          disabled={!rules.canRename}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save()
+          }}
+          maxLength={200}
+          className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white disabled:bg-slate-100 disabled:text-slate-500"
+        />
+        {rules.nameNote && <span className="block mt-0.5 text-[11px] text-slate-400">{rules.nameNote}</span>}
+      </label>
       <select
         value={form.parent_account_id}
         onChange={(e) => setForm({ ...form, parent_account_id: e.target.value })}
@@ -309,8 +341,8 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
       <div className="col-span-2 flex gap-2 justify-end">
         <button onClick={onDone} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>
         <button
-          onClick={() => update.mutate()}
-          disabled={!form.name || update.isPending}
+          onClick={save}
+          disabled={!form.name.trim() || update.isPending}
           className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50"
         >
           {update.isPending ? 'Saving…' : 'Save'}
@@ -385,8 +417,12 @@ export function Accounts() {
                 {withCurrency(a.current_balance, a.currency)}
               </span>
               {canManage && (
-                <button onClick={() => setEditingId(a.id)} title="Edit" className="text-slate-400 hover:text-slate-700">
-                  <Pencil className="h-3.5 w-3.5" />
+                <button
+                  onClick={() => setEditingId(a.id)}
+                  title="Rename or edit this account"
+                  className="flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 rounded-md px-1.5 py-0.5"
+                >
+                  <Pencil className="h-3 w-3" />Edit
                 </button>
               )}
             </div>

@@ -6,7 +6,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enums import AccountType, NormalBalance
 from app.schemas.common import ORMModel
@@ -40,6 +40,10 @@ class AccountUpdate(BaseModel):
     changing the accounting nature of an account with existing transactions would silently
     corrupt every past balance and report.
     """
+
+    # Unknown fields (notably code, type, normal_balance) are refused with a 422 instead of being
+    # silently ignored, so a client never believes it changed something it could not.
+    model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=200)
     subtype: str | None = Field(default=None, max_length=80)

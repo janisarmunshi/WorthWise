@@ -80,3 +80,44 @@ async def test_concurrent_children_get_distinct_codes(env):
     )
     assert [r.status_code for r in rs] == [201, 201], [r.text for r in rs]
     assert rs[0].json()["code"] != rs[1].json()["code"]
+
+
+async def test_rename_keeps_code_and_code_cannot_be_changed(env):
+    client, _, _ = env
+    headers, parent = await _owner_and_5100(client)
+    created = (
+        await client.post(
+            f"{API}/accounts",
+            json={"name": "Maid's salary", "parent_account_id": parent["id"]},
+            headers=headers,
+        )
+    ).json()
+    url = f"{API}/accounts/{created['id']}"
+
+    # Renaming works and leaves the code alone.
+    r = await client.patch(url, json={"name": "Housemaid salary"}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Housemaid salary"
+    assert r.json()["code"] == created["code"]
+
+    # The code (and the accounting nature) are not editable: refused, not silently ignored.
+    for field, value in (("code", "9999"), ("type", "asset"), ("normal_balance", "credit")):
+        r = await client.patch(url, json={field: value}, headers=headers)
+        assert r.status_code == 422, (field, r.text)
+    listed = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=headers)).json()}
+    assert listed[created["id"]]["code"] == created["code"]
+    assert listed[created["id"]]["name"] == "Housemaid salary"
+
+
+async def test_system_account_cannot_be_renamed(env):
+    client, _, _ = env
+    headers = auth(dev("acc-owner-sys", uuid.uuid4(), "owner"))
+    accounts = (await client.get(f"{API}/accounts", headers=headers)).json()
+    opening = next(a for a in accounts if a["code"] == "3100")
+    assert opening["system_locked"] is True
+    r = await client.patch(f"{API}/accounts/{opening['id']}", json={"name": "Renamed"}, headers=headers)
+    assert r.status_code == 400, r.text
+    assert "cannot be renamed" in r.text
+    # Re-sending the same name (the edit form re-sends every field) is fine.
+    r = await client.patch(f"{API}/accounts/{opening['id']}", json={"name": opening["name"]}, headers=headers)
+    assert r.status_code == 200, r.text
