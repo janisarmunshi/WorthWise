@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.crypto import generate_dek, wrap_dek
 from app.core.db import set_rls_context
 from app.core.security import TokenClaims
-from app.db.seed import CURRENCY_SEED, OPENING_CODE, PERSONAL_COA_TEMPLATE
+from app.db.seed import CASH_CODE, CURRENCY_SEED, OPENING_CODE, PERSONAL_COA_TEMPLATE
 from app.models.account import Account
 from app.models.currency import Currency
 from app.models.enums import MemberRelationship, MemberStatus
@@ -148,6 +148,7 @@ def seed_coa(session: AsyncSession, *, household_id, base_currency: str) -> None
             currency=None,  # multi-currency by default
             # 3100 Opening Balance carries every opening entry's offset (app.services.opening).
             system_locked=code == OPENING_CODE,
+            is_cash=code == CASH_CODE,
         )
         code_to_account[code] = account
         session.add(account)

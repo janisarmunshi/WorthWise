@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.project import Project
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.services.currencies import assert_known_currency, household_currency
 
 router = APIRouter(tags=["projects"])
 
@@ -52,13 +53,19 @@ async def create_project(
     payload: ProjectCreate,
     ctx: RequestContext = Depends(require_permission("project.manage")),
 ) -> ProjectRead:
+    # A request without a currency gets the organisation's.
+    currency = (
+        await assert_known_currency(ctx.db, payload.base_currency)
+        if payload.base_currency
+        else await household_currency(ctx.db, ctx.household_id)
+    )
     project = Project(
         household_id=ctx.household_id,
         name=payload.name,
         description=payload.description,
         color=payload.color,
         icon=payload.icon,
-        base_currency=payload.base_currency.upper() if payload.base_currency else None,
+        base_currency=currency,
         sort_order=payload.sort_order,
     )
     ctx.db.add(project)
@@ -75,7 +82,9 @@ async def update_project(
     project = await _get_owned_project(ctx, project_id)
     data = payload.model_dump(exclude_unset=True)
     if data.get("base_currency"):
-        data["base_currency"] = data["base_currency"].upper()
+        data["base_currency"] = await assert_known_currency(ctx.db, data["base_currency"])
+    else:
+        data.pop("base_currency", None)  # a project always keeps a currency
     for field, value in data.items():
         setattr(project, field, value)
     await ctx.db.flush()

@@ -715,3 +715,47 @@ def test_0008_downgrade_keeps_created_objects_still_in_use(db_url):
     finally:
         eng.dispose()
         _drop_db_and_owner(db_url, owner)
+
+
+REV_0008 = "0008_opening_entries"
+
+
+def test_0009_up_down_up_backfills_projects_cash_flag_and_catalog(db_url):
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0008)
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:
+            # 0001-0008 create the pre-0009 shape (project.base_currency nullable)
+            uid, hid, pid = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            c.execute(
+                text("INSERT INTO app_user (id, auth_subject, email_verified, enter_as_tab) VALUES (:i, 'sub-9', false, true)"),
+                {"i": uid},
+            )
+            c.execute(
+                text("INSERT INTO household (id, name, owner_user_id, base_currency, auth_org_id) VALUES (:i, 'H', :o, 'USD', gen_random_uuid())"),
+                {"i": hid, "o": uid},
+            )
+            c.execute(
+                text("INSERT INTO project (id, household_id, name, is_archived, sort_order) VALUES (:i, :h, 'P', false, 0)"),
+                {"i": pid, "h": hid},
+            )
+            c.execute(
+                text(
+                    "INSERT INTO account (id, household_id, code, name, type, normal_balance, is_active, system_locked, opening_balance) "
+                    "VALUES (gen_random_uuid(), :h, '1100', 'Cash & Bank', 'asset', 'debit', true, false, 0)"
+                ),
+                {"h": hid},
+            )
+        for _ in range(2):
+            command.upgrade(cfg, "head")
+            with eng.connect() as c:
+                assert c.execute(text("SELECT base_currency FROM project")).scalar_one() == "USD"
+                assert c.execute(text("SELECT is_cash FROM account WHERE code = '1100'")).scalar_one() is True
+                assert c.execute(text("SELECT decimals FROM currency WHERE code = 'GHS'")).scalar_one() == 2
+            command.downgrade(cfg, REV_0008)
+            assert "project_rate" not in {c["name"] for c in inspect(eng).get_columns("transaction")}
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+    finally:
+        eng.dispose()

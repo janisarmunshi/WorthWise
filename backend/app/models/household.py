@@ -15,6 +15,7 @@ from sqlalchemy import (
     Date,
     Enum,
     ForeignKey,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -40,8 +41,10 @@ class Household(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         ForeignKey("app_user.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    # Required at creation — there is no system-wide default currency (see design decision).
-    base_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    # Empty until the owner picks one: there is no system-wide default currency.
+    base_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    # Month the financial year starts (1-12); empty until set, which means January.
+    fiscal_year_start_month: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
 
     # The authYantra organization this household is bound to (exactly one).
     auth_org_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True, nullable=False)
@@ -127,6 +130,8 @@ class HouseholdMember(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         default=MemberStatus.active,
         nullable=False,
     )
+    # The currency this member reads reports in; empty means the household base currency.
+    report_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     # Household-wide default for shadow visibility; can be overridden per project below.
     can_view_shadow: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     invited_by: Mapped[uuid.UUID | None] = mapped_column(

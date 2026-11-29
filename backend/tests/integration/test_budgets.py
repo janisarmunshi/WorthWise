@@ -72,7 +72,7 @@ async def _make_household_with_project(session, *, name: str) -> tuple[uuid.UUID
         session, owner=owner, name=name, base_currency="INR", auth_org_id=uuid.uuid4()
     )
     await set_rls_context(session, household_id=str(household.id), user_id=str(owner.id))
-    project = Project(household_id=household.id, name=f"{name} Project")
+    project = Project(household_id=household.id, name=f"{name} Project", base_currency="INR")
     session.add(project)
     await session.flush()
     return household.id, project.id, owner.id
@@ -140,7 +140,7 @@ async def test_compute_budget_spend_excludes_other_periods_and_projects(engine):
 
     async with Session() as s, s.begin():
         household_id, project_id, owner_id = await _make_household_with_project(s, name="Ops")
-        other_project = Project(household_id=household_id, name="Other Project")
+        other_project = Project(household_id=household_id, name="Other Project", base_currency="INR")
         s.add(other_project)
         await s.flush()
 
@@ -189,7 +189,7 @@ async def test_compute_budget_spend_household_wide_when_project_id_is_none(engin
 
     async with Session() as s, s.begin():
         household_id, project_id, owner_id = await _make_household_with_project(s, name="Ops")
-        other_project = Project(household_id=household_id, name="Other Project")
+        other_project = Project(household_id=household_id, name="Other Project", base_currency="INR")
         s.add(other_project)
         await s.flush()
 
