@@ -26,7 +26,15 @@ AS_OF = {"trial-balance", "balance-sheet"}
 RESTRICTED_NOTE = "Some amounts are hidden from you, so totals may not balance"
 
 
-def header_block(rc: ReportContext, report: ReportResponse) -> list[tuple[str, str]]:
+def title_of(report: ReportResponse, variant: dict[str, str]) -> str:
+    if report.report == "analysis" and "kind" in variant:
+        return "Income analysis" if variant["kind"] == "income" else "Spending analysis"
+    return TITLES[report.report]
+
+
+def header_block(
+    rc: ReportContext, report: ReportResponse, variant: dict[str, str]
+) -> list[tuple[str, str]]:
     p = rc.params
     if report.report in AS_OF:
         period = f"As of {p.date_to.isoformat()}"
@@ -36,12 +44,14 @@ def header_block(rc: ReportContext, report: ReportResponse) -> list[tuple[str, s
     view = {"entered": "As entered", "project": "Project currency"}.get(report.currency_view)
     header = [
         ("Organization", rc.org_name),
-        ("Report", TITLES[report.report]),
+        ("Report", title_of(report, variant)),
         ("Period", period),
         ("Currency", report.currency or view or ""),
         ("Projects", ", ".join(pr.name for pr in rc.projects)),
         ("Generated", datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")),
     ]
+    if "group_by" in variant:
+        header.append(("Grouped by", variant["group_by"]))
     if report.restricted:
         header.append(("Note", RESTRICTED_NOTE))
     for missing in report.missing_rates:
@@ -70,10 +80,12 @@ def _round(value: Decimal, places: int) -> Decimal:
     return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 
 
-def to_csv(rc: ReportContext, report: ReportResponse, decimals: dict[str, int]) -> str:
+def to_csv(
+    rc: ReportContext, report: ReportResponse, decimals: dict[str, int], variant: dict[str, str]
+) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
-    for name, text in header_block(rc, report):
+    for name, text in header_block(rc, report, variant):
         writer.writerow([name, safe_text(text)])
     writer.writerow([])
     if report.complete:
@@ -89,11 +101,13 @@ def to_csv(rc: ReportContext, report: ReportResponse, decimals: dict[str, int]) 
     return out.getvalue()
 
 
-def to_xlsx(rc: ReportContext, report: ReportResponse, decimals: dict[str, int]) -> bytes:
+def to_xlsx(
+    rc: ReportContext, report: ReportResponse, decimals: dict[str, int], variant: dict[str, str]
+) -> bytes:
     book = Workbook()
     sheet = book.active
-    sheet.title = TITLES[report.report][:31]
-    for name, text in header_block(rc, report):
+    sheet.title = title_of(report, variant)[:31]
+    for name, text in header_block(rc, report, variant):
         sheet.append([name, safe_text(text)])
     sheet.append([])
     if report.complete:

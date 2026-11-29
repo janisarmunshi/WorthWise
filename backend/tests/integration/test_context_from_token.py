@@ -76,6 +76,12 @@ async def _post_project(client, token, name, **headers):
     return await client.post(f"{API}/projects", json={"name": name, "base_currency": "INR"}, headers=auth(token, **headers))
 
 
+async def _give_currency(client, sessions, owner_token):
+    """Setup: create the organisation and give it a currency, without audit rows."""
+    assert (await client.get(f"{API}/me", headers=auth(owner_token))).status_code == 200
+    await _exec(sessions, "UPDATE household SET base_currency = 'INR' WHERE base_currency IS NULL")
+
+
 async def test_app_sessions_run_as_ww_app(env):
     _, _, app_sessions = env
     async with app_sessions() as s:
@@ -270,6 +276,8 @@ async def test_x_household_id_header_is_ignored(env):
     client, sysdb, _ = env
     org_a, org_b = uuid.uuid4(), uuid.uuid4()
     a, b = dev("ownA", org_a, "owner"), dev("ownB", org_b, "owner")
+    for token in (a, b):
+        await _give_currency(client, sysdb, token)
     r = await _post_project(client, a, "A secret")
     assert r.status_code == 201, r.text
     assert (await _get(client, b)).status_code == 200
@@ -288,6 +296,7 @@ async def test_x_household_id_header_is_ignored(env):
 async def test_product_admin_act_as_is_audited(env):
     client, sysdb, _ = env
     org = uuid.uuid4()
+    await _give_currency(client, sysdb, dev("own10", org, "owner"))
     assert (await _post_project(client, dev("own10", org, "owner"), "Theirs")).status_code == 201
     hh = await _household(sysdb, org)
 
@@ -376,6 +385,7 @@ async def test_product_admin_malformed_act_as_400(env):
 async def test_non_admin_act_as_header_is_ignored(env):
     client, sysdb, _ = env
     org_a, org_b = uuid.uuid4(), uuid.uuid4()
+    await _give_currency(client, sysdb, dev("ownC", org_a, "owner"))
     assert (await _post_project(client, dev("ownC", org_a, "owner"), "A only")).status_code == 201
     r = await _get(client, dev("ownD", org_b, "owner"), **{"X-Act-As-Org": str(org_a)})
     assert r.status_code == 200 and r.json() == []
@@ -383,8 +393,9 @@ async def test_non_admin_act_as_header_is_ignored(env):
 
 
 async def test_project_manage_requires_permission(env):
-    client, _, _ = env
+    client, sysdb, _ = env
     org = uuid.uuid4()
+    await _give_currency(client, sysdb, dev("own11", org, "owner"))
     r = await _post_project(client, dev("own11", org, "owner"), "P")
     assert r.status_code == 201
     r = await _post_project(client, dev("ed11", org, "editor"), "Q")

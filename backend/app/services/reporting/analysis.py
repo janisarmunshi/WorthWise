@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -63,6 +63,8 @@ async def net_worth(rc: ReportContext) -> NetWorthReport:
     start = rc.params.date_from or min(rc.first_entry or rc.params.date_to, rc.params.date_to)
     start = min(start, rc.params.date_to)
     points = net_worth_points(start, rc.params.date_to)
+    # the change table starts from the balance the day before, so the first day counts
+    opening = start - timedelta(days=1)
     if rc.multi == "currency":
         bases = [Col(key=c, label=c, kind="currency", date_from=start, date_to=rc.params.date_to,
                      txn_currency=c, currency=c) for c in sorted({r.currency for r in rows})]
@@ -78,13 +80,14 @@ async def net_worth(rc: ReportContext) -> NetWorthReport:
     series, first_last = [], []
     for col in bases:
         data, first, last = [], {}, {}
-        for point, balances in _balances_at(rc, rows, col, points):
+        for point, balances in _balances_at(rc, rows, col, [opening, *points]):
+            if point == opening:
+                first = balances
+                continue
             assets = _total(balances, ids[AccountType.asset])
             liabilities = _total(balances, ids[AccountType.liability])
             data.append(NetWorthPoint(date=point, assets=assets, liabilities=liabilities,
                                       net_worth=clean(assets - liabilities)))
-            if point == points[0]:
-                first = balances
             last = balances
         series.append(NetWorthSeries(key=col.key, label=col.label, currency=col.currency, points=data))
         first_last.append((first, last))
@@ -101,7 +104,7 @@ async def net_worth(rc: ReportContext) -> NetWorthReport:
         def drill(col: Col, sub: str | None) -> DrillRef | None:
             if sub == "change":
                 return None
-            as_of = col.date_from if sub == "start" else col.date_to
+            as_of = opening if sub == "start" else col.date_to
             ref = drill_factory(Col(**{**col.__dict__, "date_to": as_of}), None)
             return ref
 
@@ -143,6 +146,8 @@ async def net_worth(rc: ReportContext) -> NetWorthReport:
 
 
 async def analysis(rc: ReportContext, kind: AccountType, group_by: str) -> AnalysisReport:
+    if group_by == "month":
+        rc.params.compare = "none"  # each month would only ever fill one side
     rows = await ledger_rows(
         rc.ctx.db, household_id=rc.ctx.household_id, view=rc.view, project_ids=rc.project_ids,
         date_to=max([rc.params.date_to, *(c.date_to for c in rc.base_columns([]))]),
@@ -208,7 +213,7 @@ async def analysis(rc: ReportContext, kind: AccountType, group_by: str) -> Analy
 
             return drill
 
-        for key, subset in groups.items():
+        for key, subset in (groups.items() if cols else ()):
             values = [total_of(c, subset) for c in cols]
             if not any(values) and not rc.params.show_zero:
                 continue

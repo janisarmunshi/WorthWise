@@ -21,7 +21,7 @@ class CurrencyRead(ORMModel):
 class ExchangeRateCreate(BaseModel):
     base_currency: str = Field(min_length=3, max_length=3)
     quote_currency: str = Field(min_length=3, max_length=3)
-    rate: Decimal = Field(gt=0)
+    rate: Decimal = Field(gt=0, max_digits=20, decimal_places=10)
     as_of_date: date
     source: str = "manual"
 

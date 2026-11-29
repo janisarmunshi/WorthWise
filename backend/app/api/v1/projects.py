@@ -55,11 +55,12 @@ async def create_project(
     payload: ProjectCreate,
     ctx: RequestContext = Depends(require_permission("project.manage")),
 ) -> ProjectRead:
-    # A request without a currency gets the organisation's.
+    # The organisation's currency comes first; a request without one gets it.
+    organisation = await household_currency(ctx.db, ctx.household_id)
     currency = (
         await assert_known_currency(ctx.db, payload.base_currency)
         if payload.base_currency
-        else await household_currency(ctx.db, ctx.household_id)
+        else organisation
     )
     project = Project(
         household_id=ctx.household_id,

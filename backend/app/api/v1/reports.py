@@ -72,16 +72,18 @@ def export_format(
     return format
 
 
-async def _deliver(rc: ReportContext, report, fmt: str | None):
+async def _deliver(rc: ReportContext, report, fmt: str | None, variant: dict[str, str] | None = None):
     """The report as JSON, or as a CSV / Excel download."""
     if fmt is None:
         return report
     decimals = dict((await rc.ctx.db.execute(select(Currency.code, Currency.decimals))).all())
-    name = f"{report.report}-{rc.params.date_to.isoformat()}.{fmt}"
+    variant = variant or {}
+    stem = "-".join([report.report, *variant.values()])
+    name = f"{stem}-{rc.params.date_to.isoformat()}.{fmt}"
     if fmt == "csv":
-        body, media = export.to_csv(rc, report, decimals), "text/csv"
+        body, media = export.to_csv(rc, report, decimals, variant), "text/csv"
     else:
-        body, media = export.to_xlsx(rc, report, decimals), XLSX
+        body, media = export.to_xlsx(rc, report, decimals, variant), XLSX
     return Response(
         content=body,
         media_type=media,
@@ -151,7 +153,8 @@ async def analysis_report(
     ctx: RequestContext = Depends(require_household),
 ):
     rc = await _context(ctx, params)
-    return await _deliver(rc, await analysis.analysis(rc, AccountType(kind), group_by), fmt)
+    report = await analysis.analysis(rc, AccountType(kind), group_by)
+    return await _deliver(rc, report, fmt, {"kind": kind, "group_by": group_by})
 
 
 @router.get("/reports/calendar", response_model=CalendarReport)

@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select
 
 from app.models.account import Account
@@ -43,6 +44,18 @@ class EntryFilter:
     offset: int = 0
 
 
+def _name_currency(rc: ReportContext, f: EntryFilter) -> None:
+    """A figure from one column of a multi-column view has that column's currency."""
+    if rc.currency is not None:
+        return
+    if rc.converter.mode == "entered":
+        rc.currency = f.txn_currency
+    elif f.project_id is not None:
+        rc.currency = next(
+            (p.base_currency for p in rc.projects if p.id == f.project_id), None
+        )
+
+
 def _account_ids(rc: ReportContext, f: EntryFilter) -> set[uuid.UUID]:
     if f.account_id is not None:
         ids = (
@@ -57,13 +70,22 @@ def _account_ids(rc: ReportContext, f: EntryFilter) -> set[uuid.UUID]:
 
 def _payee_condition(key: str):
     kind, _, rest = key.partition(":")
+    invalid = HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="invalid payee_key"
+    )
     if kind == "p":
-        return Transaction.payee_id == uuid.UUID(rest)
+        try:
+            return Transaction.payee_id == uuid.UUID(rest)
+        except ValueError:
+            raise invalid from None
+    if kind not in ("c", "none"):
+        raise invalid
     blank = func.coalesce(func.trim(Transaction.counterparty), "")
     return (Transaction.payee_id.is_(None)) & (blank == (rest if kind == "c" else ""))
 
 
 async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
+    _name_currency(rc, f)
     ids = _account_ids(rc, f)
     amount = visible_amount(rc.view)
     types = {a.id: a.type for a in rc.accounts}
@@ -175,6 +197,7 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
 
 async def exchange_difference(rc: ReportContext, f: EntryFilter) -> FxDifferenceReport:
     """Per transaction currency: assets less liabilities at closing value against movement value."""
+    _name_currency(rc, f)
     types = {a.id: a.type for a in rc.accounts}
     rows = await ledger_rows(
         rc.ctx.db, household_id=rc.ctx.household_id, view=rc.view, project_ids=rc.project_ids,
