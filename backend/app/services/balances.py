@@ -135,6 +135,48 @@ async def compute_account_balances(
     return balances
 
 
+async def compute_balances_by_currency(
+    db: AsyncSession,
+    *,
+    household_id: uuid.UUID,
+    accounts: Iterable[Account],
+    view: BalanceView | None = None,
+) -> dict[uuid.UUID, dict[str, Decimal]]:
+    """``{account_id: {transaction currency: balance}}``, own lines only, normal side positive.
+
+    A currency appears as soon as the account has a line in it, even when it nets to zero.
+    """
+    accounts = {a.id: a for a in accounts}
+    if not accounts:
+        return {}
+    stmt = (
+        select(
+            TransactionLine.account_id,
+            Transaction.currency,
+            TransactionLine.direction,
+            func.sum(visible_amount(view)),
+        )
+        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+        .where(
+            Transaction.household_id == household_id,
+            Transaction.status == TransactionStatus.posted,
+            Transaction.deleted_at.is_(None),
+            TransactionLine.account_id.in_(list(accounts)),
+            *view_conditions(view),
+        )
+        .group_by(TransactionLine.account_id, Transaction.currency, TransactionLine.direction)
+    )
+    sums: dict[tuple[uuid.UUID, str], dict[EntryDirection, Decimal]] = {}
+    for account_id, currency, direction, total in (await db.execute(stmt)).all():
+        sums.setdefault((account_id, currency), {})[direction] = total or Decimal("0")
+    out: dict[uuid.UUID, dict[str, Decimal]] = {}
+    for (account_id, currency), by_direction in sums.items():
+        out.setdefault(account_id, {})[currency] = _net_for_account(
+            accounts[account_id], by_direction
+        )
+    return out
+
+
 async def compute_account_activity(
     db: AsyncSession,
     *,

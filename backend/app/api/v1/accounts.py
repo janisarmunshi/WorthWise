@@ -27,11 +27,16 @@ from app.services.account_codes import (
     next_child_code,
     next_top_level_code,
 )
-from app.services.balances import compute_account_balances, compute_opening_amounts, rollup
+from app.services.balances import (
+    compute_balances_by_currency,
+    compute_opening_amounts,
+    rollup,
+)
 from app.services.headings import heading_ids
 from app.services.csv_safe import safe_text
-from app.services.currencies import assert_known_currency
+from app.services.currencies import assert_known_currency, household_settings
 from app.services.ledger_view import account_ledger, descendant_ids
+from app.services.rates import load_rate_book
 from app.services.opening import (
     find_opening_equity_account,
     live_opening_entries,
@@ -94,18 +99,61 @@ async def _assert_valid_parent(
     return parent
 
 
-async def _visible_balances(ctx: RequestContext, accounts: list[Account]) -> dict[uuid.UUID, Decimal]:
-    """Balances for the caller's view; a heading's figure is its own plus all descendants'."""
-    view = await ctx.balance_view()
+async def _visible_balances(ctx: RequestContext, accounts: list[Account]) -> dict[uuid.UUID, dict]:
+    """The balance fields of ``AccountRead`` for each account, in the caller's view.
+
+    A heading's figure is its own plus all descendants'. Currencies are never added: several are
+    converted to the reader's currency at today's rates, or not shown at all.
+    """
     tree = list(
         (await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id)))
         .scalars()
         .all()
     )
-    own = await compute_account_balances(
-        ctx.db, household_id=ctx.household_id, accounts=tree, view=view
+    own = await compute_balances_by_currency(
+        ctx.db, household_id=ctx.household_id, accounts=tree, view=await ctx.balance_view()
     )
-    return rollup(tree, own)
+    by_currency = {
+        currency: rollup(tree, {a: held[currency] for a, held in own.items() if currency in held})
+        for currency in {c for held in own.values() for c in held}
+    }
+    book = None
+    reader = None
+    out: dict[uuid.UUID, dict] = {}
+    for account in accounts:
+        used = _currencies_under(tree, own, account.id)
+        if len(used) <= 1:
+            currency = next(iter(used), None)
+            value = by_currency[currency][account.id] if currency else Decimal("0")
+            out[account.id] = {
+                "current_balance": value,
+                "balance_currency": currency or account.currency,
+            }
+            continue
+        if book is None:
+            book = await load_rate_book(ctx.db, ctx.household_id)
+            reader = (ctx.member.report_currency if ctx.member else None) or (
+                await household_settings(ctx.db, ctx.household_id)
+            ).base_currency
+        total: Decimal | None = Decimal("0")
+        for currency in used:
+            amount = by_currency[currency][account.id]
+            rate = book.lookup(currency, reader, date.today()) if reader else None
+            if amount and rate is None:
+                total = None
+                break
+            total += amount * (rate or 0)
+        out[account.id] = {
+            "current_balance": total,
+            "balance_currency": reader if total is not None else None,
+            "balance_approx": total is not None,
+            "balance_mixed": total is None,
+        }
+    return out
+
+
+def _currencies_under(tree: list[Account], own: dict, account_id: uuid.UUID) -> set[str]:
+    return {c for a in descendant_ids(tree, account_id) for c in own.get(a, {})}
 
 
 async def _opening_amounts(ctx: RequestContext, accounts: list[Account]) -> dict[uuid.UUID, Decimal]:
@@ -122,8 +170,7 @@ async def _opening_amounts(ctx: RequestContext, accounts: list[Account]) -> dict
 
 async def _read_account(ctx: RequestContext, account: Account) -> AccountRead:
     balances = await _visible_balances(ctx, [account])
-    read = AccountRead.model_validate(account)
-    read.current_balance = balances.get(account.id, Decimal("0"))
+    read = AccountRead.model_validate(account).model_copy(update=balances[account.id])
     read.opening_balance = (await _opening_amounts(ctx, [account])).get(account.id, Decimal("0"))
     read.is_heading = account.id in await heading_ids(ctx.db, household_id=ctx.household_id)
     return read
@@ -146,8 +193,7 @@ async def list_accounts(
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     out = []
     for a in accounts:
-        read = AccountRead.model_validate(a)
-        read.current_balance = balances.get(a.id, Decimal("0"))
+        read = AccountRead.model_validate(a).model_copy(update=balances[a.id])
         read.opening_balance = openings.get(a.id, Decimal("0"))
         read.is_heading = a.id in headings
         out.append(read)
@@ -260,6 +306,14 @@ async def _assert_no_other_currency(ctx: RequestContext, account: Account, curre
         )
 
 
+def _assert_can_be_cash(type_: AccountType) -> None:
+    if type_ is not AccountType.asset:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="only an asset account can be cash or bank",
+        )
+
+
 async def _household_codes(ctx: RequestContext) -> set[str]:
     """Every code in the household, inactive accounts included."""
     result = await ctx.db.execute(
@@ -317,6 +371,8 @@ async def create_account(
     currency = (
         await assert_known_currency(ctx.db, payload.currency) if payload.currency else None
     )
+    if payload.is_cash:
+        _assert_can_be_cash(type_)
     for attempt in range(_MAX_CODE_ATTEMPTS):
         code = user_code or _suggest_code(parent, type_, used)
         account = Account(
@@ -328,6 +384,7 @@ async def create_account(
             parent_account_id=payload.parent_account_id,
             normal_balance=normal_balance,
             currency=currency,
+            is_cash=payload.is_cash,
         )
         try:
             # Savepoint: a lost race must not poison the request transaction.
@@ -417,6 +474,10 @@ async def update_account(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="system accounts cannot be deactivated",
             )
+    if data.get("is_cash"):
+        _assert_can_be_cash(account.type)
+    elif "is_cash" in data and data["is_cash"] is None:
+        data.pop("is_cash")
     if "parent_account_id" in data:
         await _assert_valid_parent(ctx, parent_account_id=data["parent_account_id"], self_id=account.id)
     if data.get("currency"):
@@ -446,8 +507,10 @@ async def update_account(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="cannot deactivate an account with active sub-accounts",
                 )
-        current = await compute_account_balances(ctx.db, household_id=ctx.household_id, accounts=[account])
-        if current.get(account.id, Decimal("0")) != 0:
+        current = await compute_balances_by_currency(
+            ctx.db, household_id=ctx.household_id, accounts=[account]
+        )
+        if any(current.get(account.id, {}).values()):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="cannot deactivate an account with a non-zero balance",
