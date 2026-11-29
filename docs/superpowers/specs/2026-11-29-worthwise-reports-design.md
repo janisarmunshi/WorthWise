@@ -436,3 +436,49 @@ The owner asked for these; they are his decisions, not the designer's:
 How these are met (the three currency views, the transaction rate, the reader's currency saved
 per member, and the rules in sections 7.3, 11 and 13) is the designer's proposal. These parts
 were written after the builder check and have not been through it.
+
+## 19. Stage 0 decisions (2026-11-29)
+
+Answered by the owner before planning. **Where this section and an earlier section disagree, this
+section wins.** The earlier sections are rewritten to match once 19.3 is answered.
+
+### 19.1 Exchange rates come from a master (owner's decision)
+
+- Rates are maintained in one rates table, each with a "valid from" date, like SAP table TCURR. A
+  rate applies from that date until a newer one.
+- The user enters only the transaction currency. Every conversion is worked out from the table.
+- **Removed:** the rate field on the transaction form, the user-entered rate on a transaction, and
+  the automatic adding of a transaction's rate to the table (7.3 "Transaction rate", 12, check 17).
+- **No currency is ever dropped from a report** (replaces the "Missing rate" rule in 7.3 and
+  check 7).
+
+### 19.2 Agreed proposals
+
+1. The entry form gets a currency picker, pre-filled with the project's currency.
+2. A new organisation has no base currency until its owner picks one on first use. Household
+   creation in `deps.py` stops assuming a currency; sign-in is unchanged. Existing organisations
+   keep theirs.
+3. An account with a fixed currency accepts only that currency. A transfer between currencies is
+   two entries through a currency transfer account.
+4. Opening balances use the account's currency, else the project's. CSV import has one currency
+   per file. Neither has a rate field.
+5. When the target currency is the entry's own currency, the original amount is used.
+6. Between a direct and an inverse rate, the more recent "valid from" wins; on the same date,
+   direct wins. Household rates still beat global ones.
+7. In views without a single total, tables show every column; charts and headline figures show one
+   column chosen from a picker. Drill-down takes the currency view and the column.
+8. The account ledger hides its running balance and totals when currencies are mixed.
+9. Every hardcoded currency and number format in the frontend is removed, not only the transaction
+   form's. `money.test.ts` may pass decimals and locale explicitly, with the same expected values.
+10. The full ISO 4217 list goes into the migration and the seed, and unknown codes are rejected.
+11. The financial year start is empty until set; empty means January.
+12. A project request without a currency gets the organisation's currency.
+13. "All time" ends today.
+14. Budgets are in their project's currency (owner's decision).
+15. The local `worthwise` database holds test data only.
+
+### 19.3 Open
+
+- Whether posted entries keep their converted amount when the rates table changes.
+- What a report does when a rate it needs is not in the table.
+- How far budget changes go in this project.
