@@ -201,14 +201,4 @@ Endpoints: `GET /reports/entries` (report params + DrillRef fields + `column`, `
 
 ## Check 12: pre-flight query (the owner runs it; not run by the builder)
 
-```sql
--- lines posted directly to heading accounts
-SELECT a.code, a.name, t.currency, count(*) AS lines,
-       sum(CASE WHEN l.direction::text = a.normal_balance::text THEN l.amount ELSE -l.amount END) AS net
-FROM transaction_line l
-JOIN "transaction" t ON t.id = l.transaction_id AND t.status = 'posted' AND t.deleted_at IS NULL
-JOIN account a ON a.id = l.account_id
-WHERE EXISTS (SELECT 1 FROM account c WHERE c.parent_account_id = a.id)
-GROUP BY a.code, a.name, t.currency ORDER BY a.code;
--- inactive accounts with a balance: same select with  WHERE NOT a.is_active  and HAVING sum(...) <> 0
-```
+See `docs/preflight-reports.sql`.

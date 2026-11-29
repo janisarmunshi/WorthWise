@@ -453,3 +453,19 @@ The owner answered these before planning. Sections 7.3, 11, 12, 14 and 16 are wr
 5. Currency picker on the entry form; no default currency for a new organisation; fixed-currency accounts enforced; original amount when the target is the entry's currency; newer of direct and inverse rate wins; one column in charts of multi-column views; ledger hides totals when mixed; all hardcoded currencies removed; full ISO 4217 list; financial year empty until set; project currency defaults to the organisation's; "All time" ends today. (Proposed by the designer, accepted by the owner.)
 6. The local `worthwise` database holds test data only. Automated tests use a separate disposable database. (Owner.)
 7. The owner asked for the build to run unattended, stage by stage, without the approval stops.
+
+## 20. Decisions made during the build (all *my calls*; the owner may overrule)
+
+1. **Contra accounts** are signed by their account type's natural side, so for example accumulated depreciation reduces total assets. This differs from 7.2 only for accounts whose normal side is opposite to their type's.
+2. **Net worth change** is measured from the day before the period, so the first day counts (8.5).
+3. A product admin acting as an organisation reads its settings through the system connection, because row-level security hides that one row; they cannot change those settings.
+4. The organisation's currency can be changed by its owner only while no entry is posted.
+5. A currency transfer account is not seeded; the user creates it as a cash-or-bank account with no fixed currency.
+6. Existing budgets keep their stored currency; new ones take the project's.
+7. The ledger CSV gains a Currency column only when the ledger mixes currencies.
+8. Spending analysis grouped by month has no comparison column.
+9. Calendar needs a single currency and is refused in views without one.
+10. "This ..." periods run up to today.
+11. In the money-flow diagram a category with a negative total moves to the other side, so "Saved" equals income less spending.
+12. Exports are generated on the server (openpyxl); charts use Recharts.
+
