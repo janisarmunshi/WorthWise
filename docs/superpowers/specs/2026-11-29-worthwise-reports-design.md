@@ -1,6 +1,6 @@
 # WorthWise reports rebuild: statements, filters and drill-down (design)
 
-Date: 2026-11-29. Status: builder-checked, then revised for the owner's changes in section 18; awaiting approval.
+Date: 2026-11-29. Status: builder-checked, revised (section 18), Stage 0 answered (section 19). Approved for building.
 Roadmap: `docs/2026-10-18-worthwise-product-roadmap.md`, Phase 2, plus the direction update of
 2026-11-29 in the same file. This is project 1 of 4 in that update.
 
@@ -29,7 +29,7 @@ the reports their project access allows. Each member can read reports in their o
 1. Open Reports, pick "This financial year" and "All projects" in his own currency, and read a profit and loss and a balance sheet that agree with each other.
 2. Switch to "Project currency" and see each project side by side in its own currency.
 3. Switch to "As entered" and see the figures in the currencies the entries were made in, with no conversion.
-4. Enter a transaction in a currency other than its project's, with the exchange rate he actually got.
+4. Enter a transaction in a currency other than its project's by choosing the currency; the rate comes from the rates table.
 5. Click any figure and see the ledger entries behind it.
 6. Post a refund and see spending go down, not up.
 
@@ -53,7 +53,7 @@ the reports their project access allows. Each member can read reports in their o
 7. Fix every defect in section 2, including the Accounts tab heading totals.
 8. A small screen to view and add exchange rates, because none exists today.
 9. Three ways to view any report: as entered, in project currency, or in the reader's own currency (or any other).
-10. An exchange rate on each transaction whose currency differs from its project's.
+10. Exchange rates maintained once, in a rates table with "valid from" dates; a posted entry keeps the amount converted from it.
 11. No country or currency treated as special anywhere in the product.
 
 ## 4. Non-goals
@@ -111,18 +111,29 @@ project's currency.
 
 **Three currencies matter for any entry:**
 
-- **Transaction currency:** the currency the entry was made in.
+- **Transaction currency:** the currency the entry was made in. The user picks it on the entry form, pre-filled with the project's currency. It is the only currency input.
 - **Project currency:** the base currency of the entry's project. Every project has one (section 11).
-- **Reader's currency:** the currency a member chooses to read reports in, normally that of the country they live in. It is saved per member and defaults to the household base currency.
+- **Reader's currency:** the currency a member chooses to read reports in. It is saved per member and defaults to the household base currency.
 
-**Transaction rate.** When a transaction's currency differs from its project's currency, the
-transaction carries its own rate from transaction currency to project currency.
+**Rates table.** Every rate is maintained in one table, each with a "valid from" date, like SAP
+table TCURR. A rate applies from that date until a newer one for the same pair. Owners and admins
+maintain it. Nobody types a rate on a transaction.
 
-- The entry form shows the rate field only in that case. It is pre-filled from the rates table (latest rate on or before the entry date) and the user can overwrite it with the rate they actually got. The form shows the resulting amount in project currency.
-- A rate is required to post such an entry. A draft may be saved without one.
-- The rate is part of the entry. It follows the same rules as the entry's other fields: editable on a draft, changed on a posted entry only through Correct, frozen by the lock date.
-- Saving a transaction rate also adds it to the household rates table for that pair and date when the household has no rate for that pair and date yet. This keeps closing rates available for users who only ever enter rates on transactions (*my call*). This applies to any member who may post the entry, including editors. It only fills a gap and never replaces an existing rate, so it does not conflict with the owner-and-admin rule in section 12.
-- Entries posted before this change have no transaction rate. The engine uses the rates table for them (see "Movement value" below).
+**Rate lookup** for a pair on a date:
+1. Take the rates with "valid from" on or before the date.
+2. Household rates beat global ones.
+3. Between the direct pair and the inverse pair, the more recent "valid from" wins; on the same date, direct wins.
+4. When neither exists, convert through the household base currency, each leg by the same rules.
+
+**The converted amount is kept.** When an entry is posted whose currency differs from its
+project's, the server looks up the rate on the entry's date and stores it on the entry
+(`project_rate`). Later changes to the rates table do not change that entry's project-currency
+amount. To change it, use Correct, which looks the rate up again.
+
+- Posting is refused when no rate exists; the message names the pair and the date. A draft needs none.
+- A reversal copies the original's stored rate, so the two cancel exactly. If the original has none (posted before this change), the reversal stores the rate for the original's date.
+- Opening entries and CSV import follow the same rule. An import with any row lacking a rate is refused as a whole and lists those rows.
+- Entries posted before this change have no stored rate. They convert by the rates table on their date until corrected.
 
 **Currency view.** Every report is requested in one of these views:
 
@@ -134,36 +145,26 @@ transaction carries its own rate from transaction currency to project currency.
 | Another currency | Everything converted into any currency the reader picks from the catalog |
 
 In "As entered" and in "Project currency" with differing currencies, the Columns and Compare
-filters are not available, because the columns are already taken by currencies or projects.
+filters are not available, because the columns are already taken. Tables show every column.
+Charts and headline figures show one column, chosen from a picker.
 
 **Movement value** (income, expenses and every other movement within a period):
 
-1. From transaction currency to project currency: by the transaction rate. If the entry has none, by the rates table on the entry's date.
-2. From project currency to the target currency, when they differ: by the rates table on the entry's date.
-
-So a figure in project currency never changes once the entry is posted with its rate, and the
-reader's-currency figure is always the project-currency figure times one table rate.
+1. If the target currency is the transaction currency, the original amount.
+2. Otherwise convert to project currency by the stored rate (or the rates table on the entry's date when there is none).
+3. If the target is not the project currency, convert from project currency to the target by the rates table on the entry's date.
 
 **Closing value** (balances of asset and liability accounts as of a date): the balance held in
 each transaction currency, converted to the target currency by the rates table on that date.
 
-**Rates table lookup:** as in `app/services/fx.py`: the latest rate on or before the date,
-household rates before global ones, direct pair before the inverse. One addition: when neither
-exists, convert through the household base currency, each leg by the same lookup.
+**Missing rate: no currency is ever dropped.** When a report needs any rate that is not in the
+table, it shows no figures at all. It lists each missing pair with the date a rate is needed from,
+and links to the rates table. A zero balance needs no rate. "As entered" needs no rates, so it
+always works. There is no fallback to a later rate.
 
-**Missing rate:** a transaction currency is left out of the whole report, on every row and in
-every total, when any rate the report needs for it is missing. Leaving out the whole currency
-keeps the remaining figures tied to each other.
-
-- The report still loads. Its response is marked incomplete and lists each currency left out, with the earliest date a rate is needed for.
-- The screen shows a warning banner: which currencies are left out, the date to enter a rate for, and a link to the exchange rates screen.
-- An incomplete report never shows a "Balanced" tick.
-- There is no fallback to a later rate. This replaces today's silent fallback (*my call*).
-- "As entered" never needs a rate, so it is never incomplete.
-
-**What a rate change restates.** Changing the rates table changes closing values and
-reader's-currency figures in past reports. It does not change project-currency movement figures
-of entries that carry a transaction rate. `Transaction.fx_rate_id` is not used by reports.
+**What a rate change restates.** Closing values and reader's-currency figures of past reports,
+and entries posted before this change. It does not change the project-currency movement figures
+of entries with a stored rate. `Transaction.fx_rate_id` is not used.
 
 ### 7.4 Account tree and depth
 
@@ -330,32 +331,34 @@ gets its own endpoint and view, built on the engine.
 One migration, `0009`:
 
 - `account.is_cash` boolean, default false. Set to true for each household's seeded `1100 Cash & Bank` account. New households get it from the seed. The account form shows a "Cash or bank account" checkbox on asset accounts; a sub-account under a cash account is cash without needing the box.
-- `household.fiscal_year_start_month` small integer 1 to 12, default 1, for every household. No default depends on country or currency.
-- `project.base_currency` becomes required. Existing projects without one get their household's base currency. Creating a project asks for its currency, pre-filled with the household base currency.
-- A transaction rate column on `transaction`: transaction currency to project currency, greater than zero, empty when the two currencies are the same or the entry predates this change.
-- A reader's-currency column on `household_member`, empty meaning "use the household base currency".
+- `household.fiscal_year_start_month` small integer 1 to 12, empty until set; empty means January.
+- `household.base_currency` may be empty: a new organisation has none until its owner picks one. Existing organisations keep theirs.
+- `project.base_currency` becomes required. Existing projects without one get their household's base currency. A request without one gets the household's.
+- `transaction.project_rate`: the stored rate from transaction currency to project currency, greater than zero, empty for drafts, same-currency entries and entries that predate this change.
+- `household_member.report_currency`: the reader's currency, empty meaning the household base currency.
+- The currency catalog is completed with every active ISO 4217 currency and its decimals. The seed carries the same list. Unknown currency codes are rejected everywhere they are entered.
 
-**Project currency cannot change once the project has posted entries** (*my call*). The server
-refuses it, because every transaction rate in the project points at that currency.
+No new tables. Row-level security is unchanged.
 
-**Currency catalog.** The builder checks that the `currency` table holds every active ISO 4217
-currency with its number of decimals, and adds the missing ones in the migration.
-
-No new tables. Row-level security is unchanged because every column sits on a table that already
-has it.
+**Project currency cannot change once the project has posted entries.** The server refuses it,
+because stored rates point at that currency.
 
 ## 12. Other changes this project includes
 
-- **Accounts tab balances.** An account whose posted lines are all in one currency shows its balance in that currency. A heading or account that mixes currencies shows the equivalent in the reader's currency at today's closing rate, marked "≈". If a rate is missing, it shows "mixed currencies" instead of a number.
-- **Transaction entry form.** Gains the rate field described in 7.3. The form's hardcoded fallback currency (`'INR'` in `TransactionForm.tsx`) is removed; the currency always comes from the chosen project.
-- **Project form.** Shows and requires the project's currency (section 11).
-- **Exchange rates screen.** A list of rates by currency pair and date, and a form to add one (from, to, date, rate). The date can be in the past, so rates can be entered for entries that already exist. It opens from the Reports screen and from the missing-rate banner.
-  - Every member can view rates. Only owners and admins can add, change or delete them, checked in the backend the same way the lock date checks its caller's role. Today any member can post a rate; that is closed.
-  - Saving a rate for a pair and date that already has a household rate replaces it. Today that fails with a database error.
-  - A household rate can be deleted.
-  - Global rates are shown as read-only. A household overrides one by adding its own rate for the same pair and date.
+- **Choosing the organisation's currency.** A new organisation's owner is asked for it on first use. Until then, creating projects, posting and converted reports are refused with a message saying so. Household creation in `deps.py` stops assuming a currency. Sign-in is unchanged. The owner may change it only while the household has no posted entries.
+- **Transaction entry form.** Gains a currency picker, pre-filled with the project's currency. No rate field.
+- **Project form.** Picks the project's currency from the catalog.
+- **Accounts with a fixed currency** accept only entries in that currency. A transfer between currencies is two entries through a currency transfer account that the user creates (a cash-or-bank account with no fixed currency). An account's currency cannot be set to one that conflicts with its posted entries.
+- **Accounts tab balances.** An account whose posted lines are all in one currency shows its balance in that currency. A heading or account that mixes currencies shows the equivalent in the reader's currency at today's closing rate, marked "≈". If a rate is missing, it shows "mixed currencies".
+- **Account ledger.** When its entries are in more than one currency it shows each line's currency and hides the running balance and totals.
+- **Budgets** (the Budgets screen) are in their project's currency, and "spent" is converted into it. A budget with no project uses the organisation's currency. If a rate is missing, "spent" is not shown and the missing rate is named. Envelope Budget is unchanged and gets its own design later.
+- **No hardcoded currencies or formats** anywhere in the frontend.
+- **Exchange rates screen.** A list of rates by pair and "valid from" date, and a form to add one. Past dates are allowed. It opens from the Reports screen and from the missing-rate message.
+  - Every member can view rates. Only owners and admins can add, change or delete them. A product admin acting as the organisation counts as an owner.
+  - Saving a pair and date that already has a household rate replaces it.
+  - A household rate can be deleted. Global rates are read-only; a household overrides one with its own rate.
   - Every add, change and delete is written to the audit log with the old and new value.
-- **Old report endpoints.** `/reports/net-worth`, `/reports/cash-flow` and `/reports/spending` are replaced. Nothing outside this repository calls them, so their response shapes may change. The tests in `backend/tests/integration/test_member_access.py` that cover report clamping and R23 are updated to the new shapes and must keep asserting the same access rules.
+- **Old report endpoints.** `/reports/net-worth`, `/reports/cash-flow` and `/reports/spending` are replaced. Tests of report clamping and R23 move to the new shapes and keep asserting the same access rules.
 
 ## 13. Constraints
 
@@ -368,17 +371,16 @@ has it.
 
 ## 14. Exact definitions
 
-Sections 7 to 9 describe behaviour. This section fixes the arithmetic. "Target currency" is the
-currency a figure is shown in: the reader's or another chosen currency, or the project's
-currency in the "Project currency" view. In "As entered" nothing is converted.
+"Target currency" is the currency a figure is shown in. In "As entered" nothing is converted.
 
-- **Movement value of a line:** its signed amount, converted to project currency by the transaction rate (or, when the entry has none, the rates table on the entry's date), then to the target currency by the rates table on the entry's date when the two differ.
+- **Movement value of a line:** its signed amount, converted as in 7.3 "Movement value".
 - **Movement-value balance of an account as of date D:** the sum of the movement values of every counted line dated on or before D.
 - **Closing-value balance of an account as of date D:** group the counted lines dated on or before D by transaction currency, sum the signed amounts in each currency, convert each sum to the target currency by the rates table on D, and add the results.
 - **Period movement of an account:** the sum of the movement values of counted lines dated within the period.
 - **Trial balance columns:** an account's movement-value balance goes in the column of its normal side when positive, and in the opposite column, as a positive number, when negative.
 - **Cash movement of a non-cash line:** for a debit line, a cash outflow of its amount; for a credit line, a cash inflow of its amount, at movement value.
 - **Financial year containing date D:** starts on the first day of the household's start month on or before D.
+- **All time:** from the first entry up to today.
 
 Where sections 8.1 to 8.5 say "movement rates" or "closing rate", they mean movement value and
 closing value as defined here.
@@ -402,7 +404,7 @@ Each is an automated test unless marked manual.
 4. Profit and loss net for "All time" equals the balance sheet's two surplus rows added together.
 5. Cash flow: opening cash plus movements plus exchange difference equals closing cash, and closing cash equals the balance sheet's cash accounts.
 6. "By project" columns add up to the Total column on profit and loss and on the balance sheet.
-7. With a rate missing for one currency (movement rate missing while a closing rate exists, and the reverse), the report loads, is marked incomplete, names the currency and the date needed, leaves that currency out of every row and total, and shows no "Balanced" tick. The remaining figures still satisfy checks 2 to 5.
+7. With a needed rate missing (movement rate missing while a closing rate exists, and the reverse), the report shows no figures, is marked incomplete, names each missing pair and the date needed, and shows no "Balanced" tick. After the rate is added it shows every currency. "As entered" works throughout.
 8. A member without shadow visibility gets totals built from primary amounts only, in every report they can open and in every export. An owner with "primary amounts only" on gets the same figures.
 9. Access: a restricted member gets 403 on trial balance, balance sheet, cash flow statement and net worth; gets clamped figures on the others; and gets an empty report when asking only for a project they lack.
 10. Net worth over a 365-day range issues a fixed number of queries, asserted in the test, not one per day.
@@ -412,15 +414,20 @@ Each is an automated test unless marked manual.
 14. Exchange rates: a viewer or editor cannot add, change or delete a rate; an owner can; saving the same pair and date twice replaces the rate; each change appears in the audit log.
 15. An amount converts through the household base currency when no direct or inverse rate exists for the pair.
 16. Currency views: "As entered" shows one column per transaction currency, no cross-currency total, and needs no rates. "Project currency" shows each project in its own currency, with a total only when the selected projects share a currency. "My currency" uses the member's saved currency, and two members with different saved currencies get different, correctly converted figures from the same data.
-17. Transaction rate: an entry in a currency other than its project's cannot be posted without a rate. Its project-currency figure uses that rate and does not change when the rates table changes. An older entry without a rate uses the rates table. Saving a transaction rate adds the pair and date to the rates table when absent.
+17. Stored rate: an entry in a currency other than its project's cannot be posted when the table has no rate. Once posted, its project-currency figure does not change when the table changes. A reversal cancels it exactly. An older entry without a stored rate uses the table.
 18. A project's currency cannot be changed once it has posted entries.
 19. Independence: a search of the backend and frontend source finds no hardcoded currency code or country outside tests and the currency catalog, and a new household with a base currency other than the owner's three behaves identically.
 20. Existing backend and frontend test suites pass.
+21. Rate lookup: the more recent of the direct and inverse pair wins; on the same date direct wins; household beats global.
+22. Fixed-currency account: an entry in another currency is refused on create, edit, correct, import and opening balance.
+23. A new organisation has no currency until its owner chooses one.
+24. A budget is in its project's currency and its "spent" is converted into it.
+25. The account ledger hides running balance and totals when currencies are mixed.
 
 ## 17. Clarifications from the builder check (all *my calls*)
 
 1. **Drill-down is a new report-aware endpoint and view,** not the existing ledger, because the ledger cannot match a converted, primary-only or cash-only figure (10.1).
-2. **A currency with any missing rate is left out of the whole report,** so a missing movement rate cannot hide inside "Exchange difference" (7.3).
+2. **Superseded by section 19:** a report with any missing rate shows no figures.
 3. **Conversion may go through the base currency** when a direct pair is missing (7.3).
 4. **Exchange rates are owner-and-admin only to change,** can be replaced and deleted, and are audited (section 12).
 
@@ -430,55 +437,19 @@ The owner asked for these; they are his decisions, not the designer's:
 
 1. The product is independent of country and currency. The owner's three countries are an example only.
 2. Every project has a base currency.
-3. The user maintains the exchange rate of a transaction's currency, so reports can be read in transaction currency or project currency.
+3. The user maintains exchange rates, so reports can be read in transaction currency or project currency (made precise in section 19).
 4. A user can read reports in the currency of their own country.
 
-How these are met (the three currency views, the transaction rate, the reader's currency saved
-per member, and the rules in sections 7.3, 11 and 13) is the designer's proposal. These parts
-were written after the builder check and have not been through it.
+The earlier "rate on the transaction" proposal was replaced in section 19 by the rates table.
 
 ## 19. Stage 0 decisions (2026-11-29)
 
-Answered by the owner before planning. **Where this section and an earlier section disagree, this
-section wins.** The earlier sections are rewritten to match once 19.3 is answered.
+The owner answered these before planning. Sections 7.3, 11, 12, 14 and 16 are written to match.
 
-### 19.1 Exchange rates come from a master (owner's decision)
-
-- Rates are maintained in one rates table, each with a "valid from" date, like SAP table TCURR. A
-  rate applies from that date until a newer one.
-- The user enters only the transaction currency. Every conversion is worked out from the table.
-- **Removed:** the rate field on the transaction form, the user-entered rate on a transaction, and
-  the automatic adding of a transaction's rate to the table (7.3 "Transaction rate", 12, check 17).
-- **No currency is ever dropped from a report** (replaces the "Missing rate" rule in 7.3 and
-  check 7).
-
-### 19.2 Agreed proposals
-
-1. The entry form gets a currency picker, pre-filled with the project's currency.
-2. A new organisation has no base currency until its owner picks one on first use. Household
-   creation in `deps.py` stops assuming a currency; sign-in is unchanged. Existing organisations
-   keep theirs.
-3. An account with a fixed currency accepts only that currency. A transfer between currencies is
-   two entries through a currency transfer account.
-4. Opening balances use the account's currency, else the project's. CSV import has one currency
-   per file. Neither has a rate field.
-5. When the target currency is the entry's own currency, the original amount is used.
-6. Between a direct and an inverse rate, the more recent "valid from" wins; on the same date,
-   direct wins. Household rates still beat global ones.
-7. In views without a single total, tables show every column; charts and headline figures show one
-   column chosen from a picker. Drill-down takes the currency view and the column.
-8. The account ledger hides its running balance and totals when currencies are mixed.
-9. Every hardcoded currency and number format in the frontend is removed, not only the transaction
-   form's. `money.test.ts` may pass decimals and locale explicitly, with the same expected values.
-10. The full ISO 4217 list goes into the migration and the seed, and unknown codes are rejected.
-11. The financial year start is empty until set; empty means January.
-12. A project request without a currency gets the organisation's currency.
-13. "All time" ends today.
-14. Budgets are in their project's currency (owner's decision).
-15. The local `worthwise` database holds test data only.
-
-### 19.3 Open
-
-- Whether posted entries keep their converted amount when the rates table changes.
-- What a report does when a rate it needs is not in the table.
-- How far budget changes go in this project.
+1. Rates are maintained in one table with "valid from" dates, like SAP TCURR. The user enters only the transaction currency. No currency is ever dropped. (Owner.)
+2. A posted entry keeps its converted amount. (Owner.)
+3. A report needing a missing rate asks for it and shows no figures. (Owner.)
+4. Budgets are in project currencies. The Budgets screen is fixed now; Envelope Budget gets its own design later. (Owner.)
+5. Currency picker on the entry form; no default currency for a new organisation; fixed-currency accounts enforced; original amount when the target is the entry's currency; newer of direct and inverse rate wins; one column in charts of multi-column views; ledger hides totals when mixed; all hardcoded currencies removed; full ISO 4217 list; financial year empty until set; project currency defaults to the organisation's; "All time" ends today. (Proposed by the designer, accepted by the owner.)
+6. The local `worthwise` database holds test data only. Automated tests use a separate disposable database. (Owner.)
+7. The owner asked for the build to run unattended, stage by stage, without the approval stops.
