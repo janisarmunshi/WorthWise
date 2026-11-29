@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 
-from app.api.deps import RequestContext, get_context
+from app.api.deps import RequestContext, get_context, require_household
 from app.schemas.user import PreferencesUpdate, UserRead
+from app.services.currencies import assert_known_currency
 
 router = APIRouter(tags=["me"])
 
@@ -27,3 +29,23 @@ async def update_preferences(
         setattr(ctx.user, field, value)
     await ctx.db.flush()
     return UserRead.model_validate(ctx.user)
+
+
+class ReportCurrencyBody(BaseModel):
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+
+
+@router.put("/me/report-currency")
+async def set_report_currency(
+    body: ReportCurrencyBody, ctx: RequestContext = Depends(require_household)
+) -> dict[str, str | None]:
+    """The currency this member reads reports in; ``null`` follows the organisation's."""
+    if ctx.member is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="acting-as has no member preferences",
+        )
+    code = await assert_known_currency(ctx.db, body.currency) if body.currency else None
+    ctx.member.report_currency = code
+    await ctx.db.flush()
+    return {"currency": code}

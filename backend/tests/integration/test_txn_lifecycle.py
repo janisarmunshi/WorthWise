@@ -7,7 +7,7 @@ import uuid
 import pytest
 from sqlalchemy import text
 
-from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed, set_org_currency
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -20,6 +20,7 @@ async def _setup(client):
     org = uuid.uuid4()
     own = auth(dev("own", org, "owner"))
     ed = auth(signed("ed", org_id=org, org_role="editor", permissions=EDITOR_PERMS))
+    await set_org_currency(client, own)
     project = (await client.post(f"{API}/projects", json={"name": "P"}, headers=own)).json()["id"]
     assert (await client.get(f"{API}/me", headers=ed)).status_code == 200
     accounts = {a["code"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}

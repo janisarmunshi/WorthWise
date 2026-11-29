@@ -27,12 +27,15 @@ from app.schemas.import_transactions import (
     ImportPreviewResponse,
     ImportPreviewRow,
 )
+from app.services.currencies import assert_known_currency
 from app.services.headings import heading_detail, heading_ids
 from app.services.import_csv import ImportError_, parse_csv
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
+from app.services.rates import load_rate_book
 from app.services.rules import apply_rules
 from app.services.txn_audit import record, summarize
+from app.services.txn_lifecycle import assert_account_currencies
 
 router = APIRouter(tags=["import"])
 
@@ -164,8 +167,25 @@ async def confirm_import(
             detail=f"heading accounts cannot be posted to; post to a sub-account: {listing}",
         )
 
+    currency = await assert_known_currency(ctx.db, payload.currency)
+    await assert_account_currencies(ctx, accounts_by_id.keys(), currency)
+    rates: list = [None] * len(payload.rows)
+    if currency != project.base_currency:
+        book = await load_rate_book(ctx.db, ctx.household_id)
+        rates = [book.lookup(currency, project.base_currency, r.date) for r in payload.rows]
+        missing_rows = [
+            (i, r.date) for i, (r, rate) in enumerate(zip(payload.rows, rates), start=1)
+            if rate is None
+        ]
+        if missing_rows:
+            listing = ", ".join(f"row {i} ({d.isoformat()})" for i, d in missing_rows)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"no exchange rate for {currency} to {project.base_currency}: {listing}",
+            )
+
     created: list[Transaction] = []
-    for row in payload.rows:
+    for row, project_rate in zip(payload.rows, rates):
         category_account = accounts_by_id[row.account_id]
 
         # A positive amount is money in (source account debited if asset, credited if liability);
@@ -199,7 +219,8 @@ async def confirm_import(
             description=row.notes,
             counterparty=row.payee_name,
             payee_id=payee.id,
-            currency=payload.currency.upper(),
+            currency=currency,
+            project_rate=project_rate,
             status=TransactionStatus.posted,
             entered_by=ctx.user.id,
         )

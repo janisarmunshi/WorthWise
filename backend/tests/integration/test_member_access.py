@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import pytest
 
-from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed, set_org_currency
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -28,6 +28,7 @@ async def _setup(client, org=None):
     org = org or uuid.uuid4()
     own = dev("own", org, "owner")
     ed = signed("ed", org_id=org, org_role="editor", permissions=EDITOR_PERMS)
+    await set_org_currency(client, auth(own))
     a = (await client.post(f"{API}/projects", json={"name": "A"}, headers=auth(own))).json()["id"]
     b = (await client.post(f"{API}/projects", json={"name": "B"}, headers=auth(own))).json()["id"]
     accounts = (await client.get(f"{API}/accounts", headers=auth(own))).json()

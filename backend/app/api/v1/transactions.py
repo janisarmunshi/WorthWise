@@ -33,6 +33,7 @@ from app.schemas.transaction import (
     VoidBody,
 )
 from app.services import attachments as att
+from app.services.currencies import assert_known_currency
 from app.services.balances import visible_amount
 from app.services.headings import assert_posting_accounts
 from app.services.ledger_view import descendant_ids
@@ -41,13 +42,16 @@ from app.services.txn_lifecycle import (
     assert_balanced_or_422,
     assert_can_touch_amounts,
     assert_dates_unlocked,
+    assert_account_currencies,
     assert_not_reversed,
     build_lines,
     mirror_lines,
     payee_names,
     replaced_by_ids,
+    project_currency,
     require_status,
     reversed_by_ids,
+    stamp_project_rate,
     validate_payee,
     void_txn,
 )
@@ -150,6 +154,8 @@ async def create_transaction(
     await validate_payee(ctx, payload.payee_id)
     # Drafts are checked too: the lock and heading rules hold from the moment of creation.
     await assert_dates_unlocked(ctx, payload.date)
+    currency = await assert_known_currency(ctx.db, payload.currency)
+    await assert_account_currencies(ctx, [ln.account_id for ln in payload.lines], currency)
 
     txn = Transaction(
         household_id=ctx.household_id,
@@ -160,7 +166,7 @@ async def create_transaction(
         payee_id=payload.payee_id,
         reference_no=payload.reference_no,
         notes=payload.notes,
-        currency=payload.currency.upper(),
+        currency=currency,
         status=payload.status,
         entered_by=ctx.user.id,
     )
@@ -169,6 +175,7 @@ async def create_transaction(
     # Double-entry: a posted transaction must balance. Drafts may be unbalanced while editing.
     if payload.status is TransactionStatus.posted:
         assert_balanced_or_422(payload.lines)
+        await stamp_project_rate(ctx, txn)
 
     ctx.db.add(txn)
     await ctx.db.flush()
@@ -323,9 +330,11 @@ async def edit_transaction(
         if field in changes and (changes[field] is not None or field in _NULLABLE_EDIT_FIELDS):
             setattr(txn, field, changes[field])
     if changes.get("currency"):
-        txn.currency = changes["currency"].upper()
+        txn.currency = await assert_known_currency(ctx.db, changes["currency"])
     if payload.lines is not None:
         txn.lines = build_lines(payload.lines)
+    await assert_account_currencies(ctx, [ln.account_id for ln in txn.lines], txn.currency)
+    txn.project_rate = None  # a draft has none; posting looks it up
     await ctx.db.flush()
 
     details: dict = {"changed": sorted(changes)}
@@ -349,6 +358,10 @@ async def post_transaction(
     await assert_posting_accounts(
         ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in txn.lines]
     )
+    # Re-posting a posted entry must not look the rate up again.
+    if txn.status is TransactionStatus.draft:
+        await assert_account_currencies(ctx, [ln.account_id for ln in txn.lines], txn.currency)
+        await stamp_project_rate(ctx, txn)
     txn.status = TransactionStatus.posted
     await ctx.db.flush()
     await record(ctx, action="txn.post", txn=txn, details=_header_details(txn))
@@ -406,6 +419,8 @@ async def correct_transaction(
     await validate_payee(ctx, payload.payee_id)
     await assert_dates_unlocked(ctx, orig.date, payload.date)
     assert_balanced_or_422(payload.lines)
+    currency = await assert_known_currency(ctx.db, payload.currency)
+    await assert_account_currencies(ctx, [ln.account_id for ln in payload.lines], currency)
 
     new = Transaction(
         household_id=ctx.household_id,
@@ -416,7 +431,7 @@ async def correct_transaction(
         payee_id=payload.payee_id,
         reference_no=payload.reference_no,
         notes=payload.notes,
-        currency=payload.currency.upper(),
+        currency=currency,
         status=TransactionStatus.posted,
         entered_by=ctx.user.id,
         replaces_id=orig.id,
@@ -425,6 +440,7 @@ async def correct_transaction(
     )
     new.lines.extend(build_lines(payload.lines))
     att.copy_attachment_fields(orig, new)
+    await stamp_project_rate(ctx, new)
     void_txn(ctx, orig, "corrected")
     ctx.db.add(new)
     await ctx.db.flush()
@@ -495,6 +511,12 @@ async def reverse_transaction(
         is_opening=orig.is_opening,
     )
     rev.lines.extend(mirror_lines(orig))
+    # A reversal cancels its original exactly, so it carries the same rate. An older original
+    # without one is converted at its own date, which is what reports use for it.
+    if orig.project_rate is not None:
+        rev.project_rate = orig.project_rate
+    elif orig.currency != await project_currency(ctx, orig.project_id):
+        await stamp_project_rate(ctx, rev, rate_date=orig.date)
     ctx.db.add(rev)
     await ctx.db.flush()
     await record(

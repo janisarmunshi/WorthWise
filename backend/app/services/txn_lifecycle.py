@@ -9,8 +9,10 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext
+from app.models.account import Account
 from app.models.enums import EntryDirection, TransactionStatus
 from app.models.payee import Payee
+from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import TransactionLineInput
 from app.services.ledger import (
@@ -21,6 +23,7 @@ from app.services.ledger import (
     compute_split,
 )
 from app.services.locks import assert_unlocked, get_lock_date
+from app.services.rates import RateBook, load_rate_book
 
 
 def has_hidden_amounts(txn: Transaction) -> bool:
@@ -166,3 +169,63 @@ def void_txn(ctx: RequestContext, txn: Transaction, reason: str) -> None:
 def require_status(txn: Transaction, *allowed: TransactionStatus, detail: str) -> None:
     if txn.status not in allowed:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
+def no_rate_detail(base: str, quote: str, on: date) -> str:
+    return f"no exchange rate for {base} to {quote} on {on.isoformat()}; add it in Exchange rates"
+
+
+async def project_currency(ctx: RequestContext, project_id: uuid.UUID) -> str:
+    return (
+        await ctx.db.execute(
+            select(Project.base_currency).where(
+                Project.id == project_id, Project.household_id == ctx.household_id
+            )
+        )
+    ).scalar_one()
+
+
+async def stamp_project_rate(
+    ctx: RequestContext,
+    txn: Transaction,
+    *,
+    book: RateBook | None = None,
+    rate_date: date | None = None,
+) -> None:
+    """Store the entry's rate to its project currency, as the entry is posted. 422 when the rates
+    table has none. Later changes to the table never touch it."""
+    target = await project_currency(ctx, txn.project_id)
+    if txn.currency == target:
+        txn.project_rate = None
+        return
+    book = book or await load_rate_book(ctx.db, ctx.household_id)
+    on = rate_date or txn.date
+    rate = book.lookup(txn.currency, target, on)
+    if rate is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=no_rate_detail(txn.currency, target, on),
+        )
+    txn.project_rate = rate
+
+
+async def assert_account_currencies(ctx: RequestContext, account_ids, currency: str) -> None:
+    """422 when a line is on an account that holds a different, fixed currency."""
+    wrong = (
+        await ctx.db.execute(
+            select(Account)
+            .where(
+                Account.id.in_(set(account_ids)),
+                Account.household_id == ctx.household_id,
+                Account.currency.is_not(None),
+                Account.currency != currency,
+            )
+            .order_by(Account.code)
+        )
+    ).scalars().first()
+    if wrong is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"'{wrong.code} {wrong.name}' holds only {wrong.currency}; "
+            f"this entry is in {currency}",
+        )

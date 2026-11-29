@@ -6,7 +6,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.schemas.common import ORMModel
 
@@ -33,6 +33,12 @@ class ExchangeRateRead(ORMModel):
     rate: Decimal
     as_of_date: date
     source: str
+    household_id: uuid.UUID | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def is_global(self) -> bool:
+        return self.household_id is None
 
 
 class ConvertResult(BaseModel):

@@ -21,7 +21,6 @@ from app.api.deps import RequestContext
 from app.db.seed import OPENING_CODE
 from app.models.account import Account
 from app.models.enums import AccountType, EntryDirection, NormalBalance, TransactionStatus
-from app.models.household import Household
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import TransactionLineInput
@@ -29,7 +28,14 @@ from app.services.account_codes import next_child_code, next_top_level_code
 from app.services.headings import assert_posting_accounts
 from app.services.locks import assert_unlocked, get_lock_date
 from app.services.txn_audit import record, summarize
-from app.services.txn_lifecycle import assert_can_touch_amounts, build_lines, void_txn
+from app.services.txn_lifecycle import (
+    assert_account_currencies,
+    assert_can_touch_amounts,
+    build_lines,
+    project_currency,
+    stamp_project_rate,
+    void_txn,
+)
 
 OPENING_NAME = "Opening Balance"
 EQUITY_HEADING_CODE = "3000"
@@ -297,14 +303,14 @@ async def set_opening_balance(
     )
     side = normal if amount > 0 else _opposite(normal)
     value = abs(amount)
-    currency = (
-        account.currency
-        or (
-            await db.execute(
-                select(Household.base_currency).where(Household.id == ctx.household_id)
-            )
-        ).scalar_one()
+    # The account's own currency; else keep a replaced entry's (its amount was typed in it); else
+    # the project's.
+    currency = account.currency or (
+        old.currency
+        if old is not None and old.project_id == target_project
+        else await project_currency(ctx, target_project)
     )
+    await assert_account_currencies(ctx, [account.id, equity.id], currency)
     txn = Transaction(
         household_id=ctx.household_id,
         project_id=target_project,
@@ -324,6 +330,7 @@ async def set_opening_balance(
             ]
         )
     )
+    await stamp_project_rate(ctx, txn)
     db.add(txn)
     await db.flush()
     await record(

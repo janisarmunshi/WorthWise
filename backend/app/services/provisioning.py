@@ -79,12 +79,13 @@ async def create_household(
     *,
     owner: AppUser,
     name: str,
-    base_currency: str,
+    base_currency: str | None,
     auth_org_id: uuid.UUID,
 ) -> Household:
     """Create the household for authYantra org ``auth_org_id``: DEK, owner membership, COA.
 
-    ``base_currency`` is required — there is no system-wide default (see design decision).
+    ``base_currency`` is ``None`` for an organisation created on first sign-in: there is no
+    system-wide default, so the owner picks it on first use.
     ``auth_org_id`` is required and unique; a concurrent creator for the same org gets an
     ``IntegrityError`` on flush (callers wrap this in a savepoint, see ``app.api.deps``).
     The caller must have set ``app.current_user`` to ``owner.id`` (household WITH CHECK).
@@ -94,7 +95,7 @@ async def create_household(
     household = Household(
         name=name,
         owner_user_id=owner.id,
-        base_currency=base_currency.upper(),
+        base_currency=base_currency.upper() if base_currency else None,
         auth_org_id=auth_org_id,
         wrapped_dek=wrap_dek(generate_dek()),
     )
@@ -133,7 +134,7 @@ async def create_household(
     return household
 
 
-def seed_coa(session: AsyncSession, *, household_id, base_currency: str) -> None:
+def seed_coa(session: AsyncSession, *, household_id, base_currency: str | None) -> None:
     """Apply the Personal COA template to a household, wiring up parent relationships by code."""
     code_to_account: dict[str, Account] = {}
     # First pass: create all accounts (parents resolved in a second pass after flush is not

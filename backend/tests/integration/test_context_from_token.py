@@ -73,7 +73,7 @@ async def _get(client, token, **headers):
 
 
 async def _post_project(client, token, name, **headers):
-    return await client.post(f"{API}/projects", json={"name": name}, headers=auth(token, **headers))
+    return await client.post(f"{API}/projects", json={"name": name, "base_currency": "INR"}, headers=auth(token, **headers))
 
 
 async def test_app_sessions_run_as_ww_app(env):
@@ -93,7 +93,7 @@ async def test_owner_first_request_creates_household(env):
     assert r.status_code == 200, r.text
     hh = await _household(sysdb, org)
     assert hh is not None
-    assert hh.base_currency == "INR"
+    assert hh.base_currency is None  # the owner picks it on first use
     owner_id = await _scalar(sysdb, select(AppUser.id).where(AppUser.auth_subject == "own1"))
     assert hh.owner_user_id == owner_id
     m = await _member(sysdb, org, "own1")

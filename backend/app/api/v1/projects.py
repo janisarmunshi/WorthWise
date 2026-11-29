@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_household, require_permission
+from app.models.enums import TransactionStatus
 from app.models.project import Project
+from app.models.transaction import Transaction
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.services.currencies import assert_known_currency, household_currency
 
@@ -85,6 +87,24 @@ async def update_project(
         data["base_currency"] = await assert_known_currency(ctx.db, data["base_currency"])
     else:
         data.pop("base_currency", None)  # a project always keeps a currency
+    if data.get("base_currency") and data["base_currency"] != project.base_currency:
+        posted = (
+            await ctx.db.execute(
+                select(Transaction.id)
+                .where(
+                    Transaction.project_id == project.id,
+                    Transaction.status == TransactionStatus.posted,
+                    Transaction.deleted_at.is_(None),
+                )
+                .limit(1)
+            )
+        ).first()
+        if posted is not None:
+            # every stored rate in the project points at the current currency
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="a project with posted entries cannot change its currency",
+            )
     for field, value in data.items():
         setattr(project, field, value)
     await ctx.db.flush()

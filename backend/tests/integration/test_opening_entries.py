@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed, set_org_currency
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -16,6 +16,7 @@ pytestmark = pytest.mark.skipif(
 async def _setup(client, *, with_project=True):
     org = uuid.uuid4()
     own = auth(dev("own", org, "owner"))
+    await set_org_currency(client, own)
     project = None
     if with_project:
         project = (await client.post(f"{API}/projects", json={"name": "P"}, headers=own)).json()[
@@ -265,6 +266,7 @@ async def test_restricted_manager_rename_keeps_hidden_opening(env):
     client, _, _ = env
     org = uuid.uuid4()
     own = auth(dev("own", org, "owner"))
+    await set_org_currency(client, own)
     mgr = auth(
         signed(
             "mgr",
@@ -404,6 +406,7 @@ async def test_opening_edit_refuses_hidden_amounts(env):
     client, _, _ = env
     org = uuid.uuid4()
     own = auth(dev("own", org, "owner"))
+    await set_org_currency(client, own)
     perms = ["project.manage", "transaction.create", "transaction.view_shadow"]
     mgr = auth(signed("mgr", org_id=org, org_role="editor", permissions=perms))
     project = (await client.post(f"{API}/projects", json={"name": "P"}, headers=own)).json()["id"]

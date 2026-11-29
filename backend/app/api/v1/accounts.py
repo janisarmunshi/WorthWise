@@ -16,8 +16,9 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.account import Account
 from app.models.currency import Currency
-from app.models.enums import AccountType
+from app.models.enums import AccountType, TransactionStatus
 from app.models.project import Project
+from app.models.transaction import Transaction, TransactionLine
 from app.schemas.account import AccountCreate, AccountRead, AccountUpdate
 from app.schemas.ledger import LedgerResponse
 from app.services.account_codes import (
@@ -28,6 +29,7 @@ from app.services.account_codes import (
 )
 from app.services.balances import compute_account_balances, compute_opening_amounts, rollup
 from app.services.headings import heading_ids
+from app.services.currencies import assert_known_currency
 from app.services.ledger_view import account_ledger, descendant_ids
 from app.services.opening import (
     find_opening_equity_account,
@@ -235,6 +237,29 @@ async def get_account_ledger(
     )
 
 
+async def _assert_no_other_currency(ctx: RequestContext, account: Account, currency: str) -> None:
+    """An account cannot be fixed to a currency its posted entries don't use."""
+    other = (
+        await ctx.db.execute(
+            select(Transaction.currency)
+            .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+            .where(
+                TransactionLine.account_id == account.id,
+                Transaction.household_id == ctx.household_id,
+                Transaction.status == TransactionStatus.posted,
+                Transaction.deleted_at.is_(None),
+                Transaction.currency != currency,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if other is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"this account has entries in {other}; it cannot be fixed to {currency}",
+        )
+
+
 async def _household_codes(ctx: RequestContext) -> set[str]:
     """Every code in the household, inactive accounts included."""
     result = await ctx.db.execute(
@@ -289,6 +314,9 @@ async def create_account(
             detail=f"account code '{user_code}' already exists",
         )
 
+    currency = (
+        await assert_known_currency(ctx.db, payload.currency) if payload.currency else None
+    )
     for attempt in range(_MAX_CODE_ATTEMPTS):
         code = user_code or _suggest_code(parent, type_, used)
         account = Account(
@@ -299,7 +327,7 @@ async def create_account(
             subtype=payload.subtype,
             parent_account_id=payload.parent_account_id,
             normal_balance=normal_balance,
-            currency=payload.currency.upper() if payload.currency else None,
+            currency=currency,
         )
         try:
             # Savepoint: a lost race must not poison the request transaction.
@@ -392,7 +420,9 @@ async def update_account(
     if "parent_account_id" in data:
         await _assert_valid_parent(ctx, parent_account_id=data["parent_account_id"], self_id=account.id)
     if data.get("currency"):
-        data["currency"] = data["currency"].upper()
+        data["currency"] = await assert_known_currency(ctx.db, data["currency"])
+        if data["currency"] != account.currency:
+            await _assert_no_other_currency(ctx, account, data["currency"])
 
     if opening:
         await _apply_opening_change(ctx, account, opening)
