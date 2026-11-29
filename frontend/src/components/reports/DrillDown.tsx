@@ -6,6 +6,7 @@ import { wwApi, type DrillRef } from '@/lib/api'
 import type { ReportQuery } from '@/lib/reportParams'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { MissingRates } from './MissingRates'
+import { ReportTable } from './ReportTable'
 import { amount } from './format'
 
 const PAGE = 50
@@ -27,10 +28,11 @@ interface Props {
   drill: DrillRef
   title: string
   onClose: () => void
+  onDrill: (ref: DrillRef, title: string) => void
   onOpenRates: () => void
 }
 
-export function DrillDown({ query, drill, title, onClose, onOpenRates }: Props) {
+export function DrillDown({ query, drill, title, onClose, onDrill, onOpenRates }: Props) {
   return (
     <div>
       <button onClick={onClose} className="text-sm text-slate-600 flex items-center gap-1 mb-2 no-print">
@@ -40,13 +42,52 @@ export function DrillDown({ query, drill, title, onClose, onOpenRates }: Props) 
       <p className="text-xs text-slate-500 mb-2">
         {drill.basis === 'closing' || !drill.date_from ? `Up to ${drill.date_to}` : `${drill.date_from} to ${drill.date_to}`}
       </p>
-      {drill.basis === 'fx_diff' ? (
+      {drill.basis === 'surplus' ? (
+        <Surplus query={query} drill={drill} onDrill={onDrill} onOpenRates={onOpenRates} />
+      ) : drill.basis === 'fx_diff' ? (
         <ExchangeDifference query={query} drill={drill} onOpenRates={onOpenRates} />
       ) : (
-        <Entries query={query} drill={drill} onOpenRates={onOpenRates} />
+        <Entries key={JSON.stringify(drill)} query={query} drill={drill} onOpenRates={onOpenRates} />
       )}
     </div>
   )
+}
+
+/** Income and expenses behind a surplus row, for that column's dates, project or currency. */
+function Surplus({
+  query, drill, onDrill, onOpenRates,
+}: {
+  query: ReportQuery
+  drill: DrillRef
+  onDrill: (ref: DrillRef, title: string) => void
+  onOpenRates: () => void
+}) {
+  const k = useOrgKey()
+  const p = {
+    date_from: drill.date_from ?? undefined,
+    date_to: drill.date_to,
+    currency_view: query.currency_view,
+    currency: query.currency,
+    project_ids: drill.project_id ? [drill.project_id] : query.project_ids,
+    primary_only: query.primary_only,
+    columns: 'total',
+    compare: 'none',
+  }
+  const q = useQuery({ queryKey: k('report', 'profit-loss', p), queryFn: () => wwApi.getReport('profit-loss', p) })
+  if (q.isLoading) return <p className="text-sm text-slate-500">Loading…</p>
+  if (q.isError || !q.data) return <p className="text-sm text-rose-600">Could not load income and expenses.</p>
+  if (!q.data.complete) return <MissingRates missing={q.data.missing_rates} onOpenRates={onOpenRates} />
+  let report = q.data
+  if (drill.txn_currency) {
+    // as entered: only the clicked currency's column
+    const i = report.columns.findIndex((c) => c.key === drill.txn_currency)
+    report = {
+      ...report,
+      columns: i < 0 ? [] : [report.columns[i]],
+      rows: i < 0 ? [] : report.rows.map((r) => ({ ...r, values: [r.values[i]], drill: [r.drill[i]] })),
+    }
+  }
+  return <ReportTable report={report} onDrill={onDrill} />
 }
 
 function Entries({ query, drill, onOpenRates }: { query: ReportQuery; drill: DrillRef; onOpenRates: () => void }) {

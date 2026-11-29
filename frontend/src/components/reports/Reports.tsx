@@ -84,12 +84,6 @@ export function Reports() {
   const params = { ...flowQuery, ...extra }
 
   const open = (ref: DrillRef, title: string) => {
-    if (ref.basis === 'surplus') {
-      // a surplus row opens income and expenses for its own dates
-      change({ preset: 'custom', from: ref.date_from ?? '', to: ref.date_to, columns: 'total', compare: 'none' })
-      setChosen('profit-loss')
-      return
-    }
     scroll.current = window.scrollY
     setDrill({ ref, title })
   }
@@ -121,11 +115,14 @@ export function Reports() {
         <ExchangeRates />
       ) : (
         <>
-          {settings.data && settings.data.fiscal_year_start_month === null && canSetUp && (
-            <div className="mb-3 text-sm bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap no-print">
-              When does your financial year start?
+          {settings.data && canSetUp && !drill && (
+            <div
+              className={`mb-3 text-sm flex items-center gap-2 flex-wrap no-print ${settings.data.fiscal_year_start_month === null ? 'bg-sky-50 border border-sky-200 rounded-lg px-3 py-2' : 'text-xs text-slate-500'}`}
+            >
+              {settings.data.fiscal_year_start_month === null ? 'When does your financial year start?' : 'Financial year starts in'}
               <select
-                defaultValue=""
+                aria-label="Financial year start month"
+                value={settings.data.fiscal_year_start_month ?? ''}
                 onChange={(e) => e.target.value && saveFiscal.mutate(Number(e.target.value))}
                 className="text-sm border border-slate-300 rounded-lg px-2 py-1 bg-white"
               >
@@ -137,7 +134,7 @@ export function Reports() {
             </div>
           )}
           {drill ? (
-            <DrillDown query={query} drill={drill.ref} title={drill.title} onClose={close} onOpenRates={openRates} />
+            <DrillDown query={query} drill={drill.ref} title={drill.title} onClose={close} onDrill={open} onOpenRates={openRates} />
           ) : (
             <>
               <FilterBar
@@ -307,7 +304,15 @@ function Body({
             )}
           </p>
         )}
-        {series && <NetWorthChart series={series} currency={series.currency} />}
+        {series && (
+          <NetWorthChart
+            series={series}
+            currency={series.currency}
+            assets={report.rows.find((r) => r.key === 'total:asset')?.drill[endIndex]}
+            liabilities={report.rows.find((r) => r.key === 'total:liability')?.drill[endIndex]}
+            onDrill={onDrill}
+          />
+        )}
         <ReportTable report={report} onDrill={onDrill} hide={(r) => r.key === 'net_worth_pct'} />
       </>
     )
@@ -318,10 +323,10 @@ function Body({
       {(viewKey === 'spending' || viewKey === 'income') && (
         <>
           <CategoryBars report={report} column={column} onDrill={onDrill} />
-          <MonthlyTrend report={report} column={column} />
+          <MonthlyTrend report={report} column={column} onDrill={onDrill} />
         </>
       )}
-      <ReportTable report={report} onDrill={onDrill} />
+      <ReportTable report={report} onDrill={onDrill} collapsible={viewKey === 'spending' || viewKey === 'income'} />
       {(viewKey === 'spending' || viewKey === 'income') && report.shares && Object.keys(report.shares).length > 0 && (
         <p className="text-xs text-slate-500 mt-2">
           Largest shares:{' '}

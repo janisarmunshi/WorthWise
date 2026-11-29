@@ -1,17 +1,29 @@
+import { useState } from 'react'
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
+import { visibleRows } from '@/lib/rows'
 import { cellText, columnHeading } from './format'
 
 interface Props {
   report: ReportData
   onDrill: (ref: DrillRef, title: string) => void
-  /** Replaces the label of the total rows etc. is not needed; hides rows. */
+  /** Rows to leave out of the table. */
   hide?: (row: ReportRow) => boolean
+  /** Headings below the top level start closed and open on click. */
+  collapsible?: boolean
 }
 
 const STRONG = new Set(['total', 'computed'])
 
-export function ReportTable({ report, onDrill, hide }: Props) {
-  const rows = report.rows.filter((r) => !hide?.(r))
+export function ReportTable({ report, onDrill, hide, collapsible }: Props) {
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const all = report.rows.filter((r) => !hide?.(r))
+  const rows = collapsible ? visibleRows(all, open) : all
+  const toggle = (key: string) =>
+    setOpen((s) => {
+      const next = new Set(s)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
   // one table body per section, so printing breaks the page between sections
   const sections: ReportRow[][] = []
   for (const row of rows) {
@@ -36,7 +48,13 @@ export function ReportTable({ report, onDrill, hide }: Props) {
           {section.map((row) => (
             <tr key={row.key} className={`border-b border-slate-100 hover:bg-slate-50 ${STRONG.has(row.kind) ? 'font-semibold border-slate-300' : ''}`}>
               <td className={`py-1 pr-2 ${row.has_children ? 'font-medium' : ''} ${row.kind === 'direct' ? 'italic text-slate-500' : ''}`} style={{ paddingLeft: (row.depth - 1) * 16 }}>
-                {row.label}
+                {collapsible && row.has_children && row.depth > 1 ? (
+                  <button onClick={() => toggle(row.key)} aria-expanded={open.has(row.key)} className="hover:text-emerald-700">
+                    {open.has(row.key) ? '▾' : '▸'} {row.label}
+                  </button>
+                ) : (
+                  row.label
+                )}
               </td>
               {report.columns.map((c, i) => {
                 const text = cellText(report, row, i)

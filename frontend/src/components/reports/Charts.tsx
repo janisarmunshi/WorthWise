@@ -2,6 +2,7 @@ import {
   Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, LineChart, ResponsiveContainer, Sankey, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
+import { balanceFlow, type FlowItem } from '@/lib/flow'
 import { amount } from './format'
 
 // First three slots of the data-viz reference palette: distinct for every colour-vision type.
@@ -25,7 +26,23 @@ function Frame({ title, height = 260, children }: { title: string; height?: numb
   )
 }
 
-export function NetWorthChart({ series, currency }: { series: NonNullable<ReportData['series']>[number]; currency: string | null }) {
+interface NetWorthChartProps {
+  series: NonNullable<ReportData['series']>[number]
+  currency: string | null
+  /** The table row of that side's total, whose drill link names the filters to use. */
+  assets?: DrillRef | null
+  liabilities?: DrillRef | null
+  onDrill: (ref: DrillRef, title: string) => void
+}
+
+export function NetWorthChart({ series, currency, assets, liabilities, onDrill }: NetWorthChartProps) {
+  const point = (ref: DrillRef | null | undefined, name: string) => ({
+    r: 5,
+    cursor: ref ? 'pointer' : undefined,
+    onClick: (_: unknown, item: { payload?: { date: string } }) => {
+      if (ref && item.payload) onDrill({ ...ref, date_to: item.payload.date }, `${name} on ${item.payload.date}`)
+    },
+  })
   const data = series.points.map((p) => ({
     date: p.date, assets: Number(p.assets), liabilities: Number(p.liabilities), netWorth: Number(p.net_worth),
   }))
@@ -37,8 +54,8 @@ export function NetWorthChart({ series, currency }: { series: NonNullable<Report
         <YAxis tick={AXIS} tickFormatter={tick} width={56} />
         <Tooltip formatter={tip(currency)} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
-        <Line name="Assets" dataKey="assets" stroke={BLUE} strokeWidth={2} dot={false} />
-        <Line name="Liabilities" dataKey="liabilities" stroke={ORANGE} strokeWidth={2} strokeDasharray="6 3" dot={false} />
+        <Line name="Assets" dataKey="assets" stroke={BLUE} strokeWidth={2} dot={false} activeDot={point(assets, 'Assets') as never} />
+        <Line name="Liabilities" dataKey="liabilities" stroke={ORANGE} strokeWidth={2} strokeDasharray="6 3" dot={false} activeDot={point(liabilities, 'Liabilities') as never} />
         <Line name="Net worth" dataKey="netWorth" stroke={AQUA} strokeWidth={2} dot={false} />
       </LineChart>
     </Frame>
@@ -115,7 +132,13 @@ export function CategoryBars({
   )
 }
 
-export function MonthlyTrend({ report, column }: { report: ReportData; column: number }) {
+export function MonthlyTrend({
+  report, column, onDrill,
+}: {
+  report: ReportData
+  column: number
+  onDrill: (ref: DrillRef, title: string) => void
+}) {
   const col = report.columns[column]
   const key = col?.key ?? 'total'
   const monthly = report.monthly ?? []
@@ -124,6 +147,23 @@ export function MonthlyTrend({ report, column }: { report: ReportData; column: n
     .map((m) => ({ month: m.month, value: Number(m.amount) }))
   const currency = col?.currency ?? report.currency
   if (data.length < 2) return null
+  // the total row's link, narrowed to the clicked month
+  const total = report.rows.find((r) => r.key.startsWith('total:'))?.drill[column]
+  const open = (item: { payload?: { month: string } }) => {
+    const month = item.payload?.month
+    if (!total || !month) return
+    const [y, m] = month.split('-').map(Number)
+    const first = `${month}-01`
+    const last = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+    onDrill(
+      {
+        ...total,
+        date_from: total.date_from && total.date_from > first ? total.date_from : first,
+        date_to: total.date_to < last ? total.date_to : last,
+      },
+      `Total — ${month}`,
+    )
+  }
   return (
     <Frame title={`By month${currency ? ` (${currency})` : ''}`} height={200}>
       <BarChart data={data} margin={{ left: 8, right: 8 }}>
@@ -131,26 +171,20 @@ export function MonthlyTrend({ report, column }: { report: ReportData; column: n
         <XAxis dataKey="month" tick={AXIS} minTickGap={16} />
         <YAxis tick={AXIS} tickFormatter={tick} width={56} />
         <Tooltip formatter={tip(currency)} />
-        <Bar name="Amount" dataKey="value" fill={BLUE} radius={[4, 4, 0, 0]} />
+        <Bar name="Amount" dataKey="value" fill={BLUE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={open as never} />
       </BarChart>
     </Frame>
   )
 }
 
-interface FlowSide {
-  label: string
-  value: number
-  ref: DrillRef | null
-}
+type FlowSide = FlowItem<DrillRef>
 
 /** The top level under a section's single root account, for the flow diagram. */
 function flowSide(report: ReportData, section: string, column: number): FlowSide[] {
   const rows = report.rows.filter((r) => r.section === section && (r.kind === 'account' || r.kind === 'direct'))
   const roots = rows.filter((r) => r.depth === 1)
   const chosen = roots.length === 1 && rows.some((r) => r.depth === 2) ? rows.filter((r) => r.depth === 2) : roots
-  return chosen
-    .map((r) => ({ label: r.label, value: Number(r.values[column]), ref: r.drill[column] }))
-    .filter((s) => s.value > 0)
+  return chosen.map((r) => ({ label: r.label, value: Number(r.values[column]), ref: r.drill[column] }))
 }
 
 /** Income sources into total income, out to spending categories and what was saved. */
@@ -162,17 +196,14 @@ export function FlowDiagram({
   onDrill: (ref: DrillRef, title: string) => void
 }) {
   const currency = report.columns[column]?.currency ?? report.currency
-  const sources = flowSide(report, 'income', column)
-  const targets = flowSide(report, 'expense', column)
-  const sum = (s: FlowSide[]) => s.reduce((t, x) => t + x.value, 0)
-  const income = sum(sources)
-  const spent = sum(targets)
-  if (!income && !spent) return <p className="text-sm text-slate-500">No income or spending in this period.</p>
-  if (spent > income) sources.push({ label: 'From savings', value: spent - income, ref: null })
-  if (income > spent) targets.push({ label: 'Saved', value: income - spent, ref: null })
+  const { sources, targets } = balanceFlow(flowSide(report, 'income', column), flowSide(report, 'expense', column))
+  if (!sources.length || !targets.length) {
+    return <p className="text-sm text-slate-500">No income or spending in this period.</p>
+  }
+  const through = sources.reduce((t, x) => t + x.value, 0)
 
   const hub = sources.length
-  const nodes = [...sources, { label: 'Income', value: Math.max(income, spent), ref: null }, ...targets]
+  const nodes = [...sources, { label: 'Money in', value: through, ref: null }, ...targets]
   const links = [
     ...sources.map((s, i) => ({ source: i, target: hub, value: s.value })),
     ...targets.map((t, i) => ({ source: hub, target: hub + 1 + i, value: t.value })),
