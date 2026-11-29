@@ -110,7 +110,8 @@ export function CategoryBars({
   const roots = accounts.filter((r) => r.depth === minDepth)
   const shown = roots.length === 1 && roots[0].has_children ? accounts.filter((r) => r.depth === minDepth + 1) : roots
   const data = shown
-    .map((r) => ({ label: r.label, value: Number(r.values[column]), ref: r.drill[column] }))
+    // never name a data key "ref": Recharts spreads data onto the SVG element, where it means a React ref
+    .map((r) => ({ label: r.label, value: Number(r.values[column]), link: r.drill[column] }))
     .filter((d) => d.value !== 0)
     .sort((a, b) => b.value - a.value)
   if (!data.length) return null
@@ -123,8 +124,8 @@ export function CategoryBars({
         <Tooltip formatter={tip(currency)} />
         <Bar
           name="Amount" dataKey="value" fill={BLUE} radius={[0, 4, 4, 0]} cursor="pointer"
-          onClick={((item: { payload?: { ref: DrillRef | null; label: string } }) => {
-            if (item.payload?.ref) onDrill(item.payload.ref, item.payload.label)
+          onClick={((item: { payload?: { link: DrillRef | null; label: string } }) => {
+            if (item.payload?.link) onDrill(item.payload.link, item.payload.label)
           }) as never}
         />
       </BarChart>
