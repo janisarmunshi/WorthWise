@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 import { localToday } from '@/lib/dates'
+import { CurrencySelect } from '@/components/CurrencySelect'
 
 export function Instruments() {
   const qc = useQueryClient()
@@ -13,7 +14,7 @@ export function Instruments() {
   const [name, setName] = useState('VPS')
   const [kind, setKind] = useState('vps')
   const [provider, setProvider] = useState('DigitalOcean')
-  const [currency, setCurrency] = useState('INR')
+  const [currency, setCurrency] = useState('')
   const [amount, setAmount] = useState('1499')
   const [startDate, setStartDate] = useState(localToday())
   const [endDate, setEndDate] = useState('')
@@ -36,7 +37,7 @@ export function Instruments() {
       setName('VPS')
       setKind('vps')
       setProvider('DigitalOcean')
-      setCurrency('INR')
+      setCurrency('')
       setAmount('1499')
       setDetails('{"host":"demo.worthwise.local","size":"2 vCPU"}')
       qc.invalidateQueries({ queryKey: k('instruments') })
@@ -61,7 +62,7 @@ export function Instruments() {
           <input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="Kind (vps/domain/loan/...)" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
           <input value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="Provider" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
           <div className="grid grid-cols-2 gap-2">
-            <input value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="Currency" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+            <CurrencySelect value={currency} onChange={setCurrency} />
             <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
           </div>
           <div className="grid grid-cols-2 gap-2">

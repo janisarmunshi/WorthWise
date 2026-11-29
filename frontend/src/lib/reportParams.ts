@@ -1,0 +1,90 @@
+import { localToday } from './dates'
+import { periodRange, type Preset } from './periods'
+
+export type CurrencyView = 'entered' | 'project' | 'mine' | 'other'
+export type Compare = 'none' | 'previous' | 'year'
+export type Columns = 'total' | 'month' | 'quarter' | 'year' | 'project'
+
+export interface ReportFilters {
+  preset: Preset
+  /** Used when the preset is "custom". */
+  from: string
+  to: string
+  compare: Compare
+  columns: Columns
+  /** Empty = every project. */
+  projects: string[]
+  view: CurrencyView
+  currency: string
+  depth: number | null
+  showZero: boolean
+  primaryOnly: boolean
+}
+
+export const DEFAULT_FILTERS: ReportFilters = {
+  preset: 'this-fy',
+  from: '',
+  to: '',
+  compare: 'none',
+  columns: 'total',
+  projects: [],
+  view: 'mine',
+  currency: '',
+  depth: null,
+  showZero: false,
+  primaryOnly: false,
+}
+
+interface ProjectLike {
+  id: string
+  base_currency?: string | null
+}
+
+/** True when the view shows one column per currency or per project, with no total across them. */
+export function hasNoSingleTotal(view: CurrencyView, projects: ProjectLike[], selected: string[]): boolean {
+  if (view === 'entered') return true
+  if (view !== 'project') return false
+  const chosen = selected.length ? projects.filter((p) => selected.includes(p.id)) : projects
+  return new Set(chosen.map((p) => p.base_currency)).size > 1
+}
+
+export interface ReportQuery {
+  date_from?: string
+  date_to: string
+  currency_view: CurrencyView
+  currency?: string
+  project_ids?: string[]
+  compare: Compare
+  columns: Columns
+  depth?: number
+  show_zero?: boolean
+  primary_only?: boolean
+}
+
+export function reportQuery(
+  f: ReportFilters,
+  projects: ProjectLike[],
+  today: Date,
+  fiscalStartMonth: number,
+): ReportQuery {
+  const range =
+    f.preset === 'custom'
+      ? { from: f.from || null, to: f.to || localToday(today) }
+      : periodRange(f.preset, today, fiscalStartMonth)
+  const multi = hasNoSingleTotal(f.view, projects, f.projects)
+  const columns = multi ? 'total' : f.columns
+  const q: ReportQuery = {
+    date_to: range.to,
+    currency_view: f.view,
+    columns,
+    // comparison and split columns can't be shown together
+    compare: multi || columns !== 'total' ? 'none' : f.compare,
+  }
+  if (range.from) q.date_from = range.from
+  if (f.view === 'other' && f.currency) q.currency = f.currency
+  if (f.projects.length) q.project_ids = f.projects
+  if (f.depth) q.depth = f.depth
+  if (f.showZero) q.show_zero = true
+  if (f.primaryOnly) q.primary_only = true
+  return q
+}

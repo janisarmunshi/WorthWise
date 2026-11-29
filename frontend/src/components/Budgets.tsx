@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 import { localToday } from '@/lib/dates'
+import { formatMoney, plainDecimal } from '@/lib/money'
 
 export function Budgets() {
   const qc = useQueryClient()
@@ -13,7 +14,6 @@ export function Budgets() {
   const [projectId, setProjectId] = useState('')
   const [name, setName] = useState('Monthly Ops')
   const [kind, setKind] = useState('project')
-  const [currency, setCurrency] = useState('INR')
   const [period, setPeriod] = useState(localToday().slice(0, 7))
   const [limit, setLimit] = useState('15000')
   const [notes, setNotes] = useState('Operations envelope')
@@ -23,7 +23,6 @@ export function Budgets() {
       project_id: projectId || null,
       name,
       kind,
-      currency,
       period,
       limit_amount: Number(limit) || 0,
       notes,
@@ -31,13 +30,17 @@ export function Budgets() {
     onSuccess: () => {
       setName('Monthly Ops')
       setKind('project')
-      setCurrency('INR')
       setPeriod(localToday().slice(0, 7))
       setLimit('15000')
       setNotes('Operations envelope')
       qc.invalidateQueries({ queryKey: k('budgets') })
     },
   })
+
+  const settings = useQuery({ queryKey: k('settings'), queryFn: wwApi.orgSettings })
+  // a budget is in its project's currency; without a project, the organisation's
+  const currency =
+    projects.data?.find((p) => p.id === projectId)?.base_currency ?? settings.data?.base_currency ?? ''
 
   const rows = useMemo(() => budgets.data ?? [], [budgets.data])
 
@@ -56,7 +59,7 @@ export function Budgets() {
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Budget name" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
           <input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="Kind (project, household, savings)" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
           <div className="grid grid-cols-2 gap-2">
-            <input value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="Currency" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+            <span className="text-sm text-slate-600 border border-slate-200 bg-slate-100 rounded-lg px-2 py-1.5" title="A budget uses its project's currency">{currency || '…'}</span>
             <input value={period} onChange={(e) => setPeriod(e.target.value)} placeholder="YYYY-MM" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
           </div>
           <input value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="Limit amount" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
@@ -81,11 +84,17 @@ export function Budgets() {
                 <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{b.period}</span>
               </div>
               <div className="text-xs text-slate-500 mt-1">
-                {b.kind} · {b.currency} {b.spent} / {b.limit_amount}
+                {b.kind} · {b.currency} {b.spent === null ? '—' : formatMoney(plainDecimal(b.spent), b.currency)} / {formatMoney(plainDecimal(b.limit_amount), b.currency)}
               </div>
               {b.is_over_budget && (
                 <div className="text-[11px] font-medium text-red-600 mt-1">
-                  ⚠ Over budget by {b.currency} {(Number(b.spent) - Number(b.limit_amount)).toFixed(2)}
+                  ⚠ Over budget by {b.currency} {formatMoney((Number(b.spent) - Number(b.limit_amount)).toFixed(4), b.currency)}
+                </div>
+              )}
+              {b.missing_rates.length > 0 && (
+                <div className="text-[11px] text-amber-700 mt-1">
+                  Add exchange rates to total the spending:{' '}
+                  {b.missing_rates.map((m) => `${m.from_currency} to ${m.to_currency} from ${m.on_date}`).join('; ')}
                 </div>
               )}
               <div className="text-[11px] text-slate-500 mt-1">{b.notes ?? ''}</div>

@@ -87,6 +87,7 @@ class FiscalYearBody(BaseModel):
 async def read_settings(ctx: RequestContext = Depends(require_household)) -> dict:
     current = await household_settings(ctx.db, ctx.household_id)
     return {
+        "name": current.name,
         "base_currency": current.base_currency,
         "fiscal_year_start_month": current.fiscal_year_start_month,
         "report_currency": ctx.member.report_currency if ctx.member is not None else None,

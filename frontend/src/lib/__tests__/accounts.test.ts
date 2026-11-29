@@ -6,7 +6,8 @@ function acct(code: string, name: string, over: Partial<Account> = {}): Account 
   return {
     id: code, household_id: 'h', code, name, type: 'expense', subtype: null, parent_account_id: null,
     normal_balance: 'debit', currency: null, is_active: true, is_heading: false, system_locked: false,
-    opening_balance: '0', current_balance: '0', ...over,
+    opening_balance: '0', current_balance: '0', balance_currency: null, balance_approx: false,
+    balance_mixed: false, is_cash: false, ...over,
   }
 }
 

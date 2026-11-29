@@ -30,7 +30,7 @@ export const emptyRow = (direction: 'debit' | 'credit'): FormRow => ({
   key: newKey(), account_id: '', direction, amount: '', split_primary: '', memo: '',
 })
 
-export function emptyForm(project_id = '', currency = 'INR'): FormState {
+export function emptyForm(project_id = '', currency = ''): FormState {
   return {
     project_id, date: localToday(), currency, description: '', notes: '', payee_id: '', reference_no: '',
     status: 'posted', lines: [emptyRow('debit'), emptyRow('credit')],

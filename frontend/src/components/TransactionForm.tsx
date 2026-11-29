@@ -5,6 +5,7 @@ import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type Project, type Transaction } from '@/lib/api'
 import { AccountPicker } from '@/components/AccountPicker'
 import { formatMoney } from '@/lib/money'
+import { CurrencySelect } from '@/components/CurrencySelect'
 import {
   emptyForm, emptyRow, formFromTemplate, formTotals, templateLines, toBody, unitsToString, type FormState,
 } from '@/lib/txnForm'
@@ -51,7 +52,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const qc = useQueryClient()
   const k = useOrgKey()
   const [f, setF] = useState<FormState>(
-    () => initial ?? emptyForm(projects[0]?.id ?? '', projects[0]?.base_currency ?? 'INR'),
+    () => initial ?? emptyForm(projects[0]?.id ?? '', projects[0]?.base_currency ?? ''),
   )
   const [error, setError] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -127,7 +128,8 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   })
 
   const wantPosted = mode === 'correct' || f.status === 'posted'
-  const canSubmit = !save.isPending && !(wantPosted && !totals.balanced)
+  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced)
+  const projectCurrency = projects.find((p) => p.id === f.project_id)?.base_currency ?? ''
   const submit = () => {
     if (canSubmit) save.mutate(wantPosted ? 'posted' : 'draft')
   }
@@ -181,6 +183,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
         <input type="date" value={f.date} onKeyDown={enterAsTab} onChange={(e) => set({ date: e.target.value })} className={field} />
+        <CurrencySelect value={f.currency} onKeyDown={enterAsTab} onChange={(currency) => set({ currency })} title="Transaction currency" className={`${field} max-w-[10rem]`} />
         {mode !== 'correct' && (
           <select value={f.status} onKeyDown={enterAsTab} onChange={(e) => set({ status: e.target.value as 'draft' | 'posted' })} className={field}>
             <option value="posted">posted</option>
@@ -188,6 +191,12 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           </select>
         )}
       </div>
+
+      {projectCurrency && f.currency && f.currency !== projectCurrency && (
+        <p className="text-xs text-slate-500 mb-2">
+          Converted to {projectCurrency} with the exchange rate valid on the entry date, and kept when posted.
+        </p>
+      )}
 
       <input value={f.description} onKeyDown={enterAsTab} onChange={(e) => set({ description: e.target.value })} placeholder="Description" className={`w-full ${field} mb-2`} />
 
