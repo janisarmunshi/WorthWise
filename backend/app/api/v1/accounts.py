@@ -29,6 +29,7 @@ from app.services.account_codes import (
 )
 from app.services.balances import compute_account_balances, compute_opening_amounts, rollup
 from app.services.headings import heading_ids
+from app.services.csv_safe import safe_text
 from app.services.currencies import assert_known_currency
 from app.services.ledger_view import account_ledger, descendant_ids
 from app.services.opening import (
@@ -153,11 +154,6 @@ async def list_accounts(
     return out
 
 
-def _csv_text(value: str) -> str:
-    """Neutralise spreadsheet formulas in user text (CSV injection)."""
-    return "'" + value if value[:1] in ("=", "+", "-", "@", chr(9), chr(13)) else value
-
-
 def _csv_money(value: Decimal, places: int) -> str:
     return f"{value:.{places}f}"
 
@@ -205,21 +201,23 @@ async def get_account_ledger(
         names = dict(
             (await ctx.db.execute(select(Project.id, Project.name).where(Project.household_id == ctx.household_id))).all()
         )
-        places = 2
-        if account.currency:
-            found = (await ctx.db.execute(select(Currency.decimals).where(Currency.code == account.currency))).scalar_one_or_none()
-            places = found if found is not None else 2
+        decimals = dict((await ctx.db.execute(select(Currency.code, Currency.decimals))).all())
         out = io.StringIO()
         writer = csv.writer(out)
-        writer.writerow(LEDGER_CSV_COLUMNS)
+        extra = ["Currency"] if data.mixed_currencies else []
+        writer.writerow(LEDGER_CSV_COLUMNS + extra)
         for e in data.entries:
+            places = decimals.get(e.currency, 2)
             writer.writerow([
                 e.date.isoformat(),
-                *(_csv_text(v) for v in (
+                *(safe_text(v) for v in (
                     names.get(e.project_id, ""), e.description or "", e.payee_name or "",
                     e.reference_no or "", e.account_name, e.other_accounts,
                 )),
-                _csv_money(e.debit, places), _csv_money(e.credit, places), _csv_money(e.balance, places),
+                _csv_money(e.debit, places),
+                _csv_money(e.credit, places),
+                "" if e.balance is None else _csv_money(e.balance, places),
+                *([e.currency] if data.mixed_currencies else []),
             ])
         return StreamingResponse(
             iter([out.getvalue()]),
@@ -232,6 +230,8 @@ async def get_account_ledger(
         closing_balance=data.closing_balance,
         total_debit=data.total_debit,
         total_credit=data.total_credit,
+        currency=data.currency,
+        mixed_currencies=data.mixed_currencies,
         total_entries=data.total_entries,
         entries=data.entries,
     )

@@ -10,9 +10,11 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_household
+from app.models.currency import Currency
 from app.models.enums import AccountType
 from app.schemas.report import (
     AnalysisReport,
@@ -22,7 +24,7 @@ from app.schemas.report import (
     NetWorthReport,
     ReportResponse,
 )
-from app.services.reporting import analysis, drilldown, statements
+from app.services.reporting import analysis, drilldown, export, statements
 from app.services.reporting.columns import month_end
 from app.services.reporting.context import ReportContext, ReportParams, build_context
 
@@ -61,44 +63,83 @@ async def _context(
     return await build_context(ctx, params, balances_report=balances_report)
 
 
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def export_format(
+    format: str | None = Query(default=None, pattern="^(csv|xlsx)$"),
+) -> str | None:
+    return format
+
+
+async def _deliver(rc: ReportContext, report, fmt: str | None):
+    """The report as JSON, or as a CSV / Excel download."""
+    if fmt is None:
+        return report
+    decimals = dict((await rc.ctx.db.execute(select(Currency.code, Currency.decimals))).all())
+    name = f"{report.report}-{rc.params.date_to.isoformat()}.{fmt}"
+    if fmt == "csv":
+        body, media = export.to_csv(rc, report, decimals), "text/csv"
+    else:
+        body, media = export.to_xlsx(rc, report, decimals), XLSX
+    return Response(
+        content=body,
+        media_type=media,
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
 @router.get("/reports/trial-balance", response_model=ReportResponse)
 async def trial_balance_report(
     params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
 ):
-    return await statements.trial_balance(await _context(ctx, params, "trial balance"))
+    rc = await _context(ctx, params, "trial balance")
+    return await _deliver(rc, await statements.trial_balance(rc), fmt)
 
 
 @router.get("/reports/profit-loss", response_model=ReportResponse)
 async def profit_loss_report(
     params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
 ):
-    return await statements.profit_loss(await _context(ctx, params))
+    rc = await _context(ctx, params)
+    return await _deliver(rc, await statements.profit_loss(rc), fmt)
 
 
 @router.get("/reports/balance-sheet", response_model=ReportResponse)
 async def balance_sheet_report(
     params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
 ):
-    return await statements.balance_sheet(await _context(ctx, params, "balance sheet"))
+    rc = await _context(ctx, params, "balance sheet")
+    return await _deliver(rc, await statements.balance_sheet(rc), fmt)
 
 
 @router.get("/reports/cash-flow-statement", response_model=ReportResponse)
 async def cash_flow_statement_report(
     params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
 ):
-    return await statements.cash_flow_statement(await _context(ctx, params, "cash flow statement"))
+    rc = await _context(ctx, params, "cash flow statement")
+    return await _deliver(rc, await statements.cash_flow_statement(rc), fmt)
 
 
 @router.get("/reports/net-worth", response_model=NetWorthReport)
 async def net_worth_report(
     params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
 ):
-    return await analysis.net_worth(await _context(ctx, params, "net worth"))
+    rc = await _context(ctx, params, "net worth")
+    return await _deliver(rc, await analysis.net_worth(rc), fmt)
 
 
 @router.get("/reports/analysis", response_model=AnalysisReport)
@@ -106,9 +147,11 @@ async def analysis_report(
     kind: str = Query(default="expense", pattern="^(expense|income)$"),
     group_by: str = Query(default="category", pattern="^(category|payee|project|month)$"),
     params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
 ):
-    return await analysis.analysis(await _context(ctx, params), AccountType(kind), group_by)
+    rc = await _context(ctx, params)
+    return await _deliver(rc, await analysis.analysis(rc, AccountType(kind), group_by), fmt)
 
 
 @router.get("/reports/calendar", response_model=CalendarReport)
