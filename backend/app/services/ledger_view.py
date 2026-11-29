@@ -44,12 +44,15 @@ def descendant_ids(accounts: list[Account], root_id: uuid.UUID) -> set[uuid.UUID
 
 @dataclass
 class LedgerData:
-    opening_balance: Decimal
-    closing_balance: Decimal
-    total_debit: Decimal
-    total_credit: Decimal
+    #: balances and totals are ``None`` when the entries are in more than one currency
+    opening_balance: Decimal | None
+    closing_balance: Decimal | None
+    total_debit: Decimal | None
+    total_credit: Decimal | None
     total_entries: int
     entries: list[LedgerEntry]
+    currency: str | None = None
+    mixed_currencies: bool = False
 
 
 async def account_ledger(
@@ -85,6 +88,15 @@ async def account_ledger(
             .join(Transaction, Transaction.id == TransactionLine.transaction_id)
             .join(Account, Account.id == TransactionLine.account_id)
         )
+
+    # every line the figures are built from, the opening balance's included
+    up_to = list(base) if date_to is None else [*base, Transaction.date <= date_to]
+    currencies = (
+        (await db.execute(joined(select(Transaction.currency)).where(*up_to).distinct()))
+        .scalars()
+        .all()
+    )
+    mixed = len(currencies) > 1
 
     opening = ZERO
     if date_from is not None:
@@ -159,6 +171,7 @@ async def account_ledger(
                 Transaction.replaces_id.is_not(None),
                 Transaction.is_opening,
                 is_restricted(view),
+                Transaction.currency,
             )
         )
         .outerjoin(Payee, Payee.id == Transaction.payee_id)
@@ -183,7 +196,8 @@ async def account_ledger(
             other_accounts="Split" if r[8] > 1 else (r[9] or ""),
             debit=r[10],
             credit=r[11],
-            balance=r[12],
+            balance=None if mixed else r[12],
+            currency=r[17],
             is_reversal=r[13],
             is_replacement=r[14],
             is_opening=r[15],
@@ -191,11 +205,14 @@ async def account_ledger(
         )
         for r in (await db.execute(stmt)).all()
     ]
+    # amounts in different currencies are never added: no totals, no running balance
     return LedgerData(
-        opening_balance=opening,
-        closing_balance=opening + movement,
-        total_debit=total_debit,
-        total_credit=total_credit,
+        opening_balance=None if mixed else opening,
+        closing_balance=None if mixed else opening + movement,
+        total_debit=None if mixed else total_debit,
+        total_credit=None if mixed else total_credit,
         total_entries=total_entries,
         entries=entries,
+        currency=currencies[0] if len(currencies) == 1 else None,
+        mixed_currencies=mixed,
     )

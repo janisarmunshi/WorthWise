@@ -8,6 +8,7 @@ from decimal import Decimal
 from pydantic import BaseModel, Field
 
 from app.schemas.common import ORMModel
+from app.schemas.report import MissingRate
 
 
 class BudgetCreate(BaseModel):
@@ -16,7 +17,8 @@ class BudgetCreate(BaseModel):
     project_id: uuid.UUID | None = None
     name: str = Field(min_length=1, max_length=200)
     kind: str = Field(default="project", min_length=1, max_length=50)
-    currency: str = Field(min_length=3, max_length=3)
+    # Ignored: a budget is in its project's currency (the organisation's without a project).
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
     period: str = Field(min_length=4, max_length=7)
     limit_amount: Decimal = Field(default=Decimal("0.00"))
     notes: str | None = Field(default=None, max_length=1000)
@@ -35,11 +37,14 @@ class BudgetRead(ORMModel):
     # Actual posted spend against this budget's project + period (see app.services.budgets).
     # Not stored — computed fresh on every read, so posting a pending transaction is reflected
     # immediately on the next GET/POST /budgets. Warn-only: exceeding limit_amount never blocks.
-    spent: Decimal
+    spent: Decimal | None  # None when a needed exchange rate is missing
     is_over_budget: bool
+    missing_rates: list[MissingRate] = []
 
     @classmethod
-    def from_budget(cls, budget, *, spent: Decimal) -> BudgetRead:
+    def from_budget(
+        cls, budget, *, spent: Decimal | None, missing_rates: list[MissingRate] | None = None
+    ) -> BudgetRead:
         return cls(
             id=budget.id,
             household_id=budget.household_id,
@@ -51,5 +56,6 @@ class BudgetRead(ORMModel):
             limit_amount=budget.limit_amount,
             notes=budget.notes,
             spent=spent,
-            is_over_budget=spent > budget.limit_amount,
+            is_over_budget=spent is not None and spent > budget.limit_amount,
+            missing_rates=missing_rates or [],
         )
