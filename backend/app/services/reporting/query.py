@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models.account import Account
-from app.models.enums import AccountType, EntryDirection, NormalBalance, TransactionStatus
+from app.models.enums import AccountType, EntryDirection, TransactionStatus
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.services.balances import BalanceView, view_conditions, visible_amount
@@ -56,13 +56,14 @@ async def ledger_rows(
     by_payee: bool = False,
 ) -> list[LedgerRow]:
     """Posted lines in the caller's visible amounts, one row per account, project, currency, date,
-    stored rate and direction. Amounts are positive on the account's normal side.
+    stored rate and direction. Amounts are positive on the natural side of the account's type
+    (debit for assets and expenses, credit for the rest), so a contra account reduces its total.
 
     ``cash_account_ids`` restricts to the *other* lines of transactions that touch cash.
     """
     amount = visible_amount(view)
-    on_normal = (TransactionLine.direction == EntryDirection.debit) == (
-        Account.normal_balance == NormalBalance.debit
+    on_natural = (TransactionLine.direction == EntryDirection.debit) == (
+        Account.type.in_([AccountType.asset, AccountType.expense])
     )
     group = [
         TransactionLine.account_id,
@@ -72,11 +73,11 @@ async def ledger_rows(
         Transaction.date,
         Transaction.project_rate,
         TransactionLine.direction,
-        Account.normal_balance,
+        Account.type,
     ]
     if by_payee:
         group += [Transaction.payee_id, Transaction.counterparty]
-    signed = func.sum(case((on_normal, amount), else_=-amount))
+    signed = func.sum(case((on_natural, amount), else_=-amount))
 
     conditions = posted_conditions(household_id, view)
     conditions.append(Transaction.project_id.in_(project_ids))

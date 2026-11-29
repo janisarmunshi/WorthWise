@@ -24,8 +24,8 @@ Mode = Literal["entered", "project", "convert"]
 class LedgerRow:
     """Posted lines grouped by account, project, currency, date and stored rate.
 
-    ``amount`` is in ``currency``, signed on the account's normal side, in the caller's visible
-    amounts.
+    ``amount`` is in ``currency``, signed on the natural side of the account's type, in the
+    caller's visible amounts.
     """
 
     account_id: uuid.UUID

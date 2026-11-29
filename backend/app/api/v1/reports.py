@@ -14,8 +14,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import RequestContext, require_household
 from app.models.enums import AccountType
-from app.schemas.report import AnalysisReport, CalendarReport, NetWorthReport, ReportResponse
-from app.services.reporting import analysis, statements
+from app.schemas.report import (
+    AnalysisReport,
+    CalendarReport,
+    EntriesReport,
+    FxDifferenceReport,
+    NetWorthReport,
+    ReportResponse,
+)
+from app.services.reporting import analysis, drilldown, statements
 from app.services.reporting.columns import month_end
 from app.services.reporting.context import ReportContext, ReportParams, build_context
 
@@ -125,3 +132,55 @@ async def calendar_report(
             detail="the calendar needs a single currency",
         )
     return await analysis.calendar_report(rc)
+
+
+def entry_filter(
+    account_id: uuid.UUID | None = Query(default=None),
+    include_descendants: bool = Query(default=True),
+    account_type: str | None = Query(
+        default=None, pattern="^(asset|liability|equity|income|expense)$"
+    ),
+    basis: str = Query(default="movement", pattern="^(movement|closing|surplus|fx_diff)$"),
+    cash_only: bool = Query(default=False),
+    side: str | None = Query(default=None, pattern="^(in|out)$"),
+    payee_key: str | None = Query(default=None, max_length=210),
+    project_id: uuid.UUID | None = Query(default=None),
+    txn_currency: str | None = Query(default=None, min_length=3, max_length=3),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> drilldown.EntryFilter:
+    return drilldown.EntryFilter(
+        account_id=account_id,
+        include_descendants=include_descendants,
+        account_type=account_type,
+        basis=basis,
+        cash_only=cash_only,
+        side=side,
+        payee_key=payee_key,
+        project_id=project_id,
+        txn_currency=txn_currency,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/reports/entries", response_model=EntriesReport)
+async def report_entries(
+    params: ReportParams = Depends(report_params),
+    wanted: drilldown.EntryFilter = Depends(entry_filter),
+    ctx: RequestContext = Depends(require_household),
+):
+    # a balance or a cash movement is a balance-sheet figure, with the same access rule
+    needs_all = "this figure" if wanted.basis == "closing" or wanted.cash_only else None
+    return await drilldown.entries(await _context(ctx, params, needs_all), wanted)
+
+
+@router.get("/reports/exchange-difference", response_model=FxDifferenceReport)
+async def report_exchange_difference(
+    params: ReportParams = Depends(report_params),
+    wanted: drilldown.EntryFilter = Depends(entry_filter),
+    ctx: RequestContext = Depends(require_household),
+):
+    return await drilldown.exchange_difference(
+        await _context(ctx, params, "balance sheet"), wanted
+    )

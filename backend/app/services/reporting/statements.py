@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from decimal import Decimal
 
-from app.models.enums import AccountType, NormalBalance
+from app.models.enums import AccountType
 from app.schemas.report import DrillRef, ReportResponse
 from app.services.reporting.columns import fiscal_year_start
 from app.services.reporting.context import Col, ReportContext, clean
@@ -17,6 +17,7 @@ from app.services.reporting.tree import build_tree
 from app.services.reporting.values import ZERO
 
 TOLERANCE = Decimal("0.01")
+DEBIT_TYPES = (AccountType.asset, AccountType.expense)
 Amounts = Mapping[uuid.UUID, Decimal]
 
 
@@ -140,7 +141,7 @@ async def trial_balance(rc: ReportContext) -> ReportResponse:
         per_col.append(amounts)
 
     def split(account, value: Decimal) -> list[Decimal]:
-        debit_side = (account.normal_balance is NormalBalance.debit) == (value >= 0)
+        debit_side = (account.type in DEBIT_TYPES) == (value >= 0)
         return [abs(value), ZERO] if debit_side else [ZERO, abs(value)]
 
     lines: list[Line] = []
@@ -328,8 +329,8 @@ async def cash_flow_statement(rc: ReportContext) -> ReportResponse:
             value = rc.converter.movement(row)
             if value is None:
                 continue
-            # positive = the account's normal side; a debit takes cash, a credit brings it
-            effect = -value if by_id[row.account_id].normal_balance is NormalBalance.debit else value
+            # positive = the type's natural side; a debit takes cash, a credit brings it
+            effect = -value if by_id[row.account_id].type in DEBIT_TYPES else value
             bucket = cash_in if effect > 0 else cash_out
             bucket[row.account_id] = bucket.get(row.account_id, ZERO) + abs(effect)
         ids = set(cash_in) | set(cash_out)
