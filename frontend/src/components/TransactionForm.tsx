@@ -7,7 +7,8 @@ import { AccountPicker } from '@/components/AccountPicker'
 import { formatMoney } from '@/lib/money'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import {
-  emptyForm, emptyRow, formFromTemplate, formTotals, templateLines, toBody, unitsToString, type FormState,
+  emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, templateLines, toBody, unitsToString,
+  type FormState,
 } from '@/lib/txnForm'
 
 export type FormMode = 'new' | 'edit' | 'correct'
@@ -66,6 +67,11 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }))
   const setRow = (i: number, patch: Partial<FormState['lines'][number]>) =>
     setF((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
+  /** A typed amount is the user's own; whatever is left over moves to another line. */
+  const setAmount = (key: string, amount: string) =>
+    setF((s) => ({ ...s, lines: rebalance(s.lines.map((x) => (x.key === key ? { ...x, amount, auto: false } : x)), key) }))
+  const setDirection = (key: string, direction: 'debit' | 'credit') =>
+    setF((s) => ({ ...s, lines: rebalance(s.lines.map((x) => (x.key === key ? { ...x, direction } : x))) }))
 
   const addPayee = useMutation({
     mutationFn: () => wwApi.createPayee(newPayee.trim()),
@@ -230,18 +236,18 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
             <div className="flex-1 min-w-0">
               <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
             </div>
-            <select value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { direction: e.target.value as 'debit' | 'credit' })} className={cell}>
+            <select value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setDirection(r.key, e.target.value as 'debit' | 'credit')} className={cell}>
               <option value="debit">Dr</option>
               <option value="credit">Cr</option>
             </select>
-            <input value={r.amount} inputMode="decimal" onKeyDown={enterAsTab} onChange={(e) => setRow(i, { amount: e.target.value })} placeholder="amount" className={`${cell} w-20`} />
-            <input value={r.split_primary} inputMode="decimal" onKeyDown={enterAsTab} onChange={(e) => setRow(i, { split_primary: e.target.value })} placeholder="primary" title="Optional: visible primary amount; rest becomes shadow" className={`${cell} w-16`} />
-            <input value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} w-24`} />
-            <button type="button" onClick={() => setF((s) => ({ ...s, lines: s.lines.filter((_, j) => j !== i) }))} className="text-slate-400 hover:text-rose-500"><Trash2 className="h-3.5 w-3.5" /></button>
+            <input value={r.amount} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setAmount(r.key, e.target.value)} placeholder="amount" className={`${cell} w-28 text-right`} />
+            <input value={r.split_primary} inputMode="decimal" onKeyDown={enterAsTab} onChange={(e) => setRow(i, { split_primary: e.target.value })} placeholder="primary" title="Optional: visible primary amount; rest becomes shadow" className={`${cell} w-20`} />
+            <input value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} w-24 xl:w-36`} />
+            <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance(s.lines.filter((_, j) => j !== i)) }))} className="text-slate-400 hover:text-rose-500"><Trash2 className="h-3.5 w-3.5" /></button>
           </div>
         ))}
       </div>
-      <button type="button" onClick={() => setF((s) => ({ ...s, lines: [...s.lines, emptyRow('debit')] }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
+      <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance([...s.lines, emptyRow(nextDirection(s.lines))]) }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
 
       <div className="mt-3 flex items-center gap-2 text-xs text-slate-600">
         <label className="flex items-center gap-2">
