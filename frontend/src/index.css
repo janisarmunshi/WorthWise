@@ -9,4 +9,7 @@ body { @apply bg-slate-50 text-slate-800; }
   .no-print, header { display: none !important; }
   body { background: #fff; }
   main { max-width: none !important; padding: 0 !important; }
+  .report-section { break-inside: avoid; }
+  tr, figure { break-inside: avoid; }
+  thead { display: table-header-group; }
 }

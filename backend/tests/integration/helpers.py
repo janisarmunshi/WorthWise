@@ -71,3 +71,88 @@ def dev(sub: str, org: uuid.UUID, role: str) -> str:
 
 def auth(token: str, **extra: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}", **extra}
+
+
+# --- currency setup ------------------------------------------------------------------------------
+
+EDITOR_PERMS = ("transaction.create", "instrument.manage", "report.view")
+
+
+async def set_org_currency(client, headers: dict, code: str = "INR") -> None:
+    """A new organisation has no currency until its owner picks one."""
+    r = await client.put(
+        f"{API}/households/current/base-currency", json={"base_currency": code}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+
+
+async def make_org(client, *, currency: str | None = "USD") -> tuple[dict, uuid.UUID]:
+    """``(owner headers, org id)`` for a fresh organisation."""
+    org = uuid.uuid4()
+    own = auth(dev(f"own-{org.hex[:8]}", org, "owner"))
+    assert (await client.get(f"{API}/me", headers=own)).status_code == 200
+    if currency is not None:
+        await set_org_currency(client, own, currency)
+    return own, org
+
+
+async def make_project(client, headers, name: str, currency: str | None = None) -> str:
+    body = {"name": name} | ({"base_currency": currency} if currency else {})
+    r = await client.post(f"{API}/projects", json=body, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def accounts_by_code(client, headers) -> dict[str, dict]:
+    r = await client.get(f"{API}/accounts", headers=headers)
+    assert r.status_code == 200, r.text
+    return {a["code"]: a for a in r.json()}
+
+
+async def make_account(client, headers, name: str, type_: str | None = None, **extra) -> dict:
+    body = {"name": name, **extra} | ({"type": type_} if type_ else {})
+    r = await client.post(f"{API}/accounts", json=body, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def book(client, headers, name: str = "Book", currency: str | None = None) -> dict:
+    """A project plus the seeded leaf accounts tests post to."""
+    project = await make_project(client, headers, name, currency)
+    codes = await accounts_by_code(client, headers)
+    return {
+        "project": project,
+        "cash": codes["1120"]["id"],
+        "expense": codes["5300"]["id"],
+        "income": codes["4100"]["id"],
+        "card": codes["2100"]["id"],
+        "codes": {code: a["id"] for code, a in codes.items()},
+    }
+
+
+async def add_rate(client, headers, base: str, quote: str, rate: str, day: str) -> dict:
+    body = {"base_currency": base, "quote_currency": quote, "rate": rate, "as_of_date": day}
+    r = await client.post(f"{API}/exchange-rates", json=body, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def post_lines(
+    client, headers, project: str, lines: list[tuple[str, str, str]], *, currency: str = "USD",
+    day: str = "2026-03-05", status: str = "posted", **extra,
+):
+    """``lines`` are ``(account_id, "debit"|"credit", amount)``. Returns the response."""
+    body = {
+        "project_id": project, "date": day, "currency": currency, "status": status,
+        "lines": [{"account_id": a, "direction": d, "amount": m} for a, d, m in lines], **extra,
+    }
+    return await client.post(f"{API}/transactions", json=body, headers=headers)
+
+
+async def post_txn(
+    client, headers, b: dict, amount: str, *, debit: str | None = None,
+    credit: str | None = None, **kwargs,
+):
+    """An expense paid from cash, unless other accounts are given."""
+    lines = [(debit or b["expense"], "debit", amount), (credit or b["cash"], "credit", amount)]
+    return await post_lines(client, headers, b["project"], lines, **kwargs)

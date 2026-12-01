@@ -3,12 +3,14 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Download, Printer } from 'lucide-react'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
-import { formatMoney } from '@/lib/money'
+import { formatMoney, plainDecimal } from '@/lib/money'
 import { rangeLabel } from '@/lib/dates'
 
 const PAGE = 50
 
-const money = formatMoney
+/** Blank when there is no figure: mixed currencies are never totalled. */
+const money = (value: string | null, currency: string | null) =>
+  value === null ? '—' : formatMoney(plainDecimal(value), currency)
 
 interface Props {
   accountId: string
@@ -50,7 +52,7 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
   }
 
   const d = q.data
-  const cur = d?.account.currency ?? null
+  const cur = d?.currency ?? d?.account.currency ?? null
   const total = d?.total_entries ?? 0
 
   return (
@@ -78,7 +80,14 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
           <h2 className="font-semibold">{d.account.code} — {d.account.name}</h2>
           <p className="text-xs text-slate-500 mb-2">
             {rangeLabel(dateFrom, dateTo)}{d.account.is_heading ? ' (includes sub-accounts)' : ''}
+            {d.currency ? ` · ${d.currency}` : ''}
           </p>
+          {d.mixed_currencies && (
+            <p className="text-xs text-amber-700 bg-amber-50 rounded px-2 py-1 mb-2">
+              These entries are in more than one currency, so there is no running balance or total. Use Reports to see
+              them converted.
+            </p>
+          )}
           <div className="flex gap-2 items-center mb-3 text-sm no-print">
             <label className="text-slate-500">From</label>
             <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setOffset(0) }} className="border border-slate-300 rounded-lg px-2 py-1" />
@@ -118,8 +127,8 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
                     {e.restricted && <span className="ml-1 text-[10px] px-1 rounded bg-amber-50 text-amber-700">primary view</span>}
                   </td>
                   <td className="pr-2 text-slate-600">{e.other_accounts}</td>
-                  <td className="pr-2 text-right font-mono">{Number(e.debit) ? money(e.debit, cur) : ''}</td>
-                  <td className="pr-2 text-right font-mono">{Number(e.credit) ? money(e.credit, cur) : ''}</td>
+                  <td className="pr-2 text-right font-mono">{Number(e.debit) ? `${d.mixed_currencies ? `${e.currency} ` : ''}${money(e.debit, e.currency)}` : ''}</td>
+                  <td className="pr-2 text-right font-mono">{Number(e.credit) ? `${d.mixed_currencies ? `${e.currency} ` : ''}${money(e.credit, e.currency)}` : ''}</td>
                   <td className="text-right font-mono">{money(e.balance, cur)}</td>
                 </tr>
               ))}

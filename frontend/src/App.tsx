@@ -11,11 +11,12 @@ import { EnvelopeBudget } from '@/components/EnvelopeBudget'
 import { Vaults } from '@/components/Vaults'
 import { Transactions } from '@/components/Transactions'
 import { Rules } from '@/components/Rules'
-import { Reports } from '@/components/Reports'
+import { Reports } from '@/components/reports/Reports'
 import { Import } from '@/components/Import'
 import { Members } from '@/components/Members'
 import { Projects } from '@/components/Projects'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
+import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 
 const TABS = [
   { key: 'transactions', label: 'Transactions', Component: Transactions },
@@ -101,11 +102,13 @@ export default function App() {
   if (!claims) return <Login />
 
   const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions))
+  // entry needs room for the line columns beside the list
+  const width = (visibleTabs.find((t) => t.key === tab)?.key ?? 'transactions') === 'transactions' ? 'max-w-7xl' : 'max-w-5xl'
 
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-5xl px-6 py-3 flex items-center justify-between">
+        <div className={`mx-auto ${width} px-6 py-3 flex items-center justify-between`}>
           <div className="flex items-center gap-2">
             <Wallet className="h-6 w-6 text-emerald-600" />
             <span className="text-lg font-bold">WorthWise</span>
@@ -114,11 +117,11 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 py-6">
+      <main className={`mx-auto ${width} px-6 py-6`}>
         {!orgId ? (
           <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
         ) : (
-          <>
+          <OrgCurrencyGate>
             <div className="flex gap-1 mb-4 flex-wrap no-print">
               {visibleTabs.map(({ key, label }) => (
                 <button
@@ -134,7 +137,7 @@ export default function App() {
               const Active = visibleTabs.find((t) => t.key === tab)?.Component ?? Transactions
               return <Active />
             })()}
-          </>
+          </OrgCurrencyGate>
         )}
       </main>
     </div>

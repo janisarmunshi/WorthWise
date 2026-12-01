@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi, type CategoryBudget } from '@/lib/api'
 import { localToday } from '@/lib/dates'
+import { formatMoney, plainDecimal } from '@/lib/money'
 
 function currentPeriod(): string {
   return localToday().slice(0, 7)
@@ -54,7 +55,7 @@ function EditableCell({ row, period }: { row: CategoryBudget; period: string }) 
       onClick={() => setEditing(true)}
       className="w-24 text-sm text-right px-1.5 py-0.5 rounded hover:bg-slate-100"
     >
-      {Number(row.allocated).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+      {formatMoney(plainDecimal(row.allocated), null)}
     </button>
   )
 }
@@ -86,7 +87,7 @@ export function EnvelopeBudget() {
           <button onClick={() => setPeriod((p) => shiftPeriod(p, 1))} className="text-slate-400 hover:text-slate-700 px-2">→</button>
         </div>
         <div className={`text-sm font-semibold px-3 py-1.5 rounded-lg ${toBudget < 0 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
-          To Budget: {toBudget.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+          To Budget: {formatMoney(toBudget.toFixed(4), null)}
         </div>
       </div>
 
@@ -110,9 +111,9 @@ export function EnvelopeBudget() {
                   <tr key={row.account_id} className="border-b border-slate-50">
                     <td className="py-1.5">{row.account_code} — {row.account_name}</td>
                     <td className="py-1.5 text-right"><EditableCell row={row} period={period} /></td>
-                    <td className="py-1.5 text-right text-slate-500">{Number(row.activity).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td className="py-1.5 text-right text-slate-500">{formatMoney(plainDecimal(row.activity), null)}</td>
                     <td className={`py-1.5 text-right font-medium ${Number(row.available) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
-                      {Number(row.available).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {formatMoney(plainDecimal(row.available), null)}
                     </td>
                   </tr>
                 ))}
@@ -127,7 +128,7 @@ export function EnvelopeBudget() {
                 {income.map((row) => (
                   <tr key={row.account_id} className="border-b border-slate-50">
                     <td className="py-1.5">{row.account_code} — {row.account_name}</td>
-                    <td className="py-1.5 text-right text-slate-500">{Number(row.activity).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td className="py-1.5 text-right text-slate-500">{formatMoney(plainDecimal(row.activity), null)}</td>
                   </tr>
                 ))}
               </tbody>

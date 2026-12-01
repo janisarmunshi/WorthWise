@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.instrument import Instrument
 from app.schemas.instrument import InstrumentCreate, InstrumentRead
+from app.services.currencies import assert_known_currency
 
 router = APIRouter(tags=["instruments"])
 
@@ -37,7 +38,7 @@ async def create_instrument(
         kind=payload.kind,
         provider=payload.provider,
         status=payload.status,
-        currency=payload.currency.upper(),
+        currency=await assert_known_currency(ctx.db, payload.currency),
         amount=float(payload.amount),
         start_date=payload.start_date,
         end_date=payload.end_date,

@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed, set_org_currency
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -19,6 +19,7 @@ async def _setup(client):
     org = uuid.uuid4()
     own = auth(dev("own", org, "owner"))
     ed = auth(signed("ed", org_id=org, org_role="editor", permissions=EDITOR_PERMS))
+    await set_org_currency(client, own)
     a = (await client.post(f"{API}/projects", json={"name": "A"}, headers=own)).json()["id"]
     b = (await client.post(f"{API}/projects", json={"name": "B"}, headers=own)).json()["id"]
     assert (await client.get(f"{API}/me", headers=ed)).status_code == 200

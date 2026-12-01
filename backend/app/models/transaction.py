@@ -66,7 +66,10 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     )
     reference_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    # Snapshot of the exchange_rate row used, so historical reports never drift.
+    # Rate from ``currency`` to the project currency, taken from the rates table when the entry
+    # was posted and kept from then on. Empty for drafts, same-currency and older entries.
+    project_rate: Mapped[Decimal | None] = mapped_column(Numeric(30, 16), nullable=True)
+    # Unused legacy pointer; reports use ``project_rate``.
     fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("exchange_rate.id", ondelete="SET NULL"),

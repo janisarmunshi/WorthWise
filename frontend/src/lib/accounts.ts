@@ -31,3 +31,14 @@ export function editRules(account: Account) {
   }
 }
 
+/**
+ * Where a dropdown goes, from its input's top and bottom in a window ``height`` tall: below when
+ * there is room, else on the roomier side, never taller than the space there.
+ */
+export function listPlacement(top: number, bottom: number, height: number): { up: boolean; max: number } {
+  const full = 384
+  const below = height - bottom - 8
+  const above = top - 8
+  const up = below < 240 && above > below
+  return { up, max: Math.max(120, Math.min(full, up ? above : below)) }
+}

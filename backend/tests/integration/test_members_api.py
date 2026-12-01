@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from app.main import app as fastapi_app
 from app.models.household import MemberProjectAccess
 from app.services.authyantra_client import AuthYantraClient, get_authyantra_client
-from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed, set_org_currency
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -63,10 +63,12 @@ async def _setup(client):
     """Owner + signed-in editor in one org, two projects, and a foreign org's project."""
     org = uuid.uuid4()
     own, ed = dev("own", org, "owner"), dev("ed", org, "editor")
+    await set_org_currency(client, auth(own))
     a = (await client.post(f"{API}/projects", json={"name": "A"}, headers=auth(own))).json()
     b = (await client.post(f"{API}/projects", json={"name": "B"}, headers=auth(own))).json()
     assert (await client.get(f"{API}/projects", headers=auth(ed))).status_code == 200
     other = dev("other", uuid.uuid4(), "owner")
+    await set_org_currency(client, auth(other))
     x = (await client.post(f"{API}/projects", json={"name": "X"}, headers=auth(other))).json()
     return org, own, ed, a["id"], b["id"], x["id"]
 

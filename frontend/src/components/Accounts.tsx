@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
 import { useOrgKey, useSession, useTxnNav } from '@/lib/store'
 import { projectAccess } from '@/lib/permissions'
-import { formatMoney } from '@/lib/money'
+import { formatMoney, plainDecimal } from '@/lib/money'
+import { CurrencySelect } from '@/components/CurrencySelect'
 import { localToday } from '@/lib/dates'
 import { editRules } from '@/lib/accounts'
 import { Ledger } from '@/components/Ledger'
@@ -21,9 +22,12 @@ const TYPE_COLOR: Record<string, string> = {
 const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'] as const
 const NORMAL_BALANCES = ['debit', 'credit'] as const
 
-function withCurrency(amount: string, currency: string | null): string {
-  const f = formatMoney(amount, currency)
-  return currency ? `${currency} ${f}` : f
+/** A converted figure is marked "≈"; unconvertible mixed currencies show no number. */
+function balanceText(a: Account): string {
+  if (a.balance_mixed || a.current_balance === null) return 'mixed currencies'
+  const f = formatMoney(plainDecimal(a.current_balance), a.balance_currency)
+  const text = a.balance_currency ? `${a.balance_currency} ${f}` : f
+  return a.balance_approx ? `≈ ${text}` : text
 }
 
 function errorDetail(err: unknown): string | null {
@@ -42,6 +46,7 @@ interface AccountFormState {
   opening_balance: string
   opening_as_of: string
   opening_project_id: string
+  is_cash: boolean
 }
 
 const EMPTY_FORM: AccountFormState = {
@@ -55,6 +60,7 @@ const EMPTY_FORM: AccountFormState = {
   opening_balance: '0',
   opening_as_of: localToday(),
   opening_project_id: '',
+  is_cash: false,
 }
 
 function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () => void }) {
@@ -83,6 +89,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         name: form.name.trim(),
         subtype: form.subtype || null,
         currency: form.currency || null,
+        is_cash: (parent?.type ?? form.type) === 'asset' && form.is_cash,
         parent_account_id: form.parent_account_id || null,
         // a parent supplies type and normal balance
         ...(parent ? {} : { type: form.type, normal_balance: form.normal_balance }),
@@ -171,13 +178,18 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         onChange={(e) => setForm({ ...form, subtype: e.target.value })}
         className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
       />
-      <input
-        placeholder="Currency (optional, e.g. INR)"
+      <CurrencySelect
         value={form.currency}
-        onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })}
-        maxLength={3}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
+        empty="Any currency"
+        title="Account currency"
+        onChange={(currency) => setForm({ ...form, currency })}
       />
+      {(parent?.type ?? form.type) === 'asset' && (
+        <label className="col-span-2 flex items-center gap-2 text-sm text-slate-600">
+          <input type="checkbox" checked={form.is_cash} onChange={(e) => setForm({ ...form, is_cash: e.target.checked })} />
+          Cash or bank account (counts as cash in the cash flow statement, with its sub-accounts)
+        </label>
+      )}
       <input
         placeholder="Opening balance"
         type="number"
@@ -234,6 +246,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
     parent_account_id: account.parent_account_id ?? '',
     opening_balance: account.opening_balance,
     is_active: account.is_active,
+    is_cash: account.is_cash,
   })
 
   const update = useMutation({
@@ -245,6 +258,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         parent_account_id: form.parent_account_id || null,
         opening_balance: Number(form.opening_balance || '0'),
         is_active: form.is_active,
+        ...(account.type === 'asset' ? { is_cash: form.is_cash } : {}),
       }
       return wwApi.updateAccount(account.id, payload)
     },
@@ -312,12 +326,11 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         onChange={(e) => setForm({ ...form, subtype: e.target.value })}
         className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
       />
-      <input
-        placeholder="Currency (optional)"
+      <CurrencySelect
         value={form.currency}
-        onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })}
-        maxLength={3}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
+        empty="Any currency"
+        title="Account currency"
+        onChange={(currency) => setForm({ ...form, currency })}
       />
       <input
         placeholder="Opening balance"
@@ -335,6 +348,12 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         />
         Active
       </label>
+      {account.type === 'asset' && (
+        <label className="col-span-2 flex items-center gap-2 text-sm text-slate-600">
+          <input type="checkbox" checked={form.is_cash} onChange={(e) => setForm({ ...form, is_cash: e.target.checked })} />
+          Cash or bank account
+        </label>
+      )}
       {update.isError && (
         <p className="col-span-2 text-xs text-rose-600">{errorDetail(update.error) ?? 'Failed to update account.'}</p>
       )}
@@ -414,7 +433,7 @@ export function Accounts() {
                 {a.type}
               </span>
               <span className={`ml-auto text-sm font-mono text-slate-700 ${a.is_heading ? 'font-bold' : ''}`}>
-                {withCurrency(a.current_balance, a.currency)}
+                {balanceText(a)}
               </span>
               {canManage && (
                 <button

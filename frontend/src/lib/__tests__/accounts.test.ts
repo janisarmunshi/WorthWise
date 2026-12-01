@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { editRules, enterAction, filterAccounts, postingAccounts } from '@/lib/accounts'
+import { editRules, enterAction, filterAccounts, postingAccounts, listPlacement } from '@/lib/accounts'
 import type { Account } from '@/lib/api'
 
 function acct(code: string, name: string, over: Partial<Account> = {}): Account {
   return {
     id: code, household_id: 'h', code, name, type: 'expense', subtype: null, parent_account_id: null,
     normal_balance: 'debit', currency: null, is_active: true, is_heading: false, system_locked: false,
-    opening_balance: '0', current_balance: '0', ...over,
+    opening_balance: '0', current_balance: '0', balance_currency: null, balance_approx: false,
+    balance_mixed: false, is_cash: false, ...over,
   }
 }
 
@@ -68,3 +69,17 @@ describe('editRules', () => {
   })
 })
 
+describe('listPlacement', () => {
+  it('opens below at full height when there is room', () => {
+    expect(listPlacement(100, 130, 900)).toEqual({ up: false, max: 384 })
+  })
+  it('shrinks to the space below', () => {
+    expect(listPlacement(384, 416, 708)).toEqual({ up: false, max: 284 })
+  })
+  it('opens upward near the bottom of the window', () => {
+    expect(listPlacement(600, 632, 708)).toEqual({ up: true, max: 384 })
+  })
+  it('never gets too small to use', () => {
+    expect(listPlacement(50, 82, 150).max).toBe(120)
+  })
+})

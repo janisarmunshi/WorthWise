@@ -25,6 +25,6 @@ class Project(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     color: Mapped[str | None] = mapped_column(String(16), nullable=True)
     icon: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Defaults to the household base currency when omitted.
-    base_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    base_currency: Mapped[str] = mapped_column(String(3), nullable=False)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

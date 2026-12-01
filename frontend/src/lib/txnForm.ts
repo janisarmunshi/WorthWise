@@ -9,6 +9,8 @@ export interface FormRow {
   amount: string
   split_primary: string
   memo: string
+  /** The app filled this amount to balance the entry, so it may change it again. */
+  auto?: boolean
 }
 
 export interface FormState {
@@ -30,7 +32,7 @@ export const emptyRow = (direction: 'debit' | 'credit'): FormRow => ({
   key: newKey(), account_id: '', direction, amount: '', split_primary: '', memo: '',
 })
 
-export function emptyForm(project_id = '', currency = 'INR'): FormState {
+export function emptyForm(project_id = '', currency = ''): FormState {
   return {
     project_id, date: localToday(), currency, description: '', notes: '', payee_id: '', reference_no: '',
     status: 'posted', lines: [emptyRow('debit'), emptyRow('credit')],
@@ -48,7 +50,7 @@ export function formFromTransaction(t: Transaction, mode: 'correct' | 'duplicate
     payee_id: t.payee_id ?? '',
     reference_no: t.reference_no ?? '',
     status: 'posted',
-    lines: t.lines.map((l) => ({
+    lines: followFirst(t.lines.map((l) => ({
       key: newKey(),
       account_id: l.account_id,
       direction: l.direction,
@@ -56,7 +58,7 @@ export function formFromTransaction(t: Transaction, mode: 'correct' | 'duplicate
       // a split is carried as its primary part; the rest becomes shadow again
       split_primary: l.shadow_amount != null && Number(l.shadow_amount) > 0 ? l.primary_amount : '',
       memo: l.memo ?? '',
-    })),
+    }))),
   }
 }
 
@@ -66,16 +68,49 @@ export function formFromTemplate(t: Template): FormState {
     ...base,
     description: t.description ?? '',
     payee_id: t.payee_id ?? '',
-    lines: t.lines.map((l) => ({
+    lines: followFirst(t.lines.map((l) => ({
       key: newKey(),
       account_id: l.account_id,
       direction: l.direction,
       amount: l.amount ?? '',
       split_primary: '',
       memo: l.memo ?? '',
-    })),
+    }))),
   }
 }
+
+/** In a copied two-line entry that balances, the second amount keeps following the first. */
+function followFirst(rows: FormRow[]): FormRow[] {
+  if (rows.length !== 2 || rows[0].direction === rows[1].direction || !formTotals(rows).balanced) return rows
+  return [rows[0], { ...rows[1], auto: true }]
+}
+
+/**
+ * Puts what is left to balance into the first line on the short side that has no typed amount.
+ * Typed amounts are never touched, nor is the line being typed in (``editing``).
+ */
+export function rebalance(rows: FormRow[], editing?: string): FormRow[] {
+  const fillable = (r: FormRow) => r.key !== editing && (r.auto === true || r.amount.trim() === '')
+  const typed = formTotals(rows.filter((r) => !fillable(r)))
+  const short = typed.debit < typed.credit ? 'debit' : 'credit'
+  const left = short === 'debit' ? typed.credit - typed.debit : typed.debit - typed.credit
+  const target = left > 0n ? rows.find((r) => fillable(r) && r.direction === short) : undefined
+  return rows.map((r) => {
+    if (!fillable(r)) return r
+    if (r === target) return { ...r, amount: plainAmount(left), auto: true }
+    return r.auto ? { ...r, amount: '', auto: false } : r
+  })
+}
+
+/** The side for an added line: the short side, otherwise the same side as the last line. */
+export function nextDirection(rows: FormRow[]): 'debit' | 'credit' {
+  const { debit, credit } = formTotals(rows)
+  if (debit !== credit) return debit < credit ? 'debit' : 'credit'
+  return rows[rows.length - 1]?.direction ?? 'debit'
+}
+
+/** Units as an input value, without trailing zeros: 4000000n -> "400". */
+const plainAmount = (u: bigint) => unitsToString(u).replace(/\.?0+$/, '')
 
 /**
  * Template lines from form rows. A split row stores only its primary part: a template never

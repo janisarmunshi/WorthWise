@@ -75,9 +75,15 @@ export interface Account {
   is_heading: boolean
   system_locked: boolean
   opening_balance: string
-  current_balance: string
+  /** In `balance_currency`; null when mixed currencies can't be converted. */
+  current_balance: string | null
+  balance_currency: string | null
+  balance_approx: boolean
+  balance_mixed: boolean
+  is_cash: boolean
 }
 export interface AccountCreatePayload {
+  is_cash?: boolean
   code?: string | null
   name: string
   type?: string
@@ -90,6 +96,7 @@ export interface AccountCreatePayload {
   opening_project_id?: string | null
 }
 export interface AccountUpdatePayload {
+  is_cash?: boolean
   name?: string
   subtype?: string | null
   parent_account_id?: string | null
@@ -123,7 +130,8 @@ export interface LedgerEntry {
   other_accounts: string
   debit: string
   credit: string
-  balance: string
+  balance: string | null
+  currency: string
   is_reversal: boolean
   is_replacement: boolean
   is_opening: boolean
@@ -131,10 +139,12 @@ export interface LedgerEntry {
 }
 export interface LedgerResponse {
   account: Account
-  opening_balance: string
-  closing_balance: string
-  total_debit: string
-  total_credit: string
+  opening_balance: string | null
+  closing_balance: string | null
+  total_debit: string | null
+  total_credit: string | null
+  currency: string | null
+  mixed_currencies: boolean
   total_entries: number
   entries: LedgerEntry[]
 }
@@ -294,15 +304,16 @@ export interface Budget {
   period: string
   limit_amount: string
   notes: string | null
-  spent: string
+  spent: string | null
   is_over_budget: boolean
+  missing_rates: MissingRate[]
 }
 
 export interface BudgetCreatePayload {
   project_id: string | null
   name: string
   kind: string
-  currency: string
+  currency?: string
   period: string
   limit_amount: number
   notes: string | null
@@ -361,20 +372,118 @@ export interface RuleCreatePayload {
   is_active?: boolean
 }
 
-export interface NetWorthReport {
-  dates: string[]
-  trend: { date: string; assets: string; liabilities: string; net_worth: string }[]
-  by_account: { account_id: string; account_name: string; points: string[] }[]
+export interface MissingRate {
+  from_currency: string
+  to_currency: string
+  on_date: string
 }
-export interface CashFlowReport {
-  buckets: { period: string; income: string; expense: string }[]
+export type ReportName =
+  | 'trial-balance'
+  | 'profit-loss'
+  | 'balance-sheet'
+  | 'cash-flow-statement'
+  | 'net-worth'
+  | 'analysis'
+export interface ReportColumn {
+  key: string
+  label: string
+  kind: string
+  currency: string | null
+  date_from: string | null
+  date_to: string | null
+  project_id: string | null
 }
-export interface SpendingReport {
-  categories: { account_id: string; account_code: string; account_name: string; amount: string }[]
-  total: string
+export interface DrillRef {
+  account_id: string | null
+  include_descendants: boolean
+  account_type: string | null
+  date_from: string | null
+  date_to: string
+  basis: 'movement' | 'closing' | 'surplus' | 'fx_diff'
+  cash_only: boolean
+  side: 'in' | 'out' | null
+  payee_key: string | null
+  project_id: string | null
+  txn_currency: string | null
 }
-export interface CalendarReport {
-  days: { date: string; income: string; expense: string }[]
+export interface ReportRow {
+  key: string
+  label: string
+  kind: 'account' | 'direct' | 'total' | 'computed' | 'surplus' | 'fx_diff'
+  section: string
+  depth: number
+  account_id: string | null
+  has_children: boolean
+  values: (string | null)[]
+  drill: (DrillRef | null)[]
+}
+export interface ReportMeta {
+  report: string
+  currency: string | null
+  currency_view: string
+  restricted: boolean
+  complete: boolean
+  missing_rates: MissingRate[]
+}
+export interface ReportData extends ReportMeta {
+  columns: ReportColumn[]
+  rows: ReportRow[]
+  balanced: boolean | null
+  /** Net worth only. */
+  series?: {
+    key: string
+    label: string
+    currency: string | null
+    points: { date: string; assets: string; liabilities: string; net_worth: string }[]
+  }[]
+  /** Spending and income analysis only. */
+  shares?: Record<string, string>
+  monthly?: { month: string; column: string; amount: string }[]
+}
+export interface ReportEntry {
+  transaction_id: string
+  date: string
+  project_id: string
+  project_name: string
+  description: string | null
+  payee: string | null
+  account_id: string
+  account_name: string
+  other_accounts: string
+  currency: string
+  amount: string
+  converted: string | null
+}
+export interface EntriesData extends ReportMeta {
+  entries: ReportEntry[]
+  subtotals: { currency: string; amount: string }[]
+  total: string | null
+  total_entries: number
+}
+export interface FxDifferenceData extends ReportMeta {
+  rows: { currency: string; balance: string; at_movement: string; at_closing: string; difference: string }[]
+  total: string | null
+}
+export interface Currency {
+  code: string
+  name: string
+  symbol: string | null
+  decimals: number
+}
+export interface ExchangeRate {
+  id: string
+  base_currency: string
+  quote_currency: string
+  rate: string
+  as_of_date: string
+  source: string
+  is_global: boolean
+}
+export interface OrgSettings {
+  name: string
+  base_currency: string | null
+  fiscal_year_start_month: number | null
+  report_currency: string | null
 }
 
 export interface ImportPreviewRow {
@@ -470,14 +579,39 @@ export const wwApi = {
   updateRule: (id: string, body: Partial<RuleCreatePayload>) =>
     api.patch<Rule>(`/rules/${id}`, body).then((r) => r.data),
   deleteRule: (id: string) => api.delete(`/rules/${id}`).then(() => undefined),
-  getNetWorthReport: (params: { date_from: string; date_to: string }) =>
-    api.get<NetWorthReport>('/reports/net-worth', { params }).then((r) => r.data),
-  getCashFlowReport: (params: { date_from: string; date_to: string; bucket?: string }) =>
-    api.get<CashFlowReport>('/reports/cash-flow', { params }).then((r) => r.data),
-  getSpendingReport: (params: { date_from: string; date_to: string }) =>
-    api.get<SpendingReport>('/reports/spending', { params }).then((r) => r.data),
-  getCalendarReport: (month: string) =>
-    api.get<CalendarReport>('/reports/calendar', { params: { month } }).then((r) => r.data),
+  getReport: (name: ReportName, params: object) =>
+    api
+      .get<ReportData>(`/reports/${name}`, { params, paramsSerializer: { indexes: null } })
+      .then((r) => r.data),
+  /** Fetches the file with the auth header; returns an object URL. */
+  exportReport: (name: ReportName, params: object, format: 'csv' | 'xlsx') =>
+    api
+      .get<Blob>(`/reports/${name}`, {
+        params: { ...params, format },
+        paramsSerializer: { indexes: null },
+        responseType: 'blob',
+      })
+      .then((r) => URL.createObjectURL(r.data)),
+  reportEntries: (params: object) =>
+    api
+      .get<EntriesData>('/reports/entries', { params, paramsSerializer: { indexes: null } })
+      .then((r) => r.data),
+  exchangeDifference: (params: object) =>
+    api
+      .get<FxDifferenceData>('/reports/exchange-difference', { params, paramsSerializer: { indexes: null } })
+      .then((r) => r.data),
+  listCurrencies: () => api.get<Currency[]>('/currencies').then((r) => r.data),
+  listExchangeRates: (offset: number) =>
+    api.get<ExchangeRate[]>('/exchange-rates', { params: { limit: 100, offset } }).then((r) => r.data),
+  saveExchangeRate: (body: { base_currency: string; quote_currency: string; rate: string; as_of_date: string }) =>
+    api.post<ExchangeRate>('/exchange-rates', body).then((r) => r.data),
+  deleteExchangeRate: (id: string) => api.delete(`/exchange-rates/${id}`).then(() => undefined),
+  orgSettings: () => api.get<OrgSettings>('/households/current/settings').then((r) => r.data),
+  setBaseCurrency: (base_currency: string) =>
+    api.put('/households/current/base-currency', { base_currency }).then(() => undefined),
+  setFiscalYear: (month: number) => api.put('/households/current/fiscal-year', { month }).then(() => undefined),
+  setReportCurrency: (currency: string | null) =>
+    api.put('/me/report-currency', { currency }).then(() => undefined),
   previewImport: (form: FormData) =>
     api.post<ImportPreviewResponse>('/transactions/import/preview', form, {
       headers: { 'Content-Type': 'multipart/form-data' },

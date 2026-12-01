@@ -11,4 +11,4 @@ class HouseholdRead(ORMModel):
     id: uuid.UUID
     name: str
     owner_user_id: uuid.UUID
-    base_currency: str
+    base_currency: str | None

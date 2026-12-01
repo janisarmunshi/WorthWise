@@ -18,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -56,6 +57,10 @@ class Account(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     system_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # "Cash or bank" account. Its descendants count as cash too (cash flow statement).
+    is_cash: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     # Balance at account creation time. ``current_balance`` (opening_balance + net posted
     # transactions) is computed on read in app.services.ledger, never stored.
     opening_balance: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=0, nullable=False)

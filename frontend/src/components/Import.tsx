@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type ImportConfirmRow, type ImportPreviewResponse, type Project } from '@/lib/api'
+import { CurrencySelect } from '@/components/CurrencySelect'
 
 function AccountPicker({ value, onChange, accounts }: { value: string; onChange: (v: string) => void; accounts: Account[] }) {
   return (
@@ -22,7 +23,7 @@ export function Import() {
 
   const [projectId, setProjectId] = useState('')
   const [sourceAccountId, setSourceAccountId] = useState('')
-  const [currency, setCurrency] = useState('INR')
+  const [currencyChoice, setCurrency] = useState('')
   const [dateColumn, setDateColumn] = useState('Date')
   const [amountColumn, setAmountColumn] = useState('Amount')
   const [payeeColumn, setPayeeColumn] = useState('Description')
@@ -30,6 +31,9 @@ export function Import() {
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null)
   const [overrides, setOverrides] = useState<Record<number, string>>({})
 
+  // a statement is usually in its project's currency
+  const currency =
+    currencyChoice || (projects.data ?? []).find((p) => p.id === projectId)?.base_currency || ''
   const sourceAccounts = (accounts.data ?? []).filter((a) => a.type === 'asset' || a.type === 'liability')
   const categoryAccounts = (accounts.data ?? []).filter((a) => a.type === 'income' || a.type === 'expense')
 
@@ -95,7 +99,7 @@ export function Import() {
             <option value="">Select source account…</option>
             {sourceAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
           </select>
-          <input value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} placeholder="Currency" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+          <CurrencySelect value={currency} onChange={setCurrency} title="Statement currency" />
           <input type="file" accept=".csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
           <input value={dateColumn} onChange={(e) => setDateColumn(e.target.value)} placeholder="Date column name" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
           <input value={amountColumn} onChange={(e) => setAmountColumn(e.target.value)} placeholder="Amount column name" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />

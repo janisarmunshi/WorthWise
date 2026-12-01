@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Account } from '@/lib/api'
-import { enterAction, filterAccounts, postingAccounts } from '@/lib/accounts'
+import { enterAction, filterAccounts, listPlacement, postingAccounts } from '@/lib/accounts'
 
 interface Props {
   value: string
@@ -24,7 +24,14 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
   const [open, setOpen] = useState(false)
   const [hi, setHi] = useState(0)
   const [navigated, setNavigated] = useState(false)
+  const [place, setPlace] = useState({ up: false, max: 384 })
   const ref = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+
+  // keep the highlighted account in view while moving with the arrow keys
+  useEffect(() => {
+    if (open) list.current?.children[hi]?.scrollIntoView({ block: 'nearest' })
+  }, [open, hi])
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -34,7 +41,7 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
     return () => document.removeEventListener('mousedown', close)
   }, [])
 
-  const matches = useMemo(() => filterAccounts(posting, open ? query : '').slice(0, 50), [posting, query, open])
+  const matches = useMemo(() => filterAccounts(posting, open ? query : ''), [posting, query, open])
   const pick = (a: Account) => {
     onChange(a.id)
     setQuery('')
@@ -46,7 +53,11 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
       <input
         value={open ? query : selected ? `${selected.code} — ${selected.name}` : ''}
         placeholder={placeholder}
-        onFocus={() => { setOpen(true); setQuery(''); setHi(0); setNavigated(false) }}
+        onFocus={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setPlace(listPlacement(r.top, r.bottom, window.innerHeight))
+          setOpen(true); setQuery(''); setHi(0); setNavigated(false)
+        }}
         onChange={(e) => { setQuery(e.target.value); setHi(0); setOpen(true) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setNavigated(true); setHi((h) => Math.min(h + 1, matches.length - 1)) }
@@ -65,7 +76,7 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
         className="w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
       />
       {open && (
-        <ul className="absolute z-20 mt-1 w-full max-h-60 overflow-auto bg-white border border-slate-200 rounded-lg shadow-lg">
+        <ul ref={list} style={{ maxHeight: place.max }} className={`absolute z-20 ${place.up ? 'bottom-full mb-1' : 'mt-1'} w-full min-w-[min(24rem,85vw)] overflow-auto bg-white border border-slate-200 rounded-lg shadow-lg`}>
           {matches.length === 0 && <li className="px-2 py-1.5 text-xs text-slate-400">No matching account</li>}
           {matches.map((a, i) => (
             <li

@@ -387,7 +387,7 @@ async def _create_household_for_org(
                 session,
                 owner=user,
                 name=claims.name or claims.email or "My organization",
-                base_currency="INR",
+                base_currency=None,
                 auth_org_id=target_org,
             )
             return household.id

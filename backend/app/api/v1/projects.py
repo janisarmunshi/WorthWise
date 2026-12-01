@@ -8,8 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_household, require_permission
+from app.models.enums import TransactionStatus
 from app.models.project import Project
+from app.models.transaction import Transaction
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.services.currencies import assert_known_currency, household_currency
 
 router = APIRouter(tags=["projects"])
 
@@ -52,13 +55,20 @@ async def create_project(
     payload: ProjectCreate,
     ctx: RequestContext = Depends(require_permission("project.manage")),
 ) -> ProjectRead:
+    # The organisation's currency comes first; a request without one gets it.
+    organisation = await household_currency(ctx.db, ctx.household_id)
+    currency = (
+        await assert_known_currency(ctx.db, payload.base_currency)
+        if payload.base_currency
+        else organisation
+    )
     project = Project(
         household_id=ctx.household_id,
         name=payload.name,
         description=payload.description,
         color=payload.color,
         icon=payload.icon,
-        base_currency=payload.base_currency.upper() if payload.base_currency else None,
+        base_currency=currency,
         sort_order=payload.sort_order,
     )
     ctx.db.add(project)
@@ -75,7 +85,27 @@ async def update_project(
     project = await _get_owned_project(ctx, project_id)
     data = payload.model_dump(exclude_unset=True)
     if data.get("base_currency"):
-        data["base_currency"] = data["base_currency"].upper()
+        data["base_currency"] = await assert_known_currency(ctx.db, data["base_currency"])
+    else:
+        data.pop("base_currency", None)  # a project always keeps a currency
+    if data.get("base_currency") and data["base_currency"] != project.base_currency:
+        posted = (
+            await ctx.db.execute(
+                select(Transaction.id)
+                .where(
+                    Transaction.project_id == project.id,
+                    Transaction.status == TransactionStatus.posted,
+                    Transaction.deleted_at.is_(None),
+                )
+                .limit(1)
+            )
+        ).first()
+        if posted is not None:
+            # every stored rate in the project points at the current currency
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="a project with posted entries cannot change its currency",
+            )
     for field, value in data.items():
         setattr(project, field, value)
     await ctx.db.flush()

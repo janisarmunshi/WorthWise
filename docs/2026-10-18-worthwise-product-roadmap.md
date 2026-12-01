@@ -218,3 +218,72 @@ Still open, decided in their own phase: market data sources for Indian shares an
 - Filing tax returns or GST compliance. Phase 5 provides a capital-gains summary only.
 - Payroll and invoicing for businesses.
 - Native mobile apps. The web app becomes mobile-friendly in Phase 9.
+
+## 7. Direction update (2026-11-29)
+
+Agreed with the owner on 2026-11-29. Where this section and the sections above disagree, this
+section wins.
+
+### 7.1 What WorthWise is for
+
+WorthWise will be sold as a **family portfolio tracker whose promise is that the family is never
+left guessing.** In many Indian families the head of the family handles all investments, property
+and personal loans. If he dies or is incapacitated, the family often does not know what exists,
+who owes them money or whom they owe, and faces false claims. WorthWise keeps that record and
+hands it to the people he named.
+
+The owner is the first user. He tracks three sets of books, each a project:
+- **Ghana:** a monthly living allowance and its spending (GHS).
+- **UAE:** salary and expenses (AED).
+- **India:** family, property, land, income, mutual funds and shares (INR).
+
+**The product is independent of country and currency.** The owner's three countries are an
+example, not the market. Users may be anywhere, so no project in this roadmap may treat a
+country or currency as special: every project has its own base currency, each member reads
+reports in their own currency, and nothing country-specific (financial year, price sources,
+statement formats, legal wording) is hardcoded. Country-specific sources, such as Indian mutual
+fund prices, are optional add-ons on top of a method that works everywhere.
+
+Reference products for features: Monarch (cash flow, breakdowns, flow diagram, forecasting),
+Tally and Zoho Books (statements with comparison and drill-down), Dezerv (all holdings in one
+place, return against benchmark, allocation, family view).
+
+Sign-in stays with authYantra throughout.
+
+### 7.2 New order of work
+
+Each project gets its own design and plan before building.
+
+1. **Reports rebuild** (Phase 2 above). Design: `docs/superpowers/specs/2026-11-29-worthwise-reports-design.md`.
+2. **Portfolio** (Phase 5 above, moved ahead of Phases 3 and 4).
+   - Holdings: mutual funds, shares, property, land, deposits, gold.
+   - Returns, allocation and benchmark comparison.
+   - A nominee and documents on each asset.
+   - A personal loans register: money lent and money borrowed, with proof attached, so a claim can be checked against it.
+   - A per-member and whole-family view.
+3. **Family protection** (new; includes Phase 8 items 1 and 3).
+4. **Dashboard and product polish** (Phase 9 items 1 to 3).
+
+Phases 3, 4, 6 and 7 follow after these four.
+
+### 7.3 Decisions already made for project 3 (family protection)
+
+- **Nominees are chosen per project** by the project's admin.
+- **Handover is full:** after handover a nominee gets everything in that project, including entries, holdings, loans, documents and vault secrets.
+- **Two triggers, both available:**
+  - Inactivity timer: after a period with no sign-in, the admin gets reminders, and if he stays silent, handover happens.
+  - Nominee request: a nominee asks for emergency access, the admin has a period to refuse, and silence grants it.
+- The admin can cancel either trigger while its waiting period runs.
+
+Designer's proposals, not yet confirmed by the owner:
+- Default periods: 90 days of inactivity plus 14 days of reminders; 7 days to refuse a nominee's request. All changeable per project.
+- Before handover a nominee sees only that they are named.
+- Every handover step is logged and emailed to the admin and all nominees of that project.
+- Vault items, holdings and documents must belong to a project, so a nominee sees only their project. Today the vault and instruments are shared across the organization (ruling R22).
+- The vault is encrypted at rest so that a nominee can unlock it only after handover (ruling R8).
+
+### 7.4 Open questions for later designs
+
+- **Portfolio:** where prices come from for Indian mutual funds and shares (feed, statement import or manual), and how property and land are valued.
+- **Family protection:** how reminders and alerts are delivered (email, phone, both), and whether they go through authYantra's mail service.
+- **Family protection:** what legal wording the product needs, since a handover is not a will.

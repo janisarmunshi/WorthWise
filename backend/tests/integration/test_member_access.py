@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import pytest
 
-from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, signed, set_org_currency
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -28,6 +28,7 @@ async def _setup(client, org=None):
     org = org or uuid.uuid4()
     own = dev("own", org, "owner")
     ed = signed("ed", org_id=org, org_role="editor", permissions=EDITOR_PERMS)
+    await set_org_currency(client, auth(own))
     a = (await client.post(f"{API}/projects", json={"name": "A"}, headers=auth(own))).json()["id"]
     b = (await client.post(f"{API}/projects", json={"name": "B"}, headers=auth(own))).json()["id"]
     accounts = (await client.get(f"{API}/accounts", headers=auth(own))).json()
@@ -268,18 +269,22 @@ async def _reports(client, token, project_ids=None):
     params: dict = {"date_from": "2026-10-01", "date_to": "2026-10-31"}
     if project_ids is not None:
         params["project_ids"] = project_ids
-    cf = await client.get(f"{API}/reports/cash-flow", params=params, headers=auth(token))
-    sp = await client.get(f"{API}/reports/spending", params=params, headers=auth(token))
+    pl = await client.get(f"{API}/reports/profit-loss", params=params, headers=auth(token))
+    sp = await client.get(f"{API}/reports/analysis", params=params, headers=auth(token))
     cal_params = {"month": "2026-10"}
     if project_ids is not None:
         cal_params["project_ids"] = project_ids
     cal = await client.get(f"{API}/reports/calendar", params=cal_params, headers=auth(token))
-    for r in (cf, sp, cal):
+    for r in (pl, sp, cal):
         assert r.status_code == 200, r.text
-    expense = sum(Decimal(bk["expense"]) for bk in cf.json()["buckets"])
+
+    def total(report) -> Decimal:
+        rows = [row for row in report["rows"] if row["key"] == "total:expense"]
+        return Decimal(rows[0]["values"][0]) if rows else Decimal("0")
+
     cal_expense = sum(Decimal(d["expense"]) for d in cal.json()["days"])
     assert len(cal.json()["days"]) == 31
-    return expense, Decimal(sp.json()["total"]), cal_expense, cf.json(), sp.json()
+    return total(pl.json()), total(sp.json()), cal_expense, pl.json(), sp.json()
 
 
 async def _report_setup(client):
@@ -300,7 +305,9 @@ async def test_reports_clamped_to_granted_projects(env):
     # Asking for B (not granted) does not widen access; the intersection is empty.
     exp, total, cal, cf, sp = await _reports(client, ed, [b])
     assert (exp, total, cal) == (0, 0, 0)
-    assert cf["buckets"] == [] and sp["categories"] == []
+    # no account row at all: only zero totals
+    assert [r["key"] for r in cf["rows"] if r["kind"] == "account"] == []
+    assert [r["key"] for r in sp["rows"] if r["kind"] == "account"] == []
     exp, total, cal, *_ = await _reports(client, ed, [a, b])
     assert (exp, total, cal) == (Decimal("100"), Decimal("100"), Decimal("100"))
 
@@ -310,7 +317,9 @@ async def test_reports_empty_for_ungranted_member(env):
     _own, ed, _a, _b = await _report_setup(client)
     exp, total, cal, cf, sp = await _reports(client, ed)
     assert (exp, total, cal) == (0, 0, 0)
-    assert cf["buckets"] == [] and sp["categories"] == []
+    # no account row at all: only zero totals
+    assert [r["key"] for r in cf["rows"] if r["kind"] == "account"] == []
+    assert [r["key"] for r in sp["rows"] if r["kind"] == "account"] == []
 
 
 async def test_net_worth_requires_all_projects(env):

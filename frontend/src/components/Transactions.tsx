@@ -102,8 +102,8 @@ export function Transactions() {
       )}
       {notice && <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm px-3 py-2">{notice}</div>}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="space-y-4 min-w-0">
           {selected && (
             <TransactionDetail
               key={selected}

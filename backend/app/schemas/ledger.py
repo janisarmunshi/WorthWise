@@ -23,7 +23,8 @@ class LedgerEntry(BaseModel):
     other_accounts: str
     debit: Decimal
     credit: Decimal
-    balance: Decimal
+    balance: Decimal | None
+    currency: str
     is_reversal: bool
     is_replacement: bool
     is_opening: bool
@@ -32,9 +33,11 @@ class LedgerEntry(BaseModel):
 
 class LedgerResponse(BaseModel):
     account: AccountRead
-    opening_balance: Decimal
-    closing_balance: Decimal
-    total_debit: Decimal
-    total_credit: Decimal
+    opening_balance: Decimal | None
+    closing_balance: Decimal | None
+    total_debit: Decimal | None
+    total_credit: Decimal | None
+    currency: str | None
+    mixed_currencies: bool
     total_entries: int
     entries: list[LedgerEntry]

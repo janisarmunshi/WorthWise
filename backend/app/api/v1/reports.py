@@ -1,271 +1,232 @@
-"""Reports: net worth, cash flow, spending, calendar.
+"""Financial reports. All figures come from ``app.services.reporting`` (design section 7).
 
-All figures are in each account's own currency unless ``reporting_currency`` is given, in which
-case every amount is converted via ``app.services.fx.convert`` using the rate as of each
-transaction's own date (never today's rate) — the same "never drifts" principle as balances.
-
-``project_ids`` filters to a subset of the household's projects (omit for the full consolidated
-household view) — WorthWise's core "isolated projects + consolidated view" model applies here too.
-
-Project access (R23): the filter is always clamped to the caller's accessible projects
-(``RequestContext.accessible_project_ids``). Omitting it means "every project I can access"; an
-empty intersection yields an empty report, never a fallback to all projects. Net worth has no
-project dimension, so it is refused to members restricted to a subset of projects.
+Access: reports that show balances (trial balance, balance sheet, cash flow statement) need
+access to every project (ruling R23); the others are clamped to the caller's projects. Amounts are
+always the caller's visible amounts.
 """
 
 from __future__ import annotations
 
-import calendar
 import uuid
-from datetime import date, timedelta
-from decimal import Decimal
+from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import RequestContext, require_household
-from app.models.account import Account
-from app.models.enums import AccountType, TransactionStatus
-from app.models.transaction import Transaction, TransactionLine
+from app.models.currency import Currency
+from app.models.enums import AccountType
 from app.schemas.report import (
-    CalendarDay,
+    AnalysisReport,
     CalendarReport,
-    CashFlowBucket,
-    CashFlowReport,
-    NetWorthAccountSeries,
-    NetWorthPoint,
+    EntriesReport,
+    FxDifferenceReport,
     NetWorthReport,
-    SpendingByCategory,
-    SpendingReport,
+    ReportResponse,
 )
-from app.services.balances import compute_balances_as_of
-from app.services.fx import RateNotFoundError, convert
+from app.services.reporting import analysis, drilldown, export, statements
+from app.services.reporting.columns import month_end
+from app.services.reporting.context import ReportContext, ReportParams, build_context
 
 router = APIRouter(tags=["reports"])
 
 
-def _project_filter(ctx: RequestContext, project_ids: list[uuid.UUID] | None):
-    """WHERE clauses for the requested projects, clamped to the caller's accessible projects."""
-    accessible = ctx.accessible_project_ids()
-    if accessible is None:  # owner/admin/acting-as: the request's filter as-is
-        return (Transaction.project_id.in_(project_ids),) if project_ids else ()
-    effective = accessible & set(project_ids) if project_ids else accessible
-    # An empty set compiles to a false predicate: an empty report, not "all projects".
-    return (Transaction.project_id.in_(effective),)
+def report_params(
+    date_to: date = Query(...),
+    date_from: date | None = Query(default=None),
+    project_ids: list[uuid.UUID] | None = Query(default=None),
+    currency_view: str = Query(default="mine", pattern="^(entered|project|mine|other)$"),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    compare: str = Query(default="none", pattern="^(none|previous|year)$"),
+    columns: str = Query(default="total", pattern="^(total|month|quarter|year|project)$"),
+    depth: int | None = Query(default=None, ge=1, le=10),
+    show_zero: bool = Query(default=False),
+    primary_only: bool = Query(default=False),
+) -> ReportParams:
+    return ReportParams(
+        date_to=date_to,
+        date_from=date_from,
+        project_ids=project_ids,
+        currency_view=currency_view,
+        currency=currency,
+        compare=compare,
+        columns=columns,
+        depth=depth,
+        show_zero=show_zero,
+        primary_only=primary_only,
+    )
 
 
-async def _convert_or_original(
-    db: AsyncSession, *, amount: Decimal, currency: str, on_date: date, reporting_currency: str | None, household_id
-) -> Decimal:
-    if not reporting_currency or currency.upper() == reporting_currency.upper():
-        return amount
-    try:
-        converted, _ = await convert(
-            db, amount=amount, base=currency, quote=reporting_currency, on_date=on_date, household_id=household_id
-        )
-        return converted
-    except RateNotFoundError:
-        return amount  # fall back to original rather than fail the whole report
+async def _context(
+    ctx: RequestContext, params: ReportParams, balances_report: str | None = None
+) -> ReportContext:
+    return await build_context(ctx, params, balances_report=balances_report)
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def export_format(
+    format: str | None = Query(default=None, pattern="^(csv|xlsx)$"),
+) -> str | None:
+    return format
+
+
+async def _deliver(rc: ReportContext, report, fmt: str | None, variant: dict[str, str] | None = None):
+    """The report as JSON, or as a CSV / Excel download."""
+    if fmt is None:
+        return report
+    decimals = dict((await rc.ctx.db.execute(select(Currency.code, Currency.decimals))).all())
+    variant = variant or {}
+    stem = "-".join([report.report, *variant.values()])
+    name = f"{stem}-{rc.params.date_to.isoformat()}.{fmt}"
+    if fmt == "csv":
+        body, media = export.to_csv(rc, report, decimals, variant), "text/csv"
+    else:
+        body, media = export.to_xlsx(rc, report, decimals, variant), XLSX
+    return Response(
+        content=body,
+        media_type=media,
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.get("/reports/trial-balance", response_model=ReportResponse)
+async def trial_balance_report(
+    params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
+    ctx: RequestContext = Depends(require_household),
+):
+    rc = await _context(ctx, params, "trial balance")
+    return await _deliver(rc, await statements.trial_balance(rc), fmt)
+
+
+@router.get("/reports/profit-loss", response_model=ReportResponse)
+async def profit_loss_report(
+    params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
+    ctx: RequestContext = Depends(require_household),
+):
+    rc = await _context(ctx, params)
+    return await _deliver(rc, await statements.profit_loss(rc), fmt)
+
+
+@router.get("/reports/balance-sheet", response_model=ReportResponse)
+async def balance_sheet_report(
+    params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
+    ctx: RequestContext = Depends(require_household),
+):
+    rc = await _context(ctx, params, "balance sheet")
+    return await _deliver(rc, await statements.balance_sheet(rc), fmt)
+
+
+@router.get("/reports/cash-flow-statement", response_model=ReportResponse)
+async def cash_flow_statement_report(
+    params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
+    ctx: RequestContext = Depends(require_household),
+):
+    rc = await _context(ctx, params, "cash flow statement")
+    return await _deliver(rc, await statements.cash_flow_statement(rc), fmt)
 
 
 @router.get("/reports/net-worth", response_model=NetWorthReport)
 async def net_worth_report(
-    date_from: date = Query(...),
-    date_to: date = Query(...),
-    project_ids: list[uuid.UUID] | None = Query(default=None),
+    params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
-) -> NetWorthReport:
-    if ctx.accessible_project_ids() is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="net worth requires access to all projects",
-        )
-    accounts_result = await ctx.db.execute(
-        select(Account).where(
-            Account.household_id == ctx.household_id,
-            Account.type.in_([AccountType.asset, AccountType.liability]),
-        )
-    )
-    accounts = list(accounts_result.scalars().all())
-
-    # Sample once per day in the range. project_ids doesn't apply here: account balances are
-    # household-wide by design (accounts aren't project-scoped), so net worth is always the full
-    # household figure regardless of the project filter — documented via the parameter being
-    # accepted but intentionally unused for this endpoint.
-    dates: list[date] = []
-    d = date_from
-    while d <= date_to:
-        dates.append(d)
-        d += timedelta(days=1)
-
-    trend: list[NetWorthPoint] = []
-    series_by_account: dict[uuid.UUID, list[Decimal]] = {a.id: [] for a in accounts}
-    for d in dates:
-        balances = await compute_balances_as_of(ctx.db, household_id=ctx.household_id, accounts=accounts, as_of=d)
-        assets = sum((balances[a.id] for a in accounts if a.type is AccountType.asset), Decimal("0"))
-        liabilities = sum((balances[a.id] for a in accounts if a.type is AccountType.liability), Decimal("0"))
-        trend.append(NetWorthPoint(date=d, assets=assets, liabilities=liabilities, net_worth=assets - liabilities))
-        for a in accounts:
-            series_by_account[a.id].append(balances[a.id])
-
-    by_account = [
-        NetWorthAccountSeries(account_id=str(a.id), account_name=a.name, points=series_by_account[a.id])
-        for a in accounts
-    ]
-    return NetWorthReport(dates=dates, trend=trend, by_account=by_account)
+):
+    rc = await _context(ctx, params, "net worth")
+    return await _deliver(rc, await analysis.net_worth(rc), fmt)
 
 
-@router.get("/reports/cash-flow", response_model=CashFlowReport)
-async def cash_flow_report(
-    date_from: date = Query(...),
-    date_to: date = Query(...),
-    project_ids: list[uuid.UUID] | None = Query(default=None),
-    bucket: str = Query(default="month", pattern="^(day|week|month)$"),
-    reporting_currency: str | None = Query(default=None, min_length=3, max_length=3),
+@router.get("/reports/analysis", response_model=AnalysisReport)
+async def analysis_report(
+    kind: str = Query(default="expense", pattern="^(expense|income)$"),
+    group_by: str = Query(default="category", pattern="^(category|payee|project|month)$"),
+    params: ReportParams = Depends(report_params),
+    fmt: str | None = Depends(export_format),
     ctx: RequestContext = Depends(require_household),
-) -> CashFlowReport:
-    stmt = (
-        select(Transaction.date, Account.type, TransactionLine.amount, Transaction.currency)
-        .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
-        .join(Account, Account.id == TransactionLine.account_id)
-        .where(
-            Transaction.household_id == ctx.household_id,
-            Transaction.status == TransactionStatus.posted,
-            Transaction.deleted_at.is_(None),
-            Transaction.date >= date_from,
-            Transaction.date <= date_to,
-            Account.type.in_([AccountType.income, AccountType.expense]),
-            *_project_filter(ctx, project_ids),
-        )
-    )
-    rows = (await ctx.db.execute(stmt)).all()
-
-    def bucket_key(d: date) -> str:
-        if bucket == "day":
-            return d.isoformat()
-        if bucket == "week":
-            iso = d.isocalendar()
-            return f"{iso.year}-W{iso.week:02d}"
-        return f"{d.year}-{d.month:02d}"
-
-    totals: dict[str, dict[str, Decimal]] = {}
-    for txn_date, acc_type, amount, currency in rows:
-        amount = await _convert_or_original(
-            ctx.db,
-            amount=amount,
-            currency=currency,
-            on_date=txn_date,
-            reporting_currency=reporting_currency,
-            household_id=ctx.household_id,
-        )
-        key = bucket_key(txn_date)
-        slot = totals.setdefault(key, {"income": Decimal("0"), "expense": Decimal("0")})
-        if acc_type is AccountType.income:
-            slot["income"] += amount
-        else:
-            slot["expense"] += amount
-
-    buckets = [
-        CashFlowBucket(period=k, income=v["income"], expense=v["expense"]) for k, v in sorted(totals.items())
-    ]
-    return CashFlowReport(buckets=buckets)
-
-
-@router.get("/reports/spending", response_model=SpendingReport)
-async def spending_report(
-    date_from: date = Query(...),
-    date_to: date = Query(...),
-    project_ids: list[uuid.UUID] | None = Query(default=None),
-    reporting_currency: str | None = Query(default=None, min_length=3, max_length=3),
-    ctx: RequestContext = Depends(require_household),
-) -> SpendingReport:
-    # Per-row currency is needed to convert before summing, so this can't be a single grouped SUM
-    # when reporting_currency is set — fetch the raw rows and aggregate in Python in that case.
-    stmt = (
-        select(
-            Account.id,
-            Account.code,
-            Account.name,
-            TransactionLine.amount,
-            Transaction.date,
-            Transaction.currency,
-        )
-        .join(TransactionLine, TransactionLine.account_id == Account.id)
-        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-        .where(
-            Transaction.household_id == ctx.household_id,
-            Transaction.status == TransactionStatus.posted,
-            Transaction.deleted_at.is_(None),
-            Transaction.date >= date_from,
-            Transaction.date <= date_to,
-            Account.type == AccountType.expense,
-            *_project_filter(ctx, project_ids),
-        )
-    )
-    rows = (await ctx.db.execute(stmt)).all()
-
-    totals: dict[uuid.UUID, dict] = {}
-    for aid, code, name, amount, txn_date, currency in rows:
-        amount = await _convert_or_original(
-            ctx.db,
-            amount=amount,
-            currency=currency,
-            on_date=txn_date,
-            reporting_currency=reporting_currency,
-            household_id=ctx.household_id,
-        )
-        slot = totals.setdefault(aid, {"code": code, "name": name, "amount": Decimal("0")})
-        slot["amount"] += amount
-
-    categories = sorted(
-        (
-            SpendingByCategory(account_id=str(aid), account_code=v["code"], account_name=v["name"], amount=v["amount"])
-            for aid, v in totals.items()
-        ),
-        key=lambda c: c.amount,
-        reverse=True,
-    )
-    total = sum((c.amount for c in categories), Decimal("0"))
-    return SpendingReport(categories=categories, total=total)
+):
+    rc = await _context(ctx, params)
+    report = await analysis.analysis(rc, AccountType(kind), group_by)
+    return await _deliver(rc, report, fmt, {"kind": kind, "group_by": group_by})
 
 
 @router.get("/reports/calendar", response_model=CalendarReport)
 async def calendar_report(
     month: str = Query(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     project_ids: list[uuid.UUID] | None = Query(default=None),
+    currency_view: str = Query(default="mine", pattern="^(project|mine|other)$"),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    primary_only: bool = Query(default=False),
     ctx: RequestContext = Depends(require_household),
-) -> CalendarReport:
-    year, mo = (int(p) for p in month.split("-"))
-    days_in_month = calendar.monthrange(year, mo)[1]
-    date_from, date_to = date(year, mo, 1), date(year, mo, days_in_month)
-
-    stmt = (
-        select(Transaction.date, Account.type, TransactionLine.amount)
-        .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
-        .join(Account, Account.id == TransactionLine.account_id)
-        .where(
-            Transaction.household_id == ctx.household_id,
-            Transaction.status == TransactionStatus.posted,
-            Transaction.deleted_at.is_(None),
-            Transaction.date >= date_from,
-            Transaction.date <= date_to,
-            Account.type.in_([AccountType.income, AccountType.expense]),
-            *_project_filter(ctx, project_ids),
-        )
+):
+    year, mo = (int(part) for part in month.split("-"))
+    params = ReportParams(
+        date_from=date(year, mo, 1), date_to=month_end(year, mo), project_ids=project_ids,
+        currency_view=currency_view, currency=currency, primary_only=primary_only,
     )
-    rows = (await ctx.db.execute(stmt)).all()
+    rc = await _context(ctx, params)
+    if rc.multi is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="the calendar needs a single currency",
+        )
+    return await analysis.calendar_report(rc)
 
-    by_day: dict[date, dict[str, Decimal]] = {}
-    for txn_date, acc_type, amount in rows:
-        slot = by_day.setdefault(txn_date, {"income": Decimal("0"), "expense": Decimal("0")})
-        if acc_type is AccountType.income:
-            slot["income"] += amount
-        else:
-            slot["expense"] += amount
 
-    days = [
-        CalendarDay(date=d, income=by_day.get(d, {}).get("income", Decimal("0")), expense=by_day.get(d, {}).get("expense", Decimal("0")))
-        for d in (date(year, mo, day) for day in range(1, days_in_month + 1))
-    ]
-    return CalendarReport(days=days)
+def entry_filter(
+    account_id: uuid.UUID | None = Query(default=None),
+    include_descendants: bool = Query(default=True),
+    account_type: str | None = Query(
+        default=None, pattern="^(asset|liability|equity|income|expense)$"
+    ),
+    basis: str = Query(default="movement", pattern="^(movement|closing|surplus|fx_diff)$"),
+    cash_only: bool = Query(default=False),
+    side: str | None = Query(default=None, pattern="^(in|out)$"),
+    payee_key: str | None = Query(default=None, max_length=210),
+    project_id: uuid.UUID | None = Query(default=None),
+    txn_currency: str | None = Query(default=None, min_length=3, max_length=3),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> drilldown.EntryFilter:
+    return drilldown.EntryFilter(
+        account_id=account_id,
+        include_descendants=include_descendants,
+        account_type=account_type,
+        basis=basis,
+        cash_only=cash_only,
+        side=side,
+        payee_key=payee_key,
+        project_id=project_id,
+        txn_currency=txn_currency,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/reports/entries", response_model=EntriesReport)
+async def report_entries(
+    params: ReportParams = Depends(report_params),
+    wanted: drilldown.EntryFilter = Depends(entry_filter),
+    ctx: RequestContext = Depends(require_household),
+):
+    # a balance or a cash movement is a balance-sheet figure, with the same access rule
+    needs_all = "this figure" if wanted.basis == "closing" or wanted.cash_only else None
+    return await drilldown.entries(await _context(ctx, params, needs_all), wanted)
+
+
+@router.get("/reports/exchange-difference", response_model=FxDifferenceReport)
+async def report_exchange_difference(
+    params: ReportParams = Depends(report_params),
+    wanted: drilldown.EntryFilter = Depends(entry_filter),
+    ctx: RequestContext = Depends(require_household),
+):
+    return await drilldown.exchange_difference(
+        await _context(ctx, params, "balance sheet"), wanted
+    )

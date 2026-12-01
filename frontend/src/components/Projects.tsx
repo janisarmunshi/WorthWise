@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
 import { projectAccess } from '@/lib/permissions'
 import { wwApi, type Project, type ProjectPayload } from '@/lib/api'
+import { CurrencySelect } from '@/components/CurrencySelect'
 
 const COLORS = ['#059669', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#ca8a04', '#475569']
 
@@ -17,7 +18,7 @@ interface FormState {
 const toForm = (p?: Project): FormState => ({
   name: p?.name ?? '',
   description: p?.description ?? '',
-  base_currency: p?.base_currency ?? 'INR',
+  base_currency: p?.base_currency ?? '',
   color: p?.color ?? COLORS[0],
 })
 
@@ -39,13 +40,16 @@ export function ProjectForm({
   const qc = useQueryClient()
   const k = useOrgKey()
   const [form, setForm] = useState<FormState>(toForm(project))
-  const currencyOk = /^[A-Za-z]{3}$/.test(form.base_currency)
+  const settings = useQuery({ queryKey: k('settings'), queryFn: wwApi.orgSettings })
+  // a new project starts with the organisation's currency
+  const currency = form.base_currency || settings.data?.base_currency || ''
+  const currencyOk = !!currency
 
   const save = useMutation({
     mutationFn: () => {
       const body: ProjectPayload = {
         description: form.description.trim() || null,
-        base_currency: form.base_currency.toUpperCase(),
+        base_currency: currency,
         color: form.color,
       }
       const name = form.name.trim()
@@ -87,11 +91,10 @@ export function ProjectForm({
       </label>
       <label className="text-xs text-slate-500">
         Base currency
-        <input
-          value={form.base_currency}
-          onChange={(e) => setForm({ ...form, base_currency: e.target.value.toUpperCase() })}
-          maxLength={3}
-          className={`mt-1 w-full text-sm border rounded-lg px-2 py-1.5 ${currencyOk ? 'border-slate-300' : 'border-red-400'}`}
+        <CurrencySelect
+          value={currency}
+          onChange={(base_currency) => setForm({ ...form, base_currency })}
+          className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
         />
       </label>
       <div className="text-xs text-slate-500">

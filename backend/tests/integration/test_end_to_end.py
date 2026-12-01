@@ -106,7 +106,7 @@ async def test_full_flow_split_and_redaction(engine):
         # create a project first
         from app.models.project import Project
 
-        project = Project(household_id=household_id, name="Personal")
+        project = Project(household_id=household_id, name="Personal", base_currency="INR")
         s.add(project)
         await s.flush()
 

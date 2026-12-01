@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, type FormRow } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, nextDirection, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 
@@ -144,5 +144,76 @@ describe('templateLines', () => {
       { account_id: 'a1', direction: 'debit', amount: '1000', memo: 'm' },
       { account_id: 'a1', direction: 'debit', amount: null, memo: null },
     ])
+  })
+})
+
+describe('auto balancing', () => {
+  const row = (key: string, direction: 'debit' | 'credit', amount = '', over: Partial<FormRow> = {}): FormRow => ({
+    key, account_id: 'a', direction, amount, split_primary: '', memo: '', ...over,
+  })
+  const amounts = (rows: FormRow[]) => rows.map((r) => r.amount)
+  /** Types into one row, the way the form does. */
+  const type = (rows: FormRow[], key: string, amount: string) =>
+    rebalance(rows.map((r) => (r.key === key ? { ...r, amount, auto: false } : r)), key)
+
+  it('fills the credit with the debit just typed', () => {
+    const rows = type([row('d', 'debit'), row('c', 'credit')], 'd', '1,000')
+    expect(amounts(rows)).toEqual(['1,000', '1000'])
+    expect(rows[1].auto).toBe(true)
+  })
+  it('works the other way round too', () => {
+    expect(amounts(type([row('d', 'debit'), row('c', 'credit')], 'c', '.5'))).toEqual(['0.5', '.5'])
+  })
+  it('follows each keystroke', () => {
+    let rows = [row('d', 'debit'), row('c', 'credit')]
+    for (const v of ['1', '12', '12.5']) rows = type(rows, 'd', v)
+    expect(amounts(rows)).toEqual(['12.5', '12.5'])
+  })
+  it('moves the residual to the next knock-off account', () => {
+    let rows = type([row('d', 'debit'), row('c1', 'credit'), row('c2', 'credit')], 'd', '1000')
+    expect(amounts(rows)).toEqual(['1000', '1000', ''])
+    rows = type(rows, 'c1', '600')
+    expect(amounts(rows)).toEqual(['1000', '600', '400'])
+    rows = type(rows, 'c2', '300')
+    expect(amounts(rows)).toEqual(['1000', '600', '300'])
+  })
+  it('fills a line added afterwards with what is left', () => {
+    let rows = type([row('d', 'debit'), row('c1', 'credit')], 'd', '100')
+    rows = type(rows, 'c1', '33.3333')
+    rows = rebalance([...rows, row('c2', nextDirection(rows))])
+    expect(rows[2]).toMatchObject({ direction: 'credit', amount: '66.6667', auto: true })
+  })
+  it('never refills the box being cleared', () => {
+    const rows = type(type([row('d', 'debit'), row('c', 'credit')], 'd', '50'), 'c', '')
+    expect(amounts(rows)).toEqual(['50', ''])
+  })
+  it('clears app-filled amounts when nothing is left over', () => {
+    let rows = type([row('d', 'debit'), row('c', 'credit')], 'd', '50')
+    rows = type(rows, 'd', '')
+    expect(amounts(rows)).toEqual(['', ''])
+  })
+  it('never overwrites a typed amount', () => {
+    const rows = type([row('d', 'debit', '10'), row('c', 'credit', '7')], 'd', '20')
+    expect(amounts(rows)).toEqual(['20', '7'])
+  })
+  it('adds up several debits', () => {
+    let rows = type([row('d1', 'debit'), row('c', 'credit'), row('d2', 'debit')], 'd1', '100')
+    rows = type(rows, 'd2', '25.5')
+    expect(amounts(rows)).toEqual(['100', '125.5', '25.5'])
+  })
+  it('a new line goes on the short side, else beside the last line', () => {
+    expect(nextDirection([row('d', 'debit', '5'), row('c', 'credit', '9')])).toBe('debit')
+    expect(nextDirection([row('d', 'debit', '5'), row('c', 'credit', '5')])).toBe('credit')
+    expect(nextDirection([])).toBe('debit')
+  })
+  it('a copied two-line entry keeps following the first amount', () => {
+    const f = formFromTransaction(txn(), 'duplicate')
+    const rows = type(f.lines, f.lines[0].key, '250')
+    expect(amounts(rows)).toEqual(['250', '250'])
+  })
+  it('a copied entry with three lines keeps its amounts', () => {
+    const lines = [line({ amount: '100' }), line({ id: 'l2', direction: 'credit', amount: '60' }), line({ id: 'l3', direction: 'credit', amount: '40' })]
+    const f = formFromTransaction(txn({ lines }), 'duplicate')
+    expect(amounts(type(f.lines, f.lines[0].key, '250'))).toEqual(['250', '60', '40'])
   })
 })
