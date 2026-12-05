@@ -603,6 +603,9 @@ export const wwApi = {
   listCurrencies: () => api.get<Currency[]>('/currencies').then((r) => r.data),
   listExchangeRates: (offset: number) =>
     api.get<ExchangeRate[]>('/exchange-rates', { params: { limit: 100, offset } }).then((r) => r.data),
+  /** One pair's rates, newest first (used to warn before a save replaces one). */
+  listPairRates: (base: string, quote: string) =>
+    api.get<ExchangeRate[]>('/exchange-rates', { params: { base, quote, limit: 200 } }).then((r) => r.data),
   saveExchangeRate: (body: { base_currency: string; quote_currency: string; rate: string; as_of_date: string }) =>
     api.post<ExchangeRate>('/exchange-rates', body).then((r) => r.data),
   deleteExchangeRate: (id: string) => api.delete(`/exchange-rates/${id}`).then(() => undefined),

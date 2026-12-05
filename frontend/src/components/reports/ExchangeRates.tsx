@@ -4,6 +4,7 @@ import { Trash2 } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 import { localToday } from '@/lib/dates'
+import { plainRate, rateProblem, replacedRate } from '@/lib/rates'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { errorText } from '@/components/TransactionForm'
 
@@ -20,6 +21,7 @@ export function ExchangeRates() {
   const [quote, setQuote] = useState('')
   const [rate, setRate] = useState('')
   const [day, setDay] = useState(localToday())
+  const [saved, setSaved] = useState<string | null>(null)
 
   const rates = useQuery({ queryKey: k('rates', offset), queryFn: () => wwApi.listExchangeRates(offset) })
   // a rate changes every converted figure
@@ -28,15 +30,25 @@ export function ExchangeRates() {
       void qc.invalidateQueries({ queryKey: k(key) })
     }
   }
+  const pair = useQuery({
+    queryKey: k('rates', 'pair', base, quote),
+    queryFn: () => wwApi.listPairRates(base, quote),
+    enabled: !!base && !!quote && base !== quote,
+  })
+  const replaces = pair.data ? replacedRate(pair.data, base, quote, day) : undefined
   const save = useMutation({
     mutationFn: () => wwApi.saveExchangeRate({ base_currency: base, quote_currency: quote, rate: rate.trim(), as_of_date: day }),
-    onSuccess: () => {
+    onSuccess: (r) => {
+      setSaved(`Saved: 1 ${r.base_currency} = ${plainRate(r.rate)} ${r.quote_currency}, valid from ${r.as_of_date}.`)
+      // the next rate is usually another currency into the same one
+      setBase('')
       setRate('')
       changed()
     },
   })
   const remove = useMutation({ mutationFn: wwApi.deleteExchangeRate, onSuccess: changed })
-  const ready = base && quote && base !== quote && Number(rate) > 0 && day
+  const problem = rateProblem({ base, quote, rate, day })
+  const ready = problem === null
 
   return (
     <div>
@@ -53,9 +65,9 @@ export function ExchangeRates() {
           }}
         >
           <span className="text-sm pb-1.5">1</span>
-          <CurrencySelect value={base} onChange={setBase} title="From currency" className={`${field} max-w-[11rem]`} />
+          <CurrencySelect value={base} onChange={(c) => { setBase(c); setSaved(null) }} title="From currency" className={`${field} max-w-[11rem]`} />
           <span className="text-sm pb-1.5">=</span>
-          <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Rate" aria-label="Rate" className={`${field} w-32`} />
+          <input inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setSaved(null) }} placeholder="Rate" aria-label="Rate" className={`${field} w-32`} />
           <CurrencySelect value={quote} onChange={setQuote} title="To currency" className={`${field} max-w-[11rem]`} />
           <label className="flex flex-col text-[11px] text-slate-500">
             Valid from
@@ -67,6 +79,13 @@ export function ExchangeRates() {
         </form>
       ) : (
         <p className="text-xs text-slate-500 mb-3">Only owners and admins can change rates.</p>
+      )}
+      {canChange && saved && !save.isError && <p className="text-xs text-emerald-700 mb-2" role="status">{saved}</p>}
+      {canChange && !ready && (rate.trim() !== '' || base !== '') && <p className="text-xs text-slate-500 mb-2" role="status">{problem}</p>}
+      {canChange && ready && replaces && (
+        <p className="text-xs text-amber-700 mb-2" role="status">
+          This replaces the {base} to {quote} rate of {plainRate(replaces.rate)} already valid from {day}. For a new rate, change the date or the currencies.
+        </p>
       )}
       {save.isError && <p className="text-xs text-rose-600 mb-2">{errorText(save.error, 'Could not save the rate.')}</p>}
       {remove.isError && <p className="text-xs text-rose-600 mb-2">{errorText(remove.error, 'Could not delete the rate.')}</p>}
@@ -90,7 +109,7 @@ export function ExchangeRates() {
                   <td className="py-1">{r.as_of_date}</td>
                   <td>{r.base_currency}</td>
                   <td>{r.quote_currency}</td>
-                  <td className="text-right font-mono">{r.rate.includes('.') ? r.rate.replace(/\.?0+$/, '') : r.rate}</td>
+                  <td className="text-right font-mono">{plainRate(r.rate)}</td>
                   <td className="text-right">
                     {r.is_global ? (
                       <span className="text-[11px] text-slate-400">shared</span>

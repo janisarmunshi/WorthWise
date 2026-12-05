@@ -457,3 +457,42 @@ async def test_opening_edit_refuses_entry_with_other_accounts(env):
     assert r.status_code == 409, r.text
     assert r.json()["detail"] == "opening entries were changed from the ledger; adjust them there"
     assert float((await _account(client, own, wallet["id"]))["opening_balance"]) == 500
+
+
+async def test_moving_the_opening_to_another_project_keeps_the_amount(env):
+    """The edit form sends the same amount with only a new project: the entry moves."""
+    client, _, _ = env
+    own, a, acc = await _setup(client)
+    b = (await client.post(f"{API}/projects", json={"name": "B"}, headers=own)).json()["id"]
+    wallet = await _wallet(client, own, acc, opening_project_id=a)
+    (entry,) = await _openings(client, own)
+
+    seen = await _account(client, own, wallet["id"])
+    r = await client.patch(
+        f"{API}/accounts/{wallet['id']}",
+        json={"opening_balance": seen["opening_balance"], "opening_project_id": b},
+        headers=own,
+    )
+    assert r.status_code == 200, r.text
+    assert float(r.json()["opening_balance"]) == 500
+    assert float(r.json()["current_balance"]) == 500
+
+    (moved,) = await _openings(client, own)
+    assert moved["project_id"] == b
+    assert moved["date"] == entry["date"]
+    assert _sides(moved) == _sides(entry)
+    (voided,) = await _openings(client, own, status="void")
+    assert voided["id"] == entry["id"]
+
+
+async def test_resaving_without_a_project_leaves_the_opening_alone(env):
+    client, _, _ = env
+    own, a, acc = await _setup(client)
+    wallet = await _wallet(client, own, acc, opening_project_id=a)
+    (entry,) = await _openings(client, own)
+    r = await client.patch(
+        f"{API}/accounts/{wallet['id']}", json={"opening_balance": "500", "name": "Wallet 2"}, headers=own
+    )
+    assert r.status_code == 200, r.text
+    (still,) = await _openings(client, own)
+    assert still["id"] == entry["id"]

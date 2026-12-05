@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_FILTERS, hasNoSingleTotal, reportQuery } from '@/lib/reportParams'
+import { DEFAULT_FILTERS, chooseProjects, hasNoSingleTotal, projectChoice, reportQuery, type ReportFilters } from '@/lib/reportParams'
 import { emptyForm, toBody } from '@/lib/txnForm'
 
 const today = new Date(2026, 10, 29)
@@ -43,5 +43,32 @@ describe('transaction currency', () => {
     const form = { ...emptyForm('p1', 'GHS'), currency: 'AED' }
     expect(toBody(form, 'draft').currency).toBe('AED')
     expect(emptyForm().currency).toBe('')
+  })
+})
+
+describe('project choice', () => {
+  const f = (projects: string[], columns: ReportFilters['columns']) => ({ projects, columns })
+  it('opens with every project side by side', () => {
+    expect(DEFAULT_FILTERS.columns).toBe('project')
+    expect(projectChoice(DEFAULT_FILTERS)).toBe('side')
+  })
+  it('reads the current choice', () => {
+    expect(projectChoice(f([], 'total'))).toBe('combined')
+    expect(projectChoice(f([], 'month'))).toBe('combined')
+    expect(projectChoice(f(['p1'], 'total'))).toBe('p1')
+    expect(projectChoice(f(['p1', 'p2'], 'total'))).toBe('some')
+  })
+  it('side by side means project columns over every project', () => {
+    expect(chooseProjects(f(['p1'], 'month'), 'side')).toEqual({ projects: [], columns: 'project' })
+  })
+  it('combined and one project drop project columns but keep period columns', () => {
+    expect(chooseProjects(f([], 'project'), 'combined')).toEqual({ projects: [], columns: 'total' })
+    expect(chooseProjects(f([], 'project'), 'p1')).toEqual({ projects: ['p1'], columns: 'total' })
+    expect(chooseProjects(f([], 'quarter'), 'p2')).toEqual({ projects: ['p2'], columns: 'quarter' })
+  })
+  it('each choice round-trips', () => {
+    for (const choice of ['side', 'combined', 'p1']) {
+      expect(projectChoice({ ...f([], 'total'), ...chooseProjects(f([], 'total'), choice) })).toBe(choice)
+    }
   })
 })

@@ -26,13 +26,31 @@ export const DEFAULT_FILTERS: ReportFilters = {
   from: '',
   to: '',
   compare: 'none',
-  columns: 'total',
+  // every project side by side, with the combined total last
+  columns: 'project',
   projects: [],
   view: 'mine',
   currency: '',
   depth: null,
   showZero: false,
   primaryOnly: false,
+}
+
+/** What the Show control offers: every project side by side, all combined, or one project. */
+export type ProjectChoice = 'side' | 'combined' | 'some' | string
+
+export function projectChoice(f: Pick<ReportFilters, 'projects' | 'columns'>): ProjectChoice {
+  if (f.projects.length === 1) return f.projects[0]
+  if (f.projects.length > 1) return 'some'
+  return f.columns === 'project' ? 'side' : 'combined'
+}
+
+/** The filter change for a Show choice. One project or the combined view drops project columns. */
+export function chooseProjects(f: Pick<ReportFilters, 'columns'>, choice: ProjectChoice): Partial<ReportFilters> {
+  if (choice === 'side') return { projects: [], columns: 'project' }
+  const columns = f.columns === 'project' ? 'total' : f.columns
+  if (choice === 'combined' || choice === 'some') return { projects: [], columns }
+  return { projects: [choice], columns }
 }
 
 interface ProjectLike {

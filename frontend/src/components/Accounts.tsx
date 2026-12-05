@@ -245,9 +245,13 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
     currency: account.currency ?? '',
     parent_account_id: account.parent_account_id ?? '',
     opening_balance: account.opening_balance,
+    // '' keeps the opening entry in its current project
+    opening_project_id: '',
     is_active: account.is_active,
     is_cash: account.is_cash,
   })
+  const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
+  const hasOpening = Number(form.opening_balance || '0') !== 0
 
   const update = useMutation({
     mutationFn: () => {
@@ -257,6 +261,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         currency: form.currency || null,
         parent_account_id: form.parent_account_id || null,
         opening_balance: Number(form.opening_balance || '0'),
+        ...(hasOpening && form.opening_project_id ? { opening_project_id: form.opening_project_id } : {}),
         is_active: form.is_active,
         ...(account.type === 'asset' ? { is_cash: form.is_cash } : {}),
       }
@@ -340,6 +345,19 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         onChange={(e) => setForm({ ...form, opening_balance: e.target.value })}
         className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
       />
+      {hasOpening && (projects.data?.length ?? 0) > 1 && (
+        <select
+          title="Project of the opening balance"
+          value={form.opening_project_id}
+          onChange={(e) => setForm({ ...form, opening_project_id: e.target.value })}
+          className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
+        >
+          <option value="">Opening balance: keep its project</option>
+          {(projects.data ?? []).map((p) => (
+            <option key={p.id} value={p.id}>Move opening balance to {p.name}</option>
+          ))}
+        </select>
+      )}
       <label className="flex items-center gap-2 text-sm text-slate-600">
         <input
           type="checkbox"

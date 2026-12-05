@@ -15,6 +15,17 @@ export const useReportFilters = create<State>()(
       set: (orgId, patch) =>
         set((s) => ({ byOrg: { ...s.byOrg, [orgId]: { ...DEFAULT_FILTERS, ...s.byOrg[orgId], ...patch } } })),
     }),
-    { name: 'worthwise-report-filters' },
+    {
+      name: 'worthwise-report-filters',
+      // version 1: reports open with every project side by side
+      version: 1,
+      migrate: (old) => {
+        const byOrg = ((old as Partial<State> | undefined)?.byOrg ?? {}) as Record<string, ReportFilters>
+        for (const f of Object.values(byOrg)) {
+          if (!f.projects?.length && f.columns === 'total') f.columns = 'project'
+        }
+        return { byOrg } as State
+      },
+    },
   ),
 )
