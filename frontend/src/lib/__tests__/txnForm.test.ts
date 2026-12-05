@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, nextDirection, type FormRow } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, nextDirection, rememberProject, startProject, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 
@@ -215,5 +215,21 @@ describe('auto balancing', () => {
     const lines = [line({ amount: '100' }), line({ id: 'l2', direction: 'credit', amount: '60' }), line({ id: 'l3', direction: 'credit', amount: '40' })]
     const f = formFromTransaction(txn({ lines }), 'duplicate')
     expect(amounts(type(f.lines, f.lines[0].key, '250'))).toEqual(['250', '60', '40'])
+  })
+})
+
+describe('last project', () => {
+  const ps = [{ id: 'ghana' }, { id: 'uae' }]
+  it('starts in the first project when none was used', () => {
+    localStorage.clear()
+    expect(startProject(ps)?.id).toBe('ghana')
+  })
+  it('starts in the project used last', () => {
+    rememberProject('uae')
+    expect(startProject(ps)?.id).toBe('uae')
+  })
+  it('falls back to the first project when the last one is gone', () => {
+    rememberProject('deleted')
+    expect(startProject(ps)?.id).toBe('ghana')
   })
 })

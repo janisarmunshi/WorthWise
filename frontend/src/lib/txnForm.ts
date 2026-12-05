@@ -207,3 +207,25 @@ export function toBody(f: FormState, status: 'draft' | 'posted'): TxnBody {
     lines,
   }
 }
+
+const LAST_PROJECT = 'worthwise-last-project'
+
+/** Remembers the project of the last new entry, so the next one starts there. */
+export function rememberProject(id: string): void {
+  try {
+    if (id) localStorage.setItem(LAST_PROJECT, id)
+  } catch {
+    /* storage unavailable: the form falls back to the first project */
+  }
+}
+
+/** The project a new entry starts in: the last one used if it still exists, otherwise the first. */
+export function startProject<P extends { id: string }>(projects: P[]): P | undefined {
+  let id: string | null = null
+  try {
+    id = localStorage.getItem(LAST_PROJECT)
+  } catch {
+    /* ignore */
+  }
+  return projects.find((p) => p.id === id) ?? projects[0]
+}

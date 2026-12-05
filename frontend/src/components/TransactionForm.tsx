@@ -7,7 +7,8 @@ import { AccountPicker } from '@/components/AccountPicker'
 import { formatMoney } from '@/lib/money'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import {
-  emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, templateLines, toBody, unitsToString,
+  emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, startProject, templateLines, toBody,
+  unitsToString,
   type FormState,
 } from '@/lib/txnForm'
 
@@ -53,7 +54,11 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const qc = useQueryClient()
   const k = useOrgKey()
   const [f, setF] = useState<FormState>(
-    () => initial ?? emptyForm(projects[0]?.id ?? '', projects[0]?.base_currency ?? ''),
+    () => {
+      if (initial) return initial
+      const p = startProject(projects)
+      return emptyForm(p?.id ?? '', p?.base_currency ?? '')
+    },
   )
   const [error, setError] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -124,7 +129,10 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
     onSuccess: ({ t, warning }) => {
       setError(null)
       setFile(null)
-      if (mode === 'new') setF(emptyForm(f.project_id, f.currency))
+      if (mode === 'new') {
+        rememberProject(f.project_id)
+        setF(emptyForm(f.project_id, f.currency))
+      }
       void qc.invalidateQueries({ queryKey: k('transactions') })
       void qc.invalidateQueries({ queryKey: k('accounts') })
       void qc.invalidateQueries({ queryKey: k('ledger') })
@@ -183,7 +191,10 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           value={f.project_id}
           disabled={mode !== 'new'}
           onKeyDown={enterAsTab}
-          onChange={(e) => set({ project_id: e.target.value, currency: projects.find((p) => p.id === e.target.value)?.base_currency ?? f.currency })}
+          onChange={(e) => {
+            rememberProject(e.target.value)
+            set({ project_id: e.target.value, currency: projects.find((p) => p.id === e.target.value)?.base_currency ?? f.currency })
+          }}
           className={field}
         >
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
