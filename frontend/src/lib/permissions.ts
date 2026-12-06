@@ -3,6 +3,7 @@ const TAB_PERMISSION: Record<string, string> = {
   vaults: 'vault.read',
   members: 'member.manage',
   projects: 'project.manage',
+  recurring: 'transaction.create',
 }
 
 export function canSeeTab(key: string, permissions: readonly string[]): boolean {

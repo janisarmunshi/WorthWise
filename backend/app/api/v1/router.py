@@ -6,16 +6,23 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     accounts,
+    activity,
+    export,
     budgets,
     category_budgets,
     fx,
+    goals,
+    holdings,
     households,
     imports,
     instruments,
+    loans,
     me,
     members,
     payees,
     projects,
+    reconciliation,
+    recurring,
     reports,
     rules,
     templates,
@@ -38,5 +45,12 @@ api_router.include_router(imports.router)
 api_router.include_router(payees.router)
 api_router.include_router(rules.router)
 api_router.include_router(templates.router)
+api_router.include_router(recurring.router)
+api_router.include_router(loans.router)
+api_router.include_router(holdings.router)
+api_router.include_router(goals.router)
+api_router.include_router(activity.router)
+api_router.include_router(export.router)
+api_router.include_router(reconciliation.router)
 api_router.include_router(reports.router)
 api_router.include_router(fx.router)

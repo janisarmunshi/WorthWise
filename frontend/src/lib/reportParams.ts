@@ -93,7 +93,8 @@ export function reportQuery(
   const columns = multi ? 'total' : f.columns
   const q: ReportQuery = {
     date_to: range.to,
-    currency_view: f.view,
+    // another currency with none chosen yet reads in the member's own currency
+    currency_view: f.view === 'other' && !f.currency ? 'mine' : f.view,
     columns,
     // comparison and split columns can't be shown together
     compare: multi || columns !== 'total' ? 'none' : f.compare,

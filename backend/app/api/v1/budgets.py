@@ -38,7 +38,12 @@ async def list_budgets(
     stmt = select(Budget).where(Budget.household_id == ctx.household_id)
     result = await ctx.db.execute(stmt)
     view = await ctx.balance_view()
-    return [await _read(ctx, budget, view) for budget in result.scalars().all()]
+    # a budget of a project the caller cannot open is not theirs to see
+    return [
+        await _read(ctx, budget, view)
+        for budget in result.scalars().all()
+        if budget.project_id is None or ctx.can_access_project(budget.project_id)
+    ]
 
 
 @router.post("/budgets", response_model=BudgetRead, status_code=status.HTTP_201_CREATED)
@@ -49,6 +54,7 @@ async def create_budget(
     if payload.project_id is None:
         currency = await household_currency(ctx.db, ctx.household_id)
     else:
+        ctx.require_project_write(payload.project_id)
         currency = (
             await ctx.db.execute(
                 select(Project.base_currency).where(

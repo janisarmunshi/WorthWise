@@ -6,10 +6,59 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import AccountType, NormalBalance
 from app.schemas.common import ORMModel
+
+
+class AccountDetails(BaseModel):
+    """What a bank, card or wallet account needs beyond the ledger. A full account or card number
+    is never kept: only a masked one such as ``XXXX1234``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["bank", "card", "wallet", "cash"] | None = None
+    bank_name: str | None = Field(default=None, max_length=120)
+    masked_number: str | None = Field(default=None, max_length=24)
+    ifsc: str | None = Field(default=None, max_length=11)
+    # credit cards: the day of the month the statement is cut and the payment falls due
+    statement_day: int | None = Field(default=None, ge=1, le=31)
+    due_day: int | None = Field(default=None, ge=1, le=31)
+    credit_limit: Decimal | None = Field(default=None, ge=0, max_digits=20, decimal_places=4)
+    # the share of the balance that must be paid at least, to estimate the minimum due
+    min_due_percent: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+
+    @field_validator("masked_number")
+    @classmethod
+    def _masked_only(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        v = v.strip()
+        if re.search(r"\d{5,}", v):
+            raise ValueError("keep only the last 4 digits, for example XXXX1234: WorthWise does not store full numbers")
+        return v
+
+    @field_validator("ifsc")
+    @classmethod
+    def _ifsc(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        v = v.strip().upper()
+        if not re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", v):
+            raise ValueError("an IFSC code is 4 letters, a 0, then 6 letters or digits, for example HDFC0001234")
+        return v
+
+
+def details_json(details: "AccountDetails | None") -> dict | None:
+    """The stored form: only what was filled in, with numbers as text."""
+    if details is None:
+        return None
+    out = details.model_dump(mode="json", exclude_none=True)
+    return out or None
 
 
 class AccountCreate(BaseModel):
@@ -23,6 +72,7 @@ class AccountCreate(BaseModel):
     normal_balance: NormalBalance | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     is_cash: bool = False  # "cash or bank"; asset accounts only
+    details: AccountDetails | None = None
     # A non-zero opening balance posts an opening entry against 3100 Opening Balance, dated
     # ``opening_as_of`` (default today) in ``opening_project_id`` (default the oldest active one).
     opening_balance: Decimal = Field(default=Decimal("0"))
@@ -52,6 +102,7 @@ class AccountUpdate(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     is_active: bool | None = None
     is_cash: bool | None = None
+    details: AccountDetails | None = None
     # Changing the opening balance voids the current opening entry and posts a replacement, which
     # keeps the old date and project unless these are given.
     opening_balance: Decimal | None = None
@@ -82,3 +133,4 @@ class AccountRead(ORMModel):
     balance_mixed: bool = False
     is_cash: bool = False
     is_heading: bool = False
+    details: AccountDetails | None = None

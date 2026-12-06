@@ -36,6 +36,7 @@ from app.services import attachments as att
 from app.services.currencies import assert_known_currency
 from app.services.balances import visible_amount
 from app.services.headings import assert_posting_accounts
+from app.services.reconciliation import assert_not_reconciled
 from app.services.ledger_view import descendant_ids
 from app.services.txn_audit import record, summarize
 from app.services.txn_lifecycle import (
@@ -381,6 +382,7 @@ async def void_transaction(
     )
     assert_can_touch_amounts(ctx, txn)
     await assert_not_reversed(ctx, txn)
+    await assert_not_reconciled(ctx, txn)
     await assert_dates_unlocked(ctx, txn.date)
     void_txn(ctx, txn, body.reason)
     await ctx.db.flush()
@@ -409,6 +411,7 @@ async def correct_transaction(
         )
     assert_can_touch_amounts(ctx, orig)
     await assert_not_reversed(ctx, orig)
+    await assert_not_reconciled(ctx, orig)
     if payload.status is not TransactionStatus.posted:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

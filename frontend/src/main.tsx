@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import './index.css'
+import './theme.css'
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 

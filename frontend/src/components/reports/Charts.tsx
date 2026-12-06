@@ -4,14 +4,29 @@ import {
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
 import { balanceFlow, type FlowItem } from '@/lib/flow'
 import { amount } from './format'
+import { useIsDark } from '@/lib/theme'
 
 // First three slots of the data-viz reference palette: distinct for every colour-vision type.
 // Every chart also has a legend or labelled axis, and its figures are in a table beside it.
 const BLUE = '#257de0'
 const ORANGE = '#f47230'
 const AQUA = '#00b894'
-const GRID = '#e2e8f0'
-const AXIS = { fontSize: 11, fill: '#64748b' }
+
+/** Chart colours that are not part of the palette: grid, axis text, labels and the hover card. */
+function useChartColors() {
+  const dark = useIsDark()
+  return {
+    grid: dark ? '#334155' : '#e2e8f0',
+    axis: { fontSize: 11, fill: dark ? '#94a3b8' : '#64748b' },
+    label: dark ? '#e2e8f0' : '#334155',
+    link: dark ? '#64748b' : '#94a3b8',
+    tooltip: {
+      contentStyle: { background: dark ? '#0f172a' : '#ffffff', border: `1px solid ${dark ? '#334155' : '#e2e8f0'}`, borderRadius: 8 },
+      labelStyle: { color: dark ? '#e2e8f0' : '#334155' },
+      itemStyle: { color: dark ? '#cbd5e1' : '#475569' },
+    },
+  }
+}
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 const tick = (v: number) => compact.format(v)
@@ -36,6 +51,7 @@ interface NetWorthChartProps {
 }
 
 export function NetWorthChart({ series, currency, assets, liabilities, onDrill }: NetWorthChartProps) {
+  const c = useChartColors()
   const point = (ref: DrillRef | null | undefined, name: string) => ({
     r: 5,
     cursor: ref ? 'pointer' : undefined,
@@ -49,10 +65,10 @@ export function NetWorthChart({ series, currency, assets, liabilities, onDrill }
   return (
     <Frame title={`Net worth over time${currency ? ` (${currency})` : ''}`}>
       <LineChart data={data} margin={{ left: 8, right: 8, top: 8 }}>
-        <CartesianGrid stroke={GRID} vertical={false} />
-        <XAxis dataKey="date" tick={AXIS} minTickGap={32} />
-        <YAxis tick={AXIS} tickFormatter={tick} width={56} />
-        <Tooltip formatter={tip(currency)} />
+        <CartesianGrid stroke={c.grid} vertical={false} />
+        <XAxis dataKey="date" tick={c.axis} minTickGap={32} />
+        <YAxis tick={c.axis} tickFormatter={tick} width={56} />
+        <Tooltip formatter={tip(currency)} {...c.tooltip} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Line name="Assets" dataKey="assets" stroke={BLUE} strokeWidth={2} dot={false} activeDot={point(assets, 'Assets') as never} />
         <Line name="Liabilities" dataKey="liabilities" stroke={ORANGE} strokeWidth={2} strokeDasharray="6 3" dot={false} activeDot={point(liabilities, 'Liabilities') as never} />
@@ -66,6 +82,7 @@ const rowOf = (report: ReportData, key: string) => report.rows.find((r) => r.key
 
 /** Income against expenses per month, with the net as a line (income and expenses by month). */
 export function IncomeExpenseChart({ report, onDrill }: { report: ReportData; onDrill: (ref: DrillRef, title: string) => void }) {
+  const c = useChartColors()
   const income = rowOf(report, 'total:income')
   const expense = rowOf(report, 'total:expense')
   const net = rowOf(report, 'net')
@@ -82,10 +99,10 @@ export function IncomeExpenseChart({ report, onDrill }: { report: ReportData; on
   return (
     <Frame title={`Income and expenses${report.currency ? ` (${report.currency})` : ''}`}>
       <ComposedChart data={data} margin={{ left: 8, right: 8, top: 8 }}>
-        <CartesianGrid stroke={GRID} vertical={false} />
-        <XAxis dataKey="month" tick={AXIS} />
-        <YAxis tick={AXIS} tickFormatter={tick} width={56} />
-        <Tooltip formatter={tip(report.currency)} />
+        <CartesianGrid stroke={c.grid} vertical={false} />
+        <XAxis dataKey="month" tick={c.axis} />
+        <YAxis tick={c.axis} tickFormatter={tick} width={56} />
+        <Tooltip formatter={tip(report.currency)} {...c.tooltip} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Bar name="Income" dataKey="income" fill={BLUE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(income, 'Income') as never} />
         <Bar name="Expenses" dataKey="expense" fill={ORANGE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(expense, 'Expenses') as never} />
@@ -103,6 +120,7 @@ export function CategoryBars({
   column: number
   onDrill: (ref: DrillRef, title: string) => void
 }) {
+  const c = useChartColors()
   const currency = report.columns[column]?.currency ?? report.currency
   // top level of the breakdown only: a category tree starts under its single root
   const accounts = report.rows.filter((r) => r.kind === 'account' || r.kind === 'direct')
@@ -118,10 +136,10 @@ export function CategoryBars({
   return (
     <Frame title={`Largest first${currency ? ` (${currency})` : ''}`} height={Math.max(120, data.length * 28 + 40)}>
       <BarChart data={data} layout="vertical" margin={{ left: 8, right: 16 }}>
-        <CartesianGrid stroke={GRID} horizontal={false} />
-        <XAxis type="number" tick={AXIS} tickFormatter={tick} />
-        <YAxis type="category" dataKey="label" tick={AXIS} width={140} />
-        <Tooltip formatter={tip(currency)} />
+        <CartesianGrid stroke={c.grid} horizontal={false} />
+        <XAxis type="number" tick={c.axis} tickFormatter={tick} />
+        <YAxis type="category" dataKey="label" tick={c.axis} width={140} />
+        <Tooltip formatter={tip(currency)} {...c.tooltip} />
         <Bar
           name="Amount" dataKey="value" fill={BLUE} radius={[0, 4, 4, 0]} cursor="pointer"
           onClick={((item: { payload?: { link: DrillRef | null; label: string } }) => {
@@ -140,6 +158,7 @@ export function MonthlyTrend({
   column: number
   onDrill: (ref: DrillRef, title: string) => void
 }) {
+  const c = useChartColors()
   const col = report.columns[column]
   const key = col?.key ?? 'total'
   const monthly = report.monthly ?? []
@@ -168,10 +187,10 @@ export function MonthlyTrend({
   return (
     <Frame title={`By month${currency ? ` (${currency})` : ''}`} height={200}>
       <BarChart data={data} margin={{ left: 8, right: 8 }}>
-        <CartesianGrid stroke={GRID} vertical={false} />
-        <XAxis dataKey="month" tick={AXIS} minTickGap={16} />
-        <YAxis tick={AXIS} tickFormatter={tick} width={56} />
-        <Tooltip formatter={tip(currency)} />
+        <CartesianGrid stroke={c.grid} vertical={false} />
+        <XAxis dataKey="month" tick={c.axis} minTickGap={16} />
+        <YAxis tick={c.axis} tickFormatter={tick} width={56} />
+        <Tooltip formatter={tip(currency)} {...c.tooltip} />
         <Bar name="Amount" dataKey="value" fill={BLUE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={open as never} />
       </BarChart>
     </Frame>
@@ -196,6 +215,7 @@ export function FlowDiagram({
   column: number
   onDrill: (ref: DrillRef, title: string) => void
 }) {
+  const c = useChartColors()
   const currency = report.columns[column]?.currency ?? report.currency
   const { sources, targets } = balanceFlow(flowSide(report, 'income', column), flowSide(report, 'expense', column))
   if (!sources.length || !targets.length) {
@@ -216,7 +236,7 @@ export function FlowDiagram({
     return (
       <g cursor={node.ref ? 'pointer' : undefined} onClick={() => node.ref && onDrill(node.ref, node.label)}>
         <rect x={x} y={y} width={width} height={height} rx={2} fill={index < hub ? BLUE : index === hub ? AQUA : ORANGE} />
-        <text x={right ? x - 6 : x + width + 6} y={y + height / 2} textAnchor={right ? 'end' : 'start'} dominantBaseline="middle" fontSize={11} fill="#334155">
+        <text x={right ? x - 6 : x + width + 6} y={y + height / 2} textAnchor={right ? 'end' : 'start'} dominantBaseline="middle" fontSize={11} fill={c.label}>
           {node.label} · {amount(node.value.toFixed(4), currency)}
         </text>
       </g>
@@ -230,9 +250,9 @@ export function FlowDiagram({
         node={Node as never}
         nodePadding={18}
         margin={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        link={{ stroke: '#94a3b8', strokeOpacity: 0.35 }}
+        link={{ stroke: c.link, strokeOpacity: 0.35 }}
       >
-        <Tooltip formatter={tip(currency)} />
+        <Tooltip formatter={tip(currency)} {...c.tooltip} />
       </Sankey>
     </Frame>
   )

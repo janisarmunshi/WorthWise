@@ -20,7 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -44,6 +44,8 @@ class Account(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         nullable=False,
     )
     subtype: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # bank, card and wallet details (see ``app.schemas.account.AccountDetails``); never a full number
+    details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     parent_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("account.id", ondelete="SET NULL"),

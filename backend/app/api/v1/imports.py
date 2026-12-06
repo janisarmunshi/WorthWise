@@ -10,6 +10,8 @@ a real bank statement line works (a positive amount is money in, negative is mon
 from __future__ import annotations
 
 import uuid
+from collections import Counter
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
@@ -29,7 +31,8 @@ from app.schemas.import_transactions import (
 )
 from app.services.currencies import assert_known_currency
 from app.services.headings import heading_detail, heading_ids
-from app.services.import_csv import ImportError_, parse_csv
+from app.services.import_csv import ImportError_, ImportRow, parse_csv
+from app.services.import_statements import detect_format, parse_ofx, parse_qif
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
 from app.services.rates import load_rate_book
@@ -57,35 +60,112 @@ async def _resolve_payee_and_category(ctx: RequestContext, payee_name: str) -> t
     return (payee.id if payee else None), resolved.get("category_account_id")
 
 
+def _source_direction(source: Account, amount: Decimal) -> EntryDirection:
+    """The side of the source account a statement line lands on (positive: money in)."""
+    money_in = amount >= 0
+    if source.normal_balance is NormalBalance.debit:
+        return EntryDirection.debit if money_in else EntryDirection.credit
+    return EntryDirection.credit if money_in else EntryDirection.debit
+
+
+async def _mark_duplicates(
+    ctx: RequestContext, source: Account, rows: list[ImportRow]
+) -> list[bool]:
+    """Which rows are already in the books on the source account.
+
+    A row is a duplicate when the account already has a live entry with the same bank id, or with
+    the same date, side and amount. Identical rows in one file are matched one for one, so two
+    real coffees on the same day are not both flagged by a single earlier entry.
+    """
+    if not rows:
+        return []
+    found = await ctx.db.execute(
+        select(Transaction.date, Transaction.reference_no, TransactionLine.direction, TransactionLine.amount)
+        .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+        .where(
+            Transaction.household_id == ctx.household_id,
+            Transaction.deleted_at.is_(None),
+            Transaction.status != TransactionStatus.void,
+            TransactionLine.account_id == source.id,
+            Transaction.date >= min(r.date for r in rows),
+            Transaction.date <= max(r.date for r in rows),
+        )
+    )
+    existing = list(found.all())
+    refs = {ref for _d, ref, _dir, _amt in existing if ref}
+    pool: Counter = Counter((d, direction, amt) for d, _ref, direction, amt in existing)
+    seen_refs: set[str] = set()
+    out: list[bool] = []
+    for row in rows:
+        if row.external_id and (row.external_id in refs or row.external_id in seen_refs):
+            out.append(True)
+            continue
+        if row.external_id:
+            seen_refs.add(row.external_id)
+        key = (row.date, _source_direction(source, row.amount), abs(row.amount))
+        if pool[key] > 0:
+            pool[key] -= 1
+            out.append(True)
+        else:
+            out.append(False)
+    return out
+
+
 @router.post("/transactions/import/preview", response_model=ImportPreviewResponse)
 async def preview_import(
     project_id: uuid.UUID = Form(...),
     source_account_id: uuid.UUID = Form(...),
     currency: str = Form(...),
-    date_column: str = Form(...),
-    amount_column: str = Form(...),
-    payee_column: str = Form(...),
+    file_format: str = Form(default="auto", alias="format", pattern="^(auto|csv|ofx|qif)$"),
+    date_column: str | None = Form(default=None),
+    amount_column: str | None = Form(default=None),
+    debit_column: str | None = Form(default=None),
+    credit_column: str | None = Form(default=None),
+    payee_column: str | None = Form(default=None),
     notes_column: str | None = Form(default=None),
+    reference_column: str | None = Form(default=None),
     date_format: str = Form(default="%Y-%m-%d"),
+    skip_rows: int = Form(default=0, ge=0, le=200),
+    qif_date_order: str = Form(default="dmy", pattern="^(dmy|mdy|ymd)$"),
     file: UploadFile = File(...),
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> ImportPreviewResponse:
     content = await file.read()
-    try:
-        parsed_rows = parse_csv(
-            content,
-            date_column=date_column,
-            amount_column=amount_column,
-            payee_column=payee_column,
-            notes_column=notes_column,
-            date_format=date_format,
+    kind = detect_format(file.filename, content) if file_format == "auto" else file_format
+    source = (
+        await ctx.db.execute(
+            select(Account).where(Account.id == source_account_id, Account.household_id == ctx.household_id)
         )
+    ).scalar_one_or_none()
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid source account")
+    try:
+        if kind == "ofx":
+            parsed_rows = parse_ofx(content)
+        elif kind == "qif":
+            parsed_rows = parse_qif(content, date_order=qif_date_order)
+        else:
+            if not date_column or not payee_column:
+                raise ImportError_("choose the date and description columns")
+            parsed_rows = parse_csv(
+                content,
+                date_column=date_column,
+                payee_column=payee_column,
+                amount_column=amount_column or None,
+                debit_column=debit_column or None,
+                credit_column=credit_column or None,
+                notes_column=notes_column or None,
+                reference_column=reference_column or None,
+                date_format=date_format,
+                skip_rows=skip_rows,
+            )
     except ImportError_ as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    duplicates = await _mark_duplicates(ctx, source, parsed_rows)
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     preview_rows = []
-    for row in parsed_rows:
+    for row, is_duplicate in zip(parsed_rows, duplicates):
         _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name)
         if category_account_id is not None and uuid.UUID(str(category_account_id)) in headings:
             category_account_id = None  # a rule pointing at a heading must not be suggested
@@ -97,6 +177,8 @@ async def preview_import(
                 payee_name=row.payee_name,
                 notes=row.notes,
                 account_id=uuid.UUID(category_account_id) if category_account_id else None,
+                reference_no=row.external_id[:100] if row.external_id else None,
+                duplicate=is_duplicate,
             )
         )
 
@@ -104,6 +186,7 @@ async def preview_import(
         project_id=project_id,
         source_account_id=source_account_id,
         currency=currency.upper(),
+        format=kind,
         rows=preview_rows,
     )
 
@@ -218,6 +301,7 @@ async def confirm_import(
             date=row.date,
             description=row.notes,
             counterparty=row.payee_name,
+            reference_no=row.reference_no,
             payee_id=payee.id,
             currency=currency,
             project_rate=project_rate,

@@ -86,11 +86,19 @@ export function FilterBar({ filters: f, onChange, projects, multi, myCurrency, o
         </select>
       </Label>
       <Label text="Currency view">
-        <select className={field} value={f.view} onChange={(e) => onChange({ view: e.target.value as CurrencyView })}>
-          <option value="mine">My currency{myCurrency ? ` (${myCurrency})` : ''}</option>
-          <option value="project">Project currency</option>
+        <select
+          className={field}
+          value={f.view}
+          onChange={(e) => {
+            const view = e.target.value as CurrencyView
+            // one total in a currency of your choice: start from your own so the report loads at once
+            onChange(view === 'other' && !f.currency ? { view, currency: myCurrency } : { view })
+          }}
+        >
+          <option value="mine">One total in my currency{myCurrency ? ` (${myCurrency})` : ''}</option>
+          <option value="other">One total in another currency</option>
+          <option value="project">Each project in its own currency</option>
           <option value="entered">As entered</option>
-          <option value="other">Another currency</option>
         </select>
       </Label>
       {f.view === 'mine' && (
@@ -120,6 +128,13 @@ export function FilterBar({ filters: f, onChange, projects, multi, myCurrency, o
           <input type="checkbox" checked={f.primaryOnly} onChange={(e) => onChange({ primaryOnly: e.target.checked })} />
           Primary amounts only
         </label>
+      )}
+      {multi && (
+        <p className="basis-full text-xs text-slate-500">
+          These projects use different currencies, so this view has no combined total. For one total across all projects,
+          choose &ldquo;One total in my currency&rdquo; or &ldquo;One total in another currency&rdquo;. Each currency needs an
+          exchange rate to the one you choose (Exchange rates tab).
+        </p>
       )}
     </div>
   )

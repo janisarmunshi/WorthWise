@@ -139,6 +139,7 @@ class TransactionRead(ORMModel):
     voided_at: datetime | None = None
     void_reason: str | None = None
     is_opening: bool = False
+    recurring_entry_id: uuid.UUID | None = None
     attachment_name: str | None = None
     has_attachment: bool = False
     lines: list[TransactionLineRead]
@@ -173,6 +174,7 @@ class TransactionRead(ORMModel):
             voided_at=txn.voided_at,
             void_reason=txn.void_reason,
             is_opening=txn.is_opening,
+            recurring_entry_id=txn.recurring_entry_id,
             attachment_name=txn.attachment_name,
             has_attachment=bool(txn.attachment_url),
             lines=[

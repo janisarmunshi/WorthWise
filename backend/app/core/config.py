@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     # BYPASSRLS role; unset, it falls back to ``database_url`` (dev/tests).
     system_database_url: str | None = None
 
+    # --- Recurring entries ---
+    # The server makes due recurring entries on this timer (seconds); 0 turns the timer off.
+    recurring_interval_seconds: int = 900
+
+    # --- Exchange-rate feed ---
+    # When on, the server fetches one day's rates a day from this address (every currency against the US
+    # dollar; no data about you is sent). Rates you enter yourself always win over the feed.
+    rate_feed_enabled: bool = False
+    rate_feed_url: str = "https://open.er-api.com/v6/latest/USD"
+
     # --- Redis ---
     redis_url: str = "redis://localhost:6379/0"
 

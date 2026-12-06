@@ -1,8 +1,51 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { vaultAccess } from '@/lib/permissions'
-import { wwApi } from '@/lib/api'
+import { wwApi, type Vault } from '@/lib/api'
+
+/** One entry: the secret stays hidden until asked for, then hides itself again. */
+function VaultRow({ v, canManage, onDeleted }: { v: Vault; canManage: boolean; onDeleted: () => void }) {
+  const [shown, setShown] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+  const reveal = useMutation({
+    mutationFn: () => wwApi.revealVault(v.id),
+    onSuccess: (r) => {
+      setError(null)
+      setShown(r.value)
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(() => setShown(null), 30_000)
+    },
+    onError: () => setError('Could not reveal the secret.'),
+  })
+  const remove = useMutation({ mutationFn: () => wwApi.deleteVault(v.id), onSuccess: onDeleted, onError: () => setError('Could not remove it.') })
+  return (
+    <div className="border border-slate-100 rounded-lg p-3">
+      <div className="flex items-center justify-between">
+        <span className="font-medium text-sm">{v.name}</span>
+        <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{v.kind}</span>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+        <code aria-label={`Secret for ${v.name}`} className="font-mono break-all">{shown ?? v.value}</code>
+        {shown === null ? (
+          <button type="button" className="text-xs text-emerald-700 disabled:opacity-40" disabled={reveal.isPending} onClick={() => reveal.mutate()}>Reveal</button>
+        ) : (
+          <>
+            <button type="button" className="text-xs text-slate-600" onClick={() => void navigator.clipboard?.writeText(shown)}>Copy</button>
+            <button type="button" className="text-xs text-slate-600" onClick={() => setShown(null)}>Hide</button>
+          </>
+        )}
+        {canManage && <button type="button" className="text-xs text-rose-600" onClick={() => { if (window.confirm(`Remove "${v.name}"?`)) remove.mutate() }}>Remove</button>}
+      </div>
+      <p className="text-[11px] text-slate-400 mt-0.5">Each reveal is recorded in the activity log.</p>
+      {error && <p className="text-xs text-rose-600" role="alert">{error}</p>}
+      <div className="text-[11px] text-slate-500 mt-1">{v.details && Object.keys(v.details).length ? JSON.stringify(v.details) : ''}</div>
+      <div className="text-[11px] text-slate-500 mt-1">{v.notes ?? ''}</div>
+    </div>
+  )
+}
 
 export function Vaults() {
   const qc = useQueryClient()
@@ -78,14 +121,7 @@ export function Vaults() {
           {vaults.isError && <p className="text-sm text-red-600">Could not load the vault.</p>}
           {!vaults.isError && rows.length === 0 && <p className="text-sm text-slate-500">No vault entries yet.</p>}
           {rows.map((v) => (
-            <div key={v.id} className="border border-slate-100 rounded-lg p-3">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-sm">{v.name}</span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{v.kind}</span>
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1">{v.details ? JSON.stringify(v.details) : ''}</div>
-              <div className="text-[11px] text-slate-500 mt-1">{v.notes ?? ''}</div>
-            </div>
+            <VaultRow key={v.id} v={v} canManage={canManage} onDeleted={() => qc.invalidateQueries({ queryKey: k('vaults') })} />
           ))}
         </div>
       </section>

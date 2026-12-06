@@ -81,8 +81,20 @@ export interface Account {
   balance_approx: boolean
   balance_mixed: boolean
   is_cash: boolean
+  details?: AccountDetails | null
+}
+export interface AccountDetails {
+  kind?: 'bank' | 'card' | 'wallet' | 'cash' | null
+  bank_name?: string | null
+  masked_number?: string | null
+  ifsc?: string | null
+  statement_day?: number | null
+  due_day?: number | null
+  credit_limit?: string | null
+  min_due_percent?: string | null
 }
 export interface AccountCreatePayload {
+  details?: Record<string, string | number> | null
   is_cash?: boolean
   code?: string | null
   name: string
@@ -96,6 +108,7 @@ export interface AccountCreatePayload {
   opening_project_id?: string | null
 }
 export interface AccountUpdatePayload {
+  details?: Record<string, string | number> | null
   is_cash?: boolean
   name?: string
   subtype?: string | null
@@ -194,6 +207,8 @@ export interface Transaction {
   voided_at: string | null
   void_reason: string | null
   is_opening: boolean
+  /** The recurring entry this was made from. */
+  recurring_entry_id?: string | null
   attachment_name: string | null
   has_attachment: boolean
   lines: TxnLine[]
@@ -256,6 +271,207 @@ export interface TemplatePayload {
   description?: string | null
   payee_id?: string | null
   lines: TemplateLine[]
+}
+export type RecurringKind = 'general' | 'subscription' | 'bill' | 'salary' | 'rent'
+export interface RecurringPayload {
+  name: string
+  project_id: string
+  currency: string
+  description?: string | null
+  notes?: string | null
+  payee_id?: string | null
+  lines: TemplateLine[]
+  mode: 'post' | 'draft'
+  kind?: RecurringKind
+  frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'
+  interval: number
+  start_date: string
+  end_date?: string | null
+  max_count?: number | null
+}
+export interface RecurringEntry extends Omit<RecurringPayload, 'end_date' | 'max_count'> {
+  id: string
+  end_date: string | null
+  max_count: number | null
+  next_index: number
+  active: boolean
+  next_due: string | null
+  last_due: string | null
+  generated_count: number
+  last_run_at: string | null
+  last_error: string | null
+  upcoming: string[]
+  status: 'active' | 'paused' | 'finished' | 'attention'
+}
+export type RecurringUpdate = Partial<RecurringPayload> & { active?: boolean }
+export interface RunResult {
+  created: number
+  drafted: number
+  failed: number
+}
+export interface Reconciliation {
+  id: string
+  account_id: string
+  currency: string
+  statement_date: string
+  statement_balance: string
+  completed_at: string | null
+  cleared_balance: string
+  difference: string
+  balanced: boolean
+}
+export interface ReconLine {
+  line_id: string
+  transaction_id: string
+  date: string
+  description: string | null
+  reference_no: string | null
+  /** Positive raises the account's own balance. */
+  amount: string
+  cleared: boolean
+}
+export interface ReconciliationState {
+  account_id: string
+  currency: string | null
+  open: Reconciliation | null
+  last_completed: Reconciliation | null
+  lines: ReconLine[]
+  history: Reconciliation[]
+}
+export interface LoanInput {
+  name: string
+  lender?: string | null
+  project_id: string
+  currency: string
+  principal: string
+  annual_rate: string
+  tenure_months: number
+  first_due: string
+  emi?: string | null
+  loan_account_id: string
+  interest_account_id: string
+  pay_account_id: string
+  disbursed_on?: string | null
+}
+export interface LoanSummary {
+  id: string
+  name: string
+  lender: string | null
+  project_id: string
+  currency: string
+  principal: string
+  annual_rate: string
+  tenure_months: number
+  first_due: string
+  emi: string
+  loan_account_id: string
+  interest_account_id: string
+  pay_account_id: string
+  active: boolean
+  outstanding: string
+  paid_installments: number
+  remaining_installments: number
+  next_due: string | null
+  total_interest_left: string
+}
+export interface LoanInstallment {
+  id: string
+  number: number
+  due_date: string
+  principal: string
+  interest: string
+  total: string
+  balance_after: string
+  status: 'scheduled' | 'posted' | 'skipped'
+  transaction_id: string | null
+  last_error: string | null
+}
+export interface LoanDetail extends LoanSummary {
+  installments: LoanInstallment[]
+}
+export interface ActivityRow {
+  id: string
+  at: string
+  actor: string
+  action: string
+  transaction_id: string | null
+  details: Record<string, unknown> | null
+}
+export type HoldingKind = 'stock' | 'mutual_fund' | 'bond' | 'crypto' | 'fixed_deposit' | 'retirement' | 'gold' | 'property' | 'vehicle' | 'other'
+export interface Holding {
+  id: string
+  name: string
+  kind: HoldingKind
+  project_id: string
+  account_id: string
+  currency: string
+  symbol: string | null
+  notes: string | null
+  units: string
+  cost: string
+  price: string | null
+  price_date: string | null
+  market_value: string | null
+  unrealised: string | null
+  realised: string
+  income: string
+  xirr: number | null
+}
+export interface HoldingTrade {
+  id: string
+  on: string
+  kind: 'buy' | 'sell' | 'dividend' | 'bonus'
+  units: string
+  amount: string
+  note: string | null
+  transaction_id: string | null
+  gain: string | null
+}
+export interface HoldingDetail extends Holding {
+  trades: HoldingTrade[]
+  prices: { id: string; as_of: string; price: string }[]
+}
+export interface Portfolio {
+  currency: string
+  as_of: string
+  value: string
+  cost: string
+  unrealised: string
+  realised: string
+  income: string
+  xirr: number | null
+  allocation: { kind: string; value: string; percent: number }[]
+  unpriced: string[]
+  missing_rates: string[]
+}
+export interface GainRow {
+  holding: string
+  kind: string
+  sold: string
+  units: string
+  proceeds: string
+  cost: string
+  gain: string
+  days_held: number
+  term: 'short' | 'long'
+  currency: string
+}
+export interface GainsReport {
+  date_from: string | null
+  date_to: string
+  long_term_days: number
+  rows: GainRow[]
+  short_total: string
+  long_total: string
+}
+export interface Goal {
+  id: string
+  name: string
+  target_amount: string
+  currency: string
+  target_date: string | null
+  account_id: string | null
+  notes: string | null
 }
 export interface NewLine {
   account_id: string
@@ -493,11 +709,16 @@ export interface ImportPreviewRow {
   payee_name: string
   notes: string | null
   account_id: string | null
+  /** The bank's own id for the line, when the file has one. */
+  reference_no?: string | null
+  /** Already in the books: same bank id, or same date, side and amount. */
+  duplicate?: boolean
 }
 export interface ImportPreviewResponse {
   project_id: string
   source_account_id: string
   currency: string
+  format?: 'csv' | 'ofx' | 'qif'
   rows: ImportPreviewRow[]
 }
 export interface ImportConfirmRow {
@@ -505,6 +726,7 @@ export interface ImportConfirmRow {
   amount: number
   payee_name: string
   notes?: string | null
+  reference_no?: string | null
   account_id: string
 }
 
@@ -539,6 +761,8 @@ export const wwApi = {
     api.post<Account>('/accounts', body).then((r) => r.data),
   updateAccount: (id: string, body: AccountUpdatePayload) =>
     api.patch<Account>(`/accounts/${id}`, body).then((r) => r.data),
+  applyChartTemplate: (template: 'personal' | 'family' | 'business') =>
+    api.post<{ created: number; skipped: number }>('/accounts/apply-template', { template }).then((r) => r.data),
   nextAccountCode: (params: NextCodeParams) =>
     api.get<{ code: string }>('/accounts/next-code', { params }).then((r) => r.data),
   getLedger: (id: string, params: LedgerParams) =>
@@ -592,6 +816,11 @@ export const wwApi = {
         responseType: 'blob',
       })
       .then((r) => URL.createObjectURL(r.data)),
+  listActivity: (params: { action?: string; limit?: number; offset?: number }) =>
+    api.get<ActivityRow[]>('/activity', { params }).then((r) => r.data),
+  /** Fetches the export with the auth header; returns an object URL. */
+  downloadExport: (kind: 'data' | 'transactions.csv') =>
+    api.get<Blob>(`/export/${kind}`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data)),
   reportEntries: (params: object) =>
     api
       .get<EntriesData>('/reports/entries', { params, paramsSerializer: { indexes: null } })
@@ -606,6 +835,8 @@ export const wwApi = {
   /** One pair's rates, newest first (used to warn before a save replaces one). */
   listPairRates: (base: string, quote: string) =>
     api.get<ExchangeRate[]>('/exchange-rates', { params: { base, quote, limit: 200 } }).then((r) => r.data),
+  /** Fetch today's rates from the public feed (owners and admins). */
+  refreshRates: () => api.post<{ added: number; as_of: string }>('/exchange-rates/refresh').then((r) => r.data),
   saveExchangeRate: (body: { base_currency: string; quote_currency: string; rate: string; as_of_date: string }) =>
     api.post<ExchangeRate>('/exchange-rates', body).then((r) => r.data),
   deleteExchangeRate: (id: string) => api.delete(`/exchange-rates/${id}`).then(() => undefined),
@@ -626,6 +857,9 @@ export const wwApi = {
     rows: ImportConfirmRow[]
   }) => api.post<{ created_count: number }>('/transactions/import/confirm', body).then((r) => r.data),
   listVaults: () => api.get<Vault[]>('/vaults').then((r) => r.data),
+  /** The secret in clear; every call is written to the audit log. */
+  revealVault: (id: string) => api.post<{ id: string; value: string }>(`/vaults/${id}/reveal`).then((r) => r.data),
+  deleteVault: (id: string) => api.delete(`/vaults/${id}`).then(() => undefined),
   createVault: (body: VaultCreatePayload) =>
     api.post<Vault>('/vaults', body).then((r) => r.data),
   listTransactions: (project_id?: string) =>
@@ -661,6 +895,49 @@ export const wwApi = {
   attachmentUrl: (id: string) =>
     api.get<Blob>(`/transactions/${id}/attachment`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data)),
   deleteAttachment: (id: string) => api.delete(`/transactions/${id}/attachment`).then(() => undefined),
+  listHoldings: () => api.get<Holding[]>('/holdings').then((r) => r.data),
+  getHolding: (id: string) => api.get<HoldingDetail>(`/holdings/${id}`).then((r) => r.data),
+  createHolding: (body: { name: string; kind: HoldingKind; project_id: string; currency: string; symbol?: string | null }) =>
+    api.post<Holding>('/holdings', body).then((r) => r.data),
+  addTrade: (id: string, body: { kind: string; on: string; units?: string; amount?: string; pay_account_id?: string | null; note?: string | null }) =>
+    api.post<HoldingDetail>(`/holdings/${id}/trades`, body).then((r) => r.data),
+  addPrice: (id: string, body: { as_of: string; price: string }) => api.post<HoldingDetail>(`/holdings/${id}/prices`, body).then((r) => r.data),
+  deleteHolding: (id: string) => api.delete(`/holdings/${id}`).then(() => undefined),
+  portfolio: () => api.get<Portfolio>('/portfolio').then((r) => r.data),
+  gains: (params: { date_from?: string; date_to?: string; long_term_days?: number }) => api.get<GainsReport>('/portfolio/gains', { params }).then((r) => r.data),
+  listGoals: () => api.get<Goal[]>('/goals').then((r) => r.data),
+  createGoal: (body: { name: string; target_amount: string; currency: string; target_date?: string | null; account_id?: string | null }) =>
+    api.post<Goal>('/goals', body).then((r) => r.data),
+  updateGoal: (id: string, body: Partial<{ name: string; target_amount: string; target_date: string | null; account_id: string | null }>) =>
+    api.patch<Goal>(`/goals/${id}`, body).then((r) => r.data),
+  deleteGoal: (id: string) => api.delete(`/goals/${id}`).then(() => undefined),
+  listLoans: () => api.get<LoanSummary[]>('/loans').then((r) => r.data),
+  getLoan: (id: string) => api.get<LoanDetail>(`/loans/${id}`).then((r) => r.data),
+  createLoan: (body: LoanInput) => api.post<LoanDetail>('/loans', body).then((r) => r.data),
+  prepayLoan: (id: string, body: { amount: string; on: string; mode: 'reduce_tenure' | 'reduce_emi' }) =>
+    api.post<LoanDetail>(`/loans/${id}/prepay`, body).then((r) => r.data),
+  skipLoanInstallment: (id: string, installmentId: string) =>
+    api.post<LoanDetail>(`/loans/${id}/installments/${installmentId}/skip`).then((r) => r.data),
+  runDueLoans: () => api.post<{ posted: number }>('/loans/run-due').then((r) => r.data),
+  deleteLoan: (id: string) => api.delete(`/loans/${id}`).then(() => undefined),
+  reconciliationState: (accountId: string) =>
+    api.get<ReconciliationState>(`/accounts/${accountId}/reconciliation`).then((r) => r.data),
+  startReconciliation: (accountId: string, body: { statement_date: string; statement_balance: string; currency?: string }) =>
+    api.post<Reconciliation>(`/accounts/${accountId}/reconciliations`, body).then((r) => r.data),
+  updateReconciliation: (id: string, body: { statement_date?: string; statement_balance?: string }) =>
+    api.patch<Reconciliation>(`/reconciliations/${id}`, body).then((r) => r.data),
+  clearReconLines: (id: string, line_ids: string[], cleared: boolean) =>
+    api.post<Reconciliation>(`/reconciliations/${id}/clear`, { line_ids, cleared }).then((r) => r.data),
+  completeReconciliation: (id: string) => api.post<Reconciliation>(`/reconciliations/${id}/complete`).then((r) => r.data),
+  reopenReconciliation: (id: string) => api.post<Reconciliation>(`/reconciliations/${id}/reopen`).then((r) => r.data),
+  cancelReconciliation: (id: string) => api.delete(`/reconciliations/${id}`).then(() => undefined),
+  listRecurring: () => api.get<RecurringEntry[]>('/recurring').then((r) => r.data),
+  createRecurring: (body: RecurringPayload) => api.post<RecurringEntry>('/recurring', body).then((r) => r.data),
+  updateRecurring: (id: string, body: RecurringUpdate) => api.patch<RecurringEntry>(`/recurring/${id}`, body).then((r) => r.data),
+  deleteRecurring: (id: string) => api.delete(`/recurring/${id}`).then(() => undefined),
+  runDueRecurring: () => api.post<RunResult>('/recurring/run-due').then((r) => r.data),
+  runRecurringNow: (id: string) => api.post<RecurringEntry>(`/recurring/${id}/run`).then((r) => r.data),
+  skipRecurring: (id: string) => api.post<RecurringEntry>(`/recurring/${id}/skip`).then((r) => r.data),
   listTemplates: () => api.get<Template[]>('/templates').then((r) => r.data),
   createTemplate: (body: TemplatePayload) => api.post<Template>('/templates', body).then((r) => r.data),
   deleteTemplate: (id: string) => api.delete(`/templates/${id}`).then(() => undefined),

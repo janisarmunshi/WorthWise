@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
@@ -9,6 +13,21 @@ from fastapi.responses import ORJSONResponse
 from app.api.v1.router import api_router
 from app.api.webhooks import router as webhooks_router
 from app.core.config import settings
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Run the recurring-entries timer for as long as the server is up."""
+    task = None
+    if settings.recurring_interval_seconds > 0:
+        from app.services.recurring_worker import run_forever
+
+        task = asyncio.create_task(run_forever())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
 
 
 def create_app() -> FastAPI:
@@ -22,6 +41,7 @@ def create_app() -> FastAPI:
         default_response_class=ORJSONResponse,
         docs_url="/docs",
         openapi_url="/openapi.json",
+        lifespan=lifespan,
     )
 
     app.add_middleware(

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Wallet } from 'lucide-react'
+import { Menu, Monitor, Moon, Sun, Wallet, X } from 'lucide-react'
 import { useSession, useTxnNav } from '@/lib/store'
 import { canSeeTab } from '@/lib/permissions'
+import { pathForTab, tabFromPath } from '@/lib/nav'
+import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { Login } from '@/components/Login'
 import { Accounts } from '@/components/Accounts'
@@ -9,7 +11,14 @@ import { Instruments } from '@/components/Instruments'
 import { Budgets } from '@/components/Budgets'
 import { EnvelopeBudget } from '@/components/EnvelopeBudget'
 import { Vaults } from '@/components/Vaults'
+import { Dashboard } from '@/components/Dashboard'
 import { Transactions } from '@/components/Transactions'
+import { Recurring } from '@/components/Recurring'
+import { Reconcile } from '@/components/Reconcile'
+import { Loans } from '@/components/Loans'
+import { Investments } from '@/components/Investments'
+import { Plan } from '@/components/Plan'
+import { Activity } from '@/components/Activity'
 import { Rules } from '@/components/Rules'
 import { Reports } from '@/components/reports/Reports'
 import { Import } from '@/components/Import'
@@ -19,8 +28,14 @@ import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 
 const TABS = [
+  { key: 'dashboard', label: 'Dashboard', Component: Dashboard },
   { key: 'transactions', label: 'Transactions', Component: Transactions },
+  { key: 'recurring', label: 'Recurring', Component: Recurring },
+  { key: 'loans', label: 'Loans', Component: Loans },
+  { key: 'investments', label: 'Investments', Component: Investments },
+  { key: 'plan', label: 'Plan', Component: Plan },
   { key: 'accounts', label: 'Accounts', Component: Accounts },
+  { key: 'reconcile', label: 'Reconcile', Component: Reconcile },
   { key: 'envelope', label: 'Envelope Budget', Component: EnvelopeBudget },
   { key: 'budgets', label: 'Budgets', Component: Budgets },
   { key: 'rules', label: 'Rules', Component: Rules },
@@ -29,6 +44,7 @@ const TABS = [
   { key: 'instruments', label: 'Instruments', Component: Instruments },
   { key: 'vaults', label: 'Vaults', Component: Vaults },
   { key: 'projects', label: 'Projects', Component: Projects },
+  { key: 'activity', label: 'Activity', Component: Activity },
   { key: 'members', label: 'Members', Component: Members },
 ] as const
 
@@ -37,12 +53,28 @@ type TabKey = (typeof TABS)[number]['key']
 type BootState = 'loading' | 'callback' | 'ready'
 
 export default function App() {
+  useApplyTheme()
+  const themeMode = useTheme((s) => s.mode)
+  const setThemeMode = useTheme((s) => s.set)
   const { claims, orgId, permissions, setClaims } = useSession()
-  const [tab, setTab] = useState<TabKey>('transactions')
+  const [tab, setTabState] = useState<TabKey>(() => (tabFromPath(window.location.pathname, TABS.map((t) => t.key)) as TabKey | null) ?? 'dashboard')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const setTab = (key: TabKey) => {
+    if (key !== tab) window.history.pushState({}, '', pathForTab(key))
+    setTabState(key)
+    setMenuOpen(false)
+  }
+  // the Back and Forward buttons move between tabs
+  useEffect(() => {
+    const onPop = () => setTabState((tabFromPath(window.location.pathname, TABS.map((t) => t.key)) as TabKey | null) ?? 'dashboard')
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
   const [boot, setBoot] = useState<BootState>('loading')
   const txnRequest = useTxnNav((s) => s.request)
   useEffect(() => {
     if (txnRequest && txnRequest.action !== 'open') setTab('transactions')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [txnRequest])
   const [callbackError, setCallbackError] = useState<string | null>(null)
 
@@ -102,44 +134,82 @@ export default function App() {
   if (!claims) return <Login />
 
   const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions))
+  const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
+  const Active = current?.Component ?? Dashboard
   // entry needs room for the line columns beside the list
-  const width = (visibleTabs.find((t) => t.key === tab)?.key ?? 'transactions') === 'transactions' ? 'max-w-7xl' : 'max-w-5xl'
+  const width = current?.key === 'transactions' ? 'max-w-7xl' : 'max-w-5xl'
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white">
-        <div className={`mx-auto ${width} px-6 py-3 flex items-center justify-between`}>
+    <div className="min-h-screen flex flex-col">
+      <header className="border-b border-slate-200 bg-white no-print">
+        <div className="px-4 md:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
+            {orgId && (
+              <button
+                type="button"
+                className="md:hidden p-1 -ml-1 text-slate-600"
+                aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((o) => !o)}
+              >
+                {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
+            )}
             <Wallet className="h-6 w-6 text-emerald-600" />
             <span className="text-lg font-bold">WorthWise</span>
           </div>
-          <OrgSwitcher />
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setThemeMode(nextMode(themeMode))}
+              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              title={`Colour theme: ${themeMode}. Click to change.`}
+              aria-label={`Colour theme: ${themeMode}. Click to change.`}
+            >
+              {themeMode === 'dark' ? <Moon className="h-4 w-4" /> : themeMode === 'light' ? <Sun className="h-4 w-4" /> : <Monitor className="h-4 w-4" />}
+            </button>
+            <OrgSwitcher />
+          </div>
         </div>
       </header>
 
-      <main className={`mx-auto ${width} px-6 py-6`}>
-        {!orgId ? (
-          <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
-        ) : (
-          <OrgCurrencyGate>
-            <div className="flex gap-1 mb-4 flex-wrap no-print">
-              {visibleTabs.map(({ key, label }) => (
-                <button
-                  key={key}
-                  onClick={() => setTab(key)}
-                  className={`px-3 py-1.5 text-sm font-medium rounded-lg ${tab === key ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {(() => {
-              const Active = visibleTabs.find((t) => t.key === tab)?.Component ?? Transactions
-              return <Active />
-            })()}
-          </OrgCurrencyGate>
+      <div className="flex flex-1 min-h-0 relative">
+        {orgId && (
+          <nav
+            aria-label="Main"
+            className={`no-print bg-white border-r border-slate-200 w-52 shrink-0 p-3 space-y-0.5 ${menuOpen ? 'block absolute inset-y-0 left-0 z-20 shadow-lg md:static md:shadow-none' : 'hidden'} md:block`}
+          >
+            {visibleTabs.map(({ key, label }) => (
+              <a
+                key={key}
+                href={pathForTab(key)}
+                aria-current={current?.key === key ? 'page' : undefined}
+                onClick={(e) => {
+                  // plain clicks stay in the app; ctrl/middle-click still open a new tab
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+                  e.preventDefault()
+                  setTab(key)
+                }}
+                className={`block px-3 py-2 text-sm font-medium rounded-lg ${current?.key === key ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
         )}
-      </main>
+
+        <main className="flex-1 min-w-0 px-4 md:px-6 py-6">
+          <div className={`mx-auto ${width}`}>
+            {!orgId ? (
+              <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
+            ) : (
+              <OrgCurrencyGate>
+                <Active />
+              </OrgCurrencyGate>
+            )}
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

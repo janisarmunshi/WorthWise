@@ -7,6 +7,8 @@ import { formatMoney, plainDecimal } from '@/lib/money'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { localToday } from '@/lib/dates'
 import { editRules } from '@/lib/accounts'
+import { AccountDetailsFields } from '@/components/AccountDetailsFields'
+import { BLANK_DETAILS, detailsForm, detailsPayload, detailsProblem, type DetailsForm } from '@/lib/accountDetails'
 import { Ledger } from '@/components/Ledger'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
@@ -68,6 +70,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
   const k = useOrgKey()
   const [form, setForm] = useState<AccountFormState>(EMPTY_FORM)
   const [editCode, setEditCode] = useState(false)
+  const [det, setDet] = useState<DetailsForm>(BLANK_DETAILS)
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const projectId = form.opening_project_id || projects.data?.[0]?.id || ''
 
@@ -90,6 +93,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         subtype: form.subtype || null,
         currency: form.currency || null,
         is_cash: (parent?.type ?? form.type) === 'asset' && form.is_cash,
+        details: detailsPayload(det),
         parent_account_id: form.parent_account_id || null,
         // a parent supplies type and normal balance
         ...(parent ? {} : { type: form.type, normal_balance: form.normal_balance }),
@@ -190,6 +194,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
           Cash or bank account (counts as cash in the cash flow statement, with its sub-accounts)
         </label>
       )}
+      <AccountDetailsFields value={det} onChange={setDet} />
       <input
         placeholder="Opening balance"
         type="number"
@@ -226,7 +231,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         <button onClick={onDone} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>
         <button
           onClick={() => create.mutate()}
-          disabled={!form.name || (manualCode && !form.code) || (!manualCode && !nextCode.data) || create.isPending}
+          disabled={!form.name || (manualCode && !form.code) || (!manualCode && !nextCode.data) || create.isPending || detailsProblem(det) !== null}
           className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50"
         >
           {create.isPending ? 'Creating…' : 'Create'}
@@ -250,6 +255,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
     is_active: account.is_active,
     is_cash: account.is_cash,
   })
+  const [det, setDet] = useState<DetailsForm>(() => detailsForm(account))
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const hasOpening = Number(form.opening_balance || '0') !== 0
 
@@ -263,6 +269,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         opening_balance: Number(form.opening_balance || '0'),
         ...(hasOpening && form.opening_project_id ? { opening_project_id: form.opening_project_id } : {}),
         is_active: form.is_active,
+        details: detailsPayload(det),
         ...(account.type === 'asset' ? { is_cash: form.is_cash } : {}),
       }
       return wwApi.updateAccount(account.id, payload)
@@ -277,7 +284,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
 
   const rules = editRules(account)
   const save = () => {
-    if (form.name.trim() && !update.isPending) update.mutate()
+    if (form.name.trim() && !update.isPending && detailsProblem(det) === null) update.mutate()
   }
 
   return (
@@ -337,6 +344,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         title="Account currency"
         onChange={(currency) => setForm({ ...form, currency })}
       />
+      <AccountDetailsFields value={det} onChange={setDet} />
       <input
         placeholder="Opening balance"
         type="number"
@@ -379,7 +387,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         <button onClick={onDone} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>
         <button
           onClick={save}
-          disabled={!form.name.trim() || update.isPending}
+          disabled={!form.name.trim() || update.isPending || detailsProblem(det) !== null}
           className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50"
         >
           {update.isPending ? 'Saving…' : 'Save'}

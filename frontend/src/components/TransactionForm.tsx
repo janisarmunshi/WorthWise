@@ -6,6 +6,8 @@ import { wwApi, type Account, type Project, type Transaction } from '@/lib/api'
 import { AccountPicker } from '@/components/AccountPicker'
 import { formatMoney } from '@/lib/money'
 import { CurrencySelect } from '@/components/CurrencySelect'
+import { RepeatPanel } from '@/components/RepeatPanel'
+import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
 import {
   emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, startProject, templateLines, toBody,
   unitsToString,
@@ -64,6 +66,9 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const [file, setFile] = useState<File | null>(null)
   const [newPayee, setNewPayee] = useState('')
   const [templateName, setTemplateName] = useState<string | null>(null)
+  const [repeating, setRepeating] = useState(false)
+  const [kind, setKind] = useState<'entry' | 'transfer'>('entry')
+  const [repeated, setRepeated] = useState<string | null>(null)
 
   const payees = useQuery({ queryKey: k('payees'), queryFn: wwApi.listPayees })
   const templates = useQuery({ queryKey: k('templates'), queryFn: wwApi.listTemplates })
@@ -109,7 +114,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
 
   const save = useMutation({
     mutationFn: async (status: 'draft' | 'posted') => {
-      const body = toBody(f, status)
+      const body = toBody(eff, status)
       let t: Transaction
       if (mode === 'correct' && txnId) t = await wwApi.correctTransaction(txnId, body)
       else if (mode === 'edit' && txnId) {
@@ -141,8 +146,36 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
     onError: (e) => setError(errorText(e, 'Failed to save the transaction.')),
   })
 
+  // a transfer is a two-line entry: the money leaves one account (credit) and arrives in another (debit)
+  const toRow = f.lines.find((r) => r.direction === 'debit')
+  const fromRow = f.lines.find((r) => r.direction === 'credit')
+  const transferIn = { fromId: fromRow?.account_id ?? '', toId: toRow?.account_id ?? '', amount: toRow?.amount ?? '' }
+  const transferIssue = kind === 'transfer' ? transferProblem(transferIn, accounts) : null
+  const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name ?? ''
+  const eff: FormState =
+    kind === 'transfer' && !f.description.trim()
+      ? { ...f, description: transferDescription(nameOf(transferIn.fromId), nameOf(transferIn.toId)) }
+      : f
+  const startTransfer = () => {
+    setKind('transfer')
+    setF((s) => {
+      const d = s.lines.find((r) => r.direction === 'debit')
+      const c = s.lines.find((r) => r.direction === 'credit')
+      const amount = d?.amount || c?.amount || ''
+      return { ...s, lines: [{ ...emptyRow('debit'), account_id: d?.account_id ?? '', amount }, { ...emptyRow('credit'), account_id: c?.account_id ?? '', amount }] }
+    })
+  }
+  const pickTransfer = (side: 'from' | 'to', id: string) =>
+    setF((s) => {
+      const lines = s.lines.map((r) => (r.direction === (side === 'to' ? 'debit' : 'credit') ? { ...r, account_id: id } : r))
+      const to = lines.find((r) => r.direction === 'debit')?.account_id ?? ''
+      const from = lines.find((r) => r.direction === 'credit')?.account_id ?? ''
+      return { ...s, lines, currency: transferCurrency(accounts, from, to) ?? s.currency }
+    })
+  const setTransferAmount = (amount: string) => setF((s) => ({ ...s, lines: s.lines.map((r) => ({ ...r, amount, auto: false })) }))
+
   const wantPosted = mode === 'correct' || f.status === 'posted'
-  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced)
+  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced) && transferIssue === null
   const projectCurrency = projects.find((p) => p.id === f.project_id)?.base_currency ?? ''
   const submit = () => {
     if (canSubmit) save.mutate(wantPosted ? 'posted' : 'draft')
@@ -160,7 +193,15 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       }}
     >
       <div className="flex items-center justify-between mb-3">
-        <h2 className="font-semibold">{title}</h2>
+        <div className="flex items-center gap-3">
+          <h2 className="font-semibold">{kind === 'transfer' ? 'New transfer' : title}</h2>
+          {mode === 'new' && (
+            <div role="group" aria-label="Kind of entry" className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs">
+              <button type="button" aria-pressed={kind === 'entry'} onClick={() => setKind('entry')} className={`px-2.5 py-1 ${kind === 'entry' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>Transaction</button>
+              <button type="button" aria-pressed={kind === 'transfer'} onClick={startTransfer} className={`px-2.5 py-1 ${kind === 'transfer' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>Transfer</button>
+            </div>
+          )}
+        </div>
         {mode === 'new' && (templates.data?.length ?? 0) > 0 && (
           <select
             value=""
@@ -241,6 +282,27 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       </div>
       <textarea value={f.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Notes" rows={2} className={`w-full ${field} mb-3`} />
 
+      {kind === 'transfer' ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="w-14 text-xs text-slate-600">From</span>
+            <div className="flex-1 min-w-[12rem]">
+              <AccountPicker value={transferIn.fromId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('from', id)} onEnter={focusNext} />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="w-14 text-xs text-slate-600">To</span>
+            <div className="flex-1 min-w-[12rem]">
+              <AccountPicker value={transferIn.toId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('to', id)} onEnter={focusNext} />
+            </div>
+          </div>
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="w-14 text-xs text-slate-600">Amount</span>
+            <input aria-label="Transfer amount" value={transferIn.amount} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setTransferAmount(e.target.value)} placeholder="amount" className={`${field} w-40 text-right`} />
+          </label>
+          {transferIssue && (transferIn.fromId || transferIn.toId) && <p className="text-xs text-slate-500" role="status">{transferIssue}</p>}
+        </div>
+      ) : (
       <div className="space-y-2">
         {f.lines.map((r, i) => (
           <div key={r.key} className="flex gap-1.5 items-center">
@@ -258,7 +320,10 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           </div>
         ))}
       </div>
-      <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance([...s.lines, emptyRow(nextDirection(s.lines))]) }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
+      )}
+      {kind === 'entry' && (
+        <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance([...s.lines, emptyRow(nextDirection(s.lines))]) }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
+      )}
 
       <div className="mt-3 flex items-center gap-2 text-xs text-slate-600">
         <label className="flex items-center gap-2">
@@ -273,6 +338,9 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         </span>
         <div className="flex items-center gap-2">
           {onCancel && <button type="button" onClick={onCancel} className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">Cancel</button>}
+          {mode === 'new' && !repeating && (
+            <button type="button" onClick={() => { setRepeated(null); setRepeating(true) }} className="text-xs text-slate-600 hover:text-slate-900">Repeat…</button>
+          )}
           {templateName === null ? (
             <button type="button" onClick={() => setTemplateName(f.description)} className="text-xs text-slate-600 hover:text-slate-900">Save as template</button>
           ) : (
@@ -303,6 +371,18 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         </div>
       </div>
       {error && <p className="text-xs text-rose-600 mt-2">{error}</p>}
+      {repeated && <p className="text-xs text-emerald-700 mt-2" role="status">{repeated}</p>}
+      {mode === 'new' && repeating && (
+        <RepeatPanel
+          form={eff}
+          onClose={() => setRepeating(false)}
+          onDone={(message) => {
+            setRepeating(false)
+            setRepeated(message)
+            setF(emptyForm(f.project_id, f.currency))
+          }}
+        />
+      )}
     </div>
   )
 }

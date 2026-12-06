@@ -84,3 +84,27 @@ async def test_analysis_groupings_agree_with_profit_and_loss(env):
     monthly = [(m["month"], D(m["amount"])) for m in by_payee["monthly"]]
     assert monthly[0] == ("2025-03", D("30")) and monthly[1] == ("2025-04", D("70"))
     assert all(amount == 0 for _month, amount in monthly[2:])  # quiet months stay on the trend
+
+
+async def test_net_worth_by_project_in_one_currency_adds_up_to_the_total(env):
+    client, _, _ = env
+    own, _ = await make_org(client, currency="INR")
+    gh = await book(client, own, "Ghana", "GHS")
+    ae = await book(client, own, "UAE", "AED")
+    await add_rate(client, own, "GHS", "INR", "7", "2025-01-01")
+    await add_rate(client, own, "AED", "INR", "20", "2025-01-01")
+    for b, cur, amount in ((gh, "GHS", "100"), (ae, "AED", "10")):
+        await ok(post_lines(client, own, b["project"],
+                            [(b["cash"], "debit", amount), (b["income"], "credit", amount)],
+                            currency=cur, day="2025-03-02"))
+    rep = await report(client, own, "net-worth", date_from="2025-03-01", date_to="2025-03-05",
+                       columns="project")
+    assert rep["currency"] == "INR"
+    assert value(rep, "net_worth", f"{gh['project']}:end") == 700
+    assert value(rep, "net_worth", f"{ae['project']}:end") == 200
+    assert value(rep, "net_worth", "total:end") == 900
+    assert [s["key"] for s in rep["series"]] == [gh["project"], ae["project"], "total"]
+    # without project columns the report is unchanged: one total
+    one = await report(client, own, "net-worth", date_from="2025-03-01", date_to="2025-03-05")
+    assert value(one, "net_worth", "total:end") == 900
+    assert [s["key"] for s in one["series"]] == ["total"]

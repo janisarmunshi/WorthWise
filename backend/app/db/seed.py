@@ -11,6 +11,9 @@ from app.models.enums import AccountType, NormalBalance
 D = NormalBalance.debit
 C = NormalBalance.credit
 
+# The currency the daily rate feed quotes everything against (see app.services.rate_feed).
+FEED_BASE = "USD"
+
 # The equity account every opening entry is posted against; seeded system-locked.
 OPENING_CODE = "3100"
 
@@ -53,6 +56,39 @@ PERSONAL_COA_TEMPLATE: list[tuple[str, str, AccountType, NormalBalance, str | No
     ("5700", "Loan Interest", AccountType.expense, D, "5000"),
     ("5900", "Miscellaneous", AccountType.expense, D, "5000"),
 ]
+
+# Accounts a template adds on top of the Personal chart: ``(code, name, type, normal_balance,
+# parent_code)``. Adding is by code and never changes an account that already exists. New groups
+# are headings of their own, so nothing the Personal chart already posts to turns into a heading.
+COA_ADDONS: dict[str, list[tuple[str, str, AccountType, NormalBalance, str | None]]] = {
+    "family": [
+        ("5800", "Family", AccountType.expense, D, "5000"),
+        ("5810", "Education", AccountType.expense, D, "5800"),
+        ("5820", "Childcare", AccountType.expense, D, "5800"),
+        ("5830", "Household Help", AccountType.expense, D, "5800"),
+        ("5840", "Gifts & Donations", AccountType.expense, D, "5800"),
+        ("5850", "Insurance", AccountType.expense, D, "5800"),
+        ("5860", "Entertainment & Dining", AccountType.expense, D, "5800"),
+        ("5870", "Travel & Holidays", AccountType.expense, D, "5800"),
+        ("4500", "Rental Income", AccountType.income, C, "4000"),
+        ("1500", "Gold & Valuables", AccountType.asset, D, "1000"),
+    ],
+    "business": [
+        ("5800", "Business Expenses", AccountType.expense, D, "5000"),
+        ("5810", "Cost of Goods Sold", AccountType.expense, D, "5800"),
+        ("5820", "Payroll & Wages", AccountType.expense, D, "5800"),
+        ("5830", "Rent & Premises", AccountType.expense, D, "5800"),
+        ("5840", "Marketing", AccountType.expense, D, "5800"),
+        ("5850", "Professional Fees", AccountType.expense, D, "5800"),
+        ("5860", "Office & Supplies", AccountType.expense, D, "5800"),
+        ("5870", "Bank Charges", AccountType.expense, D, "5800"),
+        ("5880", "Taxes & Licences", AccountType.expense, D, "5800"),
+        ("4500", "Sales Revenue", AccountType.income, C, "4000"),
+        ("4600", "Service Revenue", AccountType.income, C, "4000"),
+        ("1500", "Inventory", AccountType.asset, D, "1000"),
+        ("2400", "Tax Payable", AccountType.liability, C, "2000"),
+    ],
+}
 
 # Active ISO 4217 currencies as ``code|decimals|name``. This list is the only place currency codes
 # appear in the application. Migration 0009 carries an identical copy (a test keeps them equal).

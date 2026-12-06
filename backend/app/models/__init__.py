@@ -14,9 +14,14 @@ from app.models.household import (
     MemberProjectAccess,
     Role,
 )
+from app.models.goal import Goal
+from app.models.holding import Holding, HoldingPrice, HoldingTrade
 from app.models.instrument import Instrument
+from app.models.loan import Loan, LoanInstallment
 from app.models.payee import Payee
 from app.models.project import Project
+from app.models.reconciliation import Reconciliation
+from app.models.recurring_entry import RecurringEntry
 from app.models.rule import Rule
 from app.models.token_revocation import TokenRevocation
 from app.models.transaction import Transaction, TransactionLine

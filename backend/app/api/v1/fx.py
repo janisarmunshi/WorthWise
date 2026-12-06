@@ -49,6 +49,20 @@ def _rate_details(rate: ExchangeRate, **extra) -> dict:
     }
 
 
+@router.post("/exchange-rates/refresh")
+async def refresh_feed_rates(ctx: RequestContext = Depends(require_household)) -> dict[str, int | str]:
+    """Fetch today's rates from the public feed now. Owners and admins only; the feed is sent nothing."""
+    from app.services import rate_feed
+
+    if not (ctx.acting_as or (ctx.member is not None and ctx.member.org_role in ("owner", "admin"))):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only owners and admins can refresh the rates")
+    try:
+        day, rates = await rate_feed.fetch()
+    except rate_feed.FeedError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return {"added": await rate_feed.store(ctx.db, day, rates), "as_of": day.isoformat()}
+
+
 @router.get("/exchange-rates", response_model=list[ExchangeRateRead])
 async def list_exchange_rates(
     base: str | None = Query(default=None, min_length=3, max_length=3),

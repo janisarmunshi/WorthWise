@@ -16,12 +16,16 @@ class ImportPreviewRow(BaseModel):
     payee_name: str
     notes: str | None
     account_id: uuid.UUID | None  # suggested by rules; the user may override before confirming
+    reference_no: str | None = None  # the bank's own id for the line, when the file has one
+    # an entry with the same date, amount and direction (or the same bank id) is already in the books
+    duplicate: bool = False
 
 
 class ImportPreviewResponse(BaseModel):
     project_id: uuid.UUID
     source_account_id: uuid.UUID
     currency: str
+    format: str = "csv"
     rows: list[ImportPreviewRow]
 
 
@@ -30,6 +34,7 @@ class ImportConfirmRow(BaseModel):
     amount: Decimal
     payee_name: str
     notes: str | None = None
+    reference_no: str | None = Field(default=None, max_length=100)
     account_id: uuid.UUID = Field(description="the expense/income account this row posts against")
 
 

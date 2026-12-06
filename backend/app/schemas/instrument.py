@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+from app.schemas.common import ORMModel
 
 
 class InstrumentCreate(BaseModel):
@@ -19,12 +22,12 @@ class InstrumentCreate(BaseModel):
     status: str = Field(default="active", max_length=50)
     currency: str = Field(min_length=3, max_length=3)
     amount: Decimal = Field(default=Decimal("0.00"))
-    start_date: str | None = None
-    end_date: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
     details: dict[str, Any] = Field(default_factory=dict)
 
 
-class InstrumentRead(BaseModel):
+class InstrumentRead(ORMModel):
     id: uuid.UUID
     household_id: uuid.UUID
     project_id: uuid.UUID | None
@@ -34,6 +37,6 @@ class InstrumentRead(BaseModel):
     status: str
     currency: str
     amount: Decimal
-    start_date: str | None
-    end_date: str | None
+    start_date: date | None
+    end_date: date | None
     details: dict[str, Any]

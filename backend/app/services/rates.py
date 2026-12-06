@@ -22,10 +22,14 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.seed import FEED_BASE
 from app.models.currency import ExchangeRate
 from app.services.currencies import household_settings
 
 ONE = Decimal(1)
+
+# The daily feed quotes every currency against one base (``FEED_BASE``), so a pair no one entered can
+# still be worked out through it (after the direct rate and the household's own base are tried).
 
 
 @dataclass(frozen=True)
@@ -78,14 +82,21 @@ class RateBook:
         if base == quote:
             return Resolved(rate=ONE, as_of=on, inverted=False)
         found = self._pair(base, quote, on)
-        if found is not None or self.bridge is None or self.bridge in (base, quote):
+        if found is not None:
             return found
-        first = self._pair(base, self.bridge, on)
-        second = self._pair(self.bridge, quote, on)
+        via = self._through(base, quote, self.bridge, on) if self.bridge not in (None, base, quote) else None
+        if via is not None:
+            return via
+        if FEED_BASE in (base, quote):
+            return None
+        return self._through(base, quote, FEED_BASE, on)
+
+    def _through(self, base: str, quote: str, middle: str, on: date) -> Resolved | None:
+        first = self._pair(base, middle, on)
+        second = self._pair(middle, quote, on)
         if first is None or second is None:
             return None
-        return Resolved(rate=first.rate * second.rate, as_of=min(first.as_of, second.as_of),
-                        inverted=False)
+        return Resolved(rate=first.rate * second.rate, as_of=min(first.as_of, second.as_of), inverted=False)
 
     def lookup(self, base: str, quote: str, on: date) -> Decimal | None:
         found = self.resolve(base, quote, on)

@@ -342,3 +342,22 @@ async def test_owner_reports_unchanged(env):
     assert (exp, total, cal) == (Decimal("130"), Decimal("130"), Decimal("130"))
     exp, total, cal, *_ = await _reports(client, own, [b])
     assert (exp, total, cal) == (Decimal("30"), Decimal("30"), Decimal("30"))
+
+
+# --- budgets and instruments follow the same project access --------------------------------------
+async def test_budgets_and_instruments_are_limited_to_granted_projects(env):
+    client, _, _ = env
+    own, ed, a, b, *_ = await _setup(client)
+    for pid, name in ((a, "A budget"), (b, "B budget")):
+        r = await client.post(f"{API}/budgets", json={"project_id": pid, "name": name, "kind": "project", "period": "2026-10", "limit_amount": 100}, headers=auth(own))
+        assert r.status_code == 201, r.text
+    for pid, name in ((a, "A policy"), (b, "B policy")):
+        r = await client.post(f"{API}/instruments", json={"project_id": pid, "name": name, "kind": "insurance", "currency": "INR", "amount": 10}, headers=auth(own))
+        assert r.status_code == 201, r.text
+    await _grant(client, own, "ed", a, "viewer")
+    assert [x["name"] for x in (await client.get(f"{API}/budgets", headers=auth(ed))).json()] == ["A budget"]
+    assert [x["name"] for x in (await client.get(f"{API}/instruments", headers=auth(ed))).json()] == ["A policy"]
+    assert len((await client.get(f"{API}/budgets", headers=auth(own))).json()) == 2
+    # a viewer cannot add to the project either
+    r = await client.post(f"{API}/instruments", json={"project_id": a, "name": "X", "kind": "insurance", "currency": "INR", "amount": 1}, headers=auth(ed))
+    assert r.status_code == 403

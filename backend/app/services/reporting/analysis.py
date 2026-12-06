@@ -73,8 +73,14 @@ async def net_worth(rc: ReportContext) -> NetWorthReport:
                      date_to=rc.params.date_to, project_id=p.id, currency=p.base_currency)
                  for p in rc.projects]
     else:
-        bases = [Col(key="total", label="Total", kind="total", date_from=start,
-                     date_to=rc.params.date_to, currency=rc.currency)]
+        bases = []
+        if rc.params.columns == "project":
+            # one currency for everything: each project converted, then the combined total
+            bases = [Col(key=str(p.id), label=p.name, kind="project", date_from=start,
+                         date_to=rc.params.date_to, project_id=p.id, currency=rc.currency)
+                     for p in rc.projects]
+        bases.append(Col(key="total", label="Total", kind="total", date_from=start,
+                         date_to=rc.params.date_to, currency=rc.currency))
 
     ids = {t: [a.id for a in rc.accounts_of(t)] for t in BALANCE_TYPES}
     series, first_last = [], []

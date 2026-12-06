@@ -21,6 +21,11 @@ describe('reportQuery', () => {
     expect(reportQuery({ ...filters, view: 'project' }, two, today, 1)).toMatchObject({ columns: 'total' })
     expect(reportQuery({ ...filters, view: 'project' }, one, today, 1)).toMatchObject({ columns: 'month' })
   })
+  it('reads in my currency while another currency has none chosen', () => {
+    expect(reportQuery({ ...filters, view: 'other', currency: '' }, two, today, 1)).toMatchObject({ currency_view: 'mine' })
+    const q = reportQuery({ ...filters, view: 'other', currency: 'USD' }, two, today, 1)
+    expect(q).toMatchObject({ currency_view: 'other', currency: 'USD' })
+  })
   it('includes projects, custom dates, other currency and primary only', () => {
     const q = reportQuery(
       { ...DEFAULT_FILTERS, preset: 'custom', from: '2026-01-02', to: '2026-02-03', view: 'other',

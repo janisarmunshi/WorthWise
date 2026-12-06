@@ -21,6 +21,21 @@ class VaultCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class VaultUpdate(BaseModel):
+    """Change an entry; a new ``value`` replaces the secret."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    kind: str | None = Field(default=None, min_length=1, max_length=50)
+    value: str | None = Field(default=None, min_length=1)
+    details: dict[str, Any] | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class VaultReveal(BaseModel):
+    id: uuid.UUID
+    value: str
+
+
 class VaultRead(ORMModel):
     id: uuid.UUID
     household_id: uuid.UUID

@@ -49,6 +49,15 @@ export function ExchangeRates() {
   const remove = useMutation({ mutationFn: wwApi.deleteExchangeRate, onSuccess: changed })
   const problem = rateProblem({ base, quote, rate, day })
   const ready = problem === null
+  const [feedNote, setFeedNote] = useState<string | null>(null)
+  const feed = useMutation({
+    mutationFn: wwApi.refreshRates,
+    onSuccess: (r) => {
+      setFeedNote(r.added ? `${r.added} rates fetched for ${r.as_of}.` : `Already up to date for ${r.as_of}.`)
+      changed()
+    },
+    onError: (e) => setFeedNote(errorText(e, 'Could not reach the rate feed.')),
+  })
 
   return (
     <div>
@@ -56,6 +65,15 @@ export function ExchangeRates() {
         A rate applies from its &ldquo;valid from&rdquo; date until a newer one. Posted entries keep the amount they were
         converted at; changing a rate changes closing balances and converted views.
       </p>
+      {canChange && (
+        <div className="flex flex-wrap items-center gap-2 mb-3 no-print">
+          <button type="button" onClick={() => { setFeedNote(null); feed.mutate() }} disabled={feed.isPending} className="text-sm px-3 py-1.5 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50">
+            {feed.isPending ? 'Fetching…' : 'Fetch today’s rates'}
+          </button>
+          <span className="text-xs text-slate-500">Market rates for every currency against the US dollar, used when you have not entered a pair yourself. Rates you enter always win. They count from the day fetched, so entries before that still need your own rate.</span>
+          {feedNote && <span className="text-xs text-emerald-700" role="status">{feedNote}</span>}
+        </div>
+      )}
       {canChange ? (
         <form
           className="flex flex-wrap items-end gap-2 mb-3 no-print"

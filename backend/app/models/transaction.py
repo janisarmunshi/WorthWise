@@ -25,10 +25,12 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
     false,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -69,6 +71,11 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     # Rate from ``currency`` to the project currency, taken from the rates table when the entry
     # was posted and kept from then on. Empty for drafts, same-currency and older entries.
     project_rate: Mapped[Decimal | None] = mapped_column(Numeric(30, 16), nullable=True)
+    # The recurring entry this one was made from, and the due date it stands for (unique per entry).
+    recurring_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("recurring_entry.id", ondelete="SET NULL"), nullable=True
+    )
+    recurring_due: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Unused legacy pointer; reports use ``project_rate``.
     fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -104,6 +111,17 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     void_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     is_opening: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
+    )
+
+    # An occurrence of a recurring entry exists once, whatever happens to the entry made from it.
+    __table_args__ = (
+        Index(
+            "uq_transaction_recurring_occurrence",
+            "recurring_entry_id",
+            "recurring_due",
+            unique=True,
+            postgresql_where=text("recurring_entry_id IS NOT NULL"),
+        ),
     )
 
     lines: Mapped[list[TransactionLine]] = relationship(
@@ -152,5 +170,9 @@ class TransactionLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     shadow_amount: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=0, nullable=False)
     memo: Mapped[str | None] = mapped_column(String(500), nullable=True)
     sort_order: Mapped[int] = mapped_column(default=0, nullable=False)
+    # the reconciliation this line was ticked off in (reconciled once that pass is completed)
+    reconciliation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("reconciliation.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     transaction: Mapped[Transaction] = relationship(back_populates="lines")

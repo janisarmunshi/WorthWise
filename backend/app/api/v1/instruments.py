@@ -23,7 +23,11 @@ async def list_instruments(
         Instrument.household_id == ctx.household_id,
     )
     result = await ctx.db.execute(stmt)
-    return [InstrumentRead.model_validate(item) for item in result.scalars().all()]
+    return [
+        InstrumentRead.model_validate(item)
+        for item in result.scalars().all()
+        if item.project_id is None or ctx.can_access_project(item.project_id)
+    ]
 
 
 @router.post("/instruments", response_model=InstrumentRead, status_code=status.HTTP_201_CREATED)
@@ -31,6 +35,8 @@ async def create_instrument(
     payload: InstrumentCreate,
     ctx: RequestContext = Depends(require_permission("instrument.manage")),
 ) -> InstrumentRead:
+    if payload.project_id is not None:
+        ctx.require_project_write(payload.project_id)
     instrument = Instrument(
         household_id=ctx.household_id,
         project_id=payload.project_id,

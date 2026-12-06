@@ -8,18 +8,22 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import RequestContext, require_household, require_permission
+from app.db.seed import COA_ADDONS
 from app.models.account import Account
 from app.models.currency import Currency
 from app.models.enums import AccountType, TransactionStatus
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
-from app.schemas.account import AccountCreate, AccountRead, AccountUpdate
+from app.schemas.account import AccountCreate, AccountRead, AccountUpdate, details_json
 from app.schemas.ledger import LedgerResponse
 from app.services.account_codes import (
     DEFAULT_NORMAL_BALANCE,
@@ -329,6 +333,40 @@ def _suggest_code(parent: Account | None, type_: AccountType | None, used: set[s
     return next_top_level_code(SERIES_BY_TYPE[type_], used)
 
 
+class TemplateBody(BaseModel):
+    template: Literal["personal", "family", "business"]
+
+
+@router.post("/accounts/apply-template")
+async def apply_chart_template(
+    body: TemplateBody,
+    ctx: RequestContext = Depends(require_permission("project.manage")),
+) -> dict[str, int]:
+    """Add a template's accounts to the chart (by code; what exists is left alone)."""
+    wanted = COA_ADDONS.get(body.template, [])
+    existing = {
+        a.code: a
+        for a in (await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id)))
+        .scalars()
+        .all()
+    }
+    created = skipped = 0
+    for code, name, type_, normal, parent_code in wanted:
+        parent = existing.get(parent_code) if parent_code else None
+        if code in existing or (parent_code and parent is None):
+            skipped += 1
+            continue
+        account = Account(
+            household_id=ctx.household_id, code=code, name=name, type=type_,
+            normal_balance=normal, currency=None, parent_account_id=parent.id if parent else None,
+        )
+        ctx.db.add(account)
+        await ctx.db.flush()
+        existing[code] = account
+        created += 1
+    return {"created": created, "skipped": skipped}
+
+
 @router.get("/accounts/next-code")
 async def preview_next_code(
     parent_account_id: uuid.UUID | None = None,
@@ -381,6 +419,7 @@ async def create_account(
             name=payload.name,
             type=type_,
             subtype=payload.subtype,
+            details=details_json(payload.details),
             parent_account_id=payload.parent_account_id,
             normal_balance=normal_balance,
             currency=currency,
@@ -516,6 +555,8 @@ async def update_account(
                 detail="cannot deactivate an account with a non-zero balance",
             )
 
+    if "details" in data:
+        data["details"] = details_json(payload.details)
     for field, value in data.items():
         setattr(account, field, value)
     await ctx.db.flush()
