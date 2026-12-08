@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi, type Account } from '@/lib/api'
 import { CurrencySelect } from '@/components/CurrencySelect'
+import { OtherOrgsNotice } from '@/components/OtherOrgsNotice'
 import { errorText } from '@/components/TransactionForm'
 import { localToday } from '@/lib/dates'
 import { goToTab } from '@/lib/nav'
@@ -106,6 +107,8 @@ export function Onboarding() {
   if (settings.isLoading) return <p className="text-sm text-slate-500">Loading…</p>
 
   return (
+    <>
+    <OtherOrgsNotice />
     <div className="max-w-2xl mx-auto bg-white rounded-xl border border-slate-200 p-5 space-y-4">
       <div>
         <h2 className="font-semibold text-lg">Set up WorthWise</h2>
@@ -241,5 +244,6 @@ export function Onboarding() {
 
       {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
     </div>
+    </>
   )
 }

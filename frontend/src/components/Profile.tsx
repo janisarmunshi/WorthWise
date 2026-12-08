@@ -1,0 +1,40 @@
+import { useSession } from '@/lib/store'
+import { useQuery } from '@tanstack/react-query'
+import { listMyOrgs } from '@/lib/auth'
+import { displayName, passwordChangeUrl } from '@/lib/profile'
+
+/** Who you are signed in as, and a way to change your password (done in authYantra, not here). */
+export function Profile() {
+  const { claims, orgId, orgRole } = useSession()
+  const orgs = useQuery({ queryKey: ['my-orgs', claims?.sub, orgId], queryFn: listMyOrgs })
+  const org = (orgs.data ?? []).find((o) => o.id === orgId)
+  const url = passwordChangeUrl({
+    passwordUrl: import.meta.env.VITE_AUTHYANTRA_PASSWORD_URL,
+    consoleUrl: import.meta.env.VITE_AUTHYANTRA_CONSOLE_URL,
+    issuer: import.meta.env.VITE_OIDC_ISSUER,
+  })
+  return (
+    <div className="max-w-xl space-y-4">
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3" aria-label="Profile">
+        <h2 className="font-semibold">Your profile</h2>
+        <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
+          <dt className="text-slate-500">Name</dt><dd>{displayName(claims)}</dd>
+          <dt className="text-slate-500">Email</dt><dd>{claims?.email ?? '—'}</dd>
+          <dt className="text-slate-500">Organization</dt><dd>{org?.name ?? '—'}</dd>
+          <dt className="text-slate-500">Your role</dt><dd>{orgRole ?? '—'}</dd>
+        </dl>
+      </section>
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Password">
+        <h2 className="font-semibold">Password</h2>
+        <p className="text-xs text-slate-500">WorthWise does not keep your password. It is managed by authYantra, the service you sign in with. You will leave WorthWise to change it, and can come back and sign in again afterwards.</p>
+        {url ? (
+          <button type="button" onClick={() => window.location.assign(url)} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm rounded-lg">
+            Change password in authYantra
+          </button>
+        ) : (
+          <p className="text-sm text-rose-600" role="alert">The authYantra address is not set up, so the link is not available. Ask your administrator.</p>
+        )}
+      </section>
+    </div>
+  )
+}

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LogOut } from 'lucide-react'
 import { useSession } from '@/lib/store'
 import { listMyOrgs, revokeAndSignOut, switchOrg, SwitchOrgError } from '@/lib/auth'
+import { goToTab } from '@/lib/nav'
 
 export function OrgSwitcher() {
   const qc = useQueryClient()
@@ -50,7 +51,9 @@ export function OrgSwitcher() {
         current && <span className="text-sm text-slate-600">{current.name}</span>
       )}
       {error && <span className="text-sm text-red-600">{error}</span>}
-      <span className="ml-2 text-sm text-slate-500">{claims?.name ?? claims?.email ?? claims?.sub}</span>
+      <button type="button" onClick={() => goToTab('profile')} title="Your profile and password" className="ml-2 text-sm text-slate-500 hover:text-slate-800 hover:underline">
+        {claims?.name ?? claims?.email ?? claims?.sub}
+      </button>
       <button onClick={() => void revokeAndSignOut()} title="Sign out" className="text-slate-400 hover:text-slate-700">
         <LogOut className="h-4 w-4" />
       </button>

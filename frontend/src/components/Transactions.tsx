@@ -6,6 +6,7 @@ import { ProjectForm } from '@/components/Projects'
 import { AccountPicker } from '@/components/AccountPicker'
 import { TransactionForm, errorText } from '@/components/TransactionForm'
 import { TransactionDetail } from '@/components/TransactionDetail'
+import { OtherOrgsNotice } from '@/components/OtherOrgsNotice'
 import { wwApi, type Transaction } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { formFromTransaction, hasHiddenAmounts, type FormState } from '@/lib/txnForm'
@@ -228,13 +229,18 @@ function FirstProjectSetup() {
   const { permissions } = useSession()
   if (!projectAccess(permissions).canManage) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200 p-4 max-w-xl">
-        <h2 className="font-semibold mb-1">No projects yet</h2>
-        <p className="text-sm text-slate-600">Ask your organization's admin to create a project or give you access to one.</p>
-      </div>
+      <>
+        <OtherOrgsNotice />
+        <div className="bg-white rounded-xl border border-slate-200 p-4 max-w-xl">
+          <h2 className="font-semibold mb-1">No projects yet</h2>
+          <p className="text-sm text-slate-600">Ask your organization's admin to create a project or give you access to one.</p>
+        </div>
+      </>
     )
   }
   return (
+    <>
+    <OtherOrgsNotice />
     <div className="bg-white rounded-xl border border-emerald-200 p-4 max-w-xl">
       <h2 className="font-semibold mb-1">Set up your first project</h2>
       <p className="text-sm text-slate-600 mb-3">
@@ -242,5 +248,6 @@ function FirstProjectSetup() {
       </p>
       <ProjectForm submitLabel="Create project" />
     </div>
+    </>
   )
 }

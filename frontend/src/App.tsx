@@ -19,6 +19,7 @@ import { Loans } from '@/components/Loans'
 import { Investments } from '@/components/Investments'
 import { Plan } from '@/components/Plan'
 import { Activity } from '@/components/Activity'
+import { Profile } from '@/components/Profile'
 import { Rules } from '@/components/Rules'
 import { Reports } from '@/components/reports/Reports'
 import { Import } from '@/components/Import'
@@ -46,6 +47,8 @@ const TABS = [
   { key: 'projects', label: 'Projects', Component: Projects },
   { key: 'activity', label: 'Activity', Component: Activity },
   { key: 'members', label: 'Members', Component: Members },
+  // reached from the name in the header, not listed in the sidebar
+  { key: 'profile', label: 'Profile', Component: Profile, hidden: true },
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
@@ -179,7 +182,7 @@ export default function App() {
             aria-label="Main"
             className={`no-print bg-white border-r border-slate-200 w-52 shrink-0 p-3 space-y-0.5 ${menuOpen ? 'block absolute inset-y-0 left-0 z-20 shadow-lg md:static md:shadow-none' : 'hidden'} md:block`}
           >
-            {visibleTabs.map(({ key, label }) => (
+            {visibleTabs.filter((t) => !('hidden' in t && t.hidden)).map(({ key, label }) => (
               <a
                 key={key}
                 href={pathForTab(key)}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { wwApi, type Member, type MemberAccessUpdate } from '@/lib/api'
+import { wwApi, type AccessLevel, type Member, type MemberAccessUpdate } from '@/lib/api'
+import { ACCESS_LEVELS } from '@/lib/access'
 import { useOrgKey } from '@/lib/store'
 
 const CONSOLE_URL = import.meta.env.VITE_AUTHYANTRA_CONSOLE_URL as string | undefined
@@ -68,29 +69,37 @@ export function Members() {
                     <div className="font-medium">{m.display_name ?? m.email ?? m.sub}</div>
                     {m.display_name && m.email && <div className="text-xs text-slate-500">{m.email}</div>}
                     {!m.has_signed_in && (
-                      <span className="inline-block mt-0.5 text-xs bg-amber-100 text-amber-800 rounded px-1.5 py-0.5">
-                        not signed in yet
+                      <span
+                        className="inline-block mt-0.5 text-xs bg-amber-100 text-amber-800 rounded px-1.5 py-0.5"
+                        title="Listed from authYantra. They are recorded here once they open WorthWise and choose this organization."
+                      >
+                        has not opened WorthWise in this organization yet
                       </span>
                     )}
                   </td>
                   <td className="py-2 pr-3 capitalize">{m.org_role ?? '—'}</td>
                   {projects.data?.map((p) => {
                     const level = m.project_access.find((a) => a.project_id === p.id)?.access_level ?? 'none'
-                    const checked = fullAccess || level !== 'none'
                     return (
                       <td key={p.id} className="py-2 pr-3">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={locked || fullAccess}
-                          title={fullAccess ? 'owners and admins see all projects' : undefined}
-                          onChange={(e) =>
-                            update.mutate({
-                              sub: m.sub,
-                              body: { project_access: [{ project_id: p.id, access_level: e.target.checked ? 'viewer' : 'none' }] },
-                            })
-                          }
-                        />
+                        {fullAccess ? (
+                          <span className="text-xs text-slate-500" title="owners and admins see all projects">All access</span>
+                        ) : (
+                          <select
+                            value={level}
+                            disabled={locked}
+                            aria-label={`Access to ${p.name} for ${m.display_name ?? m.email ?? m.sub}`}
+                            title={ACCESS_LEVELS.find((l) => l.value === level)?.hint}
+                            onChange={(e) =>
+                              update.mutate({ sub: m.sub, body: { project_access: [{ project_id: p.id, access_level: e.target.value as AccessLevel }] } })
+                            }
+                            className="text-xs border border-slate-300 rounded-lg px-1.5 py-1 bg-white"
+                          >
+                            {ACCESS_LEVELS.map((l) => (
+                              <option key={l.value} value={l.value}>{l.label}</option>
+                            ))}
+                          </select>
+                        )}
                       </td>
                     )
                   })}

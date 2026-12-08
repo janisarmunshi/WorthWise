@@ -30,7 +30,10 @@ export function Dashboard() {
   const period = today.slice(0, 7)
   const range = { date_from: monthStart, date_to: today, currency_view: 'mine', columns: 'total' }
 
-  const worth = useQuery({ queryKey: k('dash', 'net-worth', today), queryFn: () => wwApi.getReport('net-worth', range) })
+  const role = useSession((s) => s.orgRole)
+  const productAdmin = useSession((s) => s.productAdmin)
+  const seesAllProjects = role === 'owner' || role === 'admin' || productAdmin
+  const worth = useQuery({ queryKey: k('dash', 'net-worth', today), queryFn: () => wwApi.getReport('net-worth', range), enabled: seesAllProjects })
   const pl = useQuery({ queryKey: k('dash', 'profit-loss', today), queryFn: () => wwApi.getReport('profit-loss', range) })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const recurring = useQuery({ queryKey: k('recurring'), queryFn: wwApi.listRecurring })
@@ -73,7 +76,9 @@ export function Dashboard() {
             <h3 className="text-sm font-medium text-slate-600">Net worth</h3>
             <button type="button" className={more} onClick={() => goToTab('reports')}>Reports</button>
           </div>
-          {worth.isLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : worth.isError ? (
+          {!seesAllProjects ? (
+            <p className="text-sm text-slate-500 mt-2">Net worth adds up every project, so it is shown only to people who can see all of them.</p>
+          ) : worth.isLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : worth.isError ? (
             <p className="text-sm text-slate-500 mt-2">Not available to you.</p>
           ) : (
             <>
