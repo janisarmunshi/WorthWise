@@ -33,7 +33,7 @@ export function Dashboard() {
 
   const role = useSession((s) => s.orgRole)
   const productAdmin = useSession((s) => s.productAdmin)
-  const seesAllProjects = role === 'owner' || role === 'admin' || productAdmin
+  const seesAllProjects = role === 'owner' || role === 'admin' || role === 'nominee' || productAdmin
   const worth = useQuery({ queryKey: k('dash', 'net-worth', today), queryFn: () => wwApi.getReport('net-worth', range), enabled: seesAllProjects })
   const pl = useQuery({ queryKey: k('dash', 'profit-loss', today), queryFn: () => wwApi.getReport('profit-loss', range) })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })

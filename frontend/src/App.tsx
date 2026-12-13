@@ -7,6 +7,9 @@ import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { wantsAutoSignIn } from '@/lib/profile'
 import { captureReferrer, captureSource, takeReferrer, takeSource } from '@/lib/signupSource'
+import { hasNomineeToken, keepNomineeToken, takeNomineeToken } from '@/lib/nominee'
+import { NomineeWelcome, NomineeBanner } from '@/components/NomineeBanner'
+import { goToTab } from '@/lib/nav'
 import { wwApi } from '@/lib/api'
 import { Login } from '@/components/Login'
 import { Landing } from '@/components/landing/Landing'
@@ -65,6 +68,11 @@ type TabKey = (typeof TABS)[number]['key']
 
 type BootState = 'loading' | 'callback' | 'ready'
 
+// a nominee email link: keep its token across sign-in, then continue on Profile
+if (window.location.pathname === '/nominee' && keepNomineeToken(window.location.search)) {
+  window.history.replaceState({}, '', '/profile')
+}
+
 export default function App() {
   useApplyTheme()
   const themeMode = useTheme((s) => s.mode)
@@ -102,6 +110,13 @@ export default function App() {
   useEffect(() => {
     if (!claims || !orgId) return
     // the referrer first: with no campaign source, a referred sign-up is counted as "referral"
+    const nomineeToken = takeNomineeToken()
+    if (nomineeToken) {
+      void wwApi.acceptNomination(nomineeToken)
+        .then((n) => { try { sessionStorage.setItem('ww-flash', `You are now a nominee for ${n.org_name}.`) } catch { /* fine */ } })
+        .catch(() => { try { sessionStorage.setItem('ww-flash', 'That nominee link is not valid any more. Ask the owner to send a new one.') } catch { /* fine */ } })
+        .finally(() => goToTab('profile'))
+    }
     const referrer = takeReferrer()
     const source = takeSource()
     void (async () => {
@@ -174,7 +189,11 @@ export default function App() {
   }
 
   // signed out: the public page, except when arriving from an invitation (sign-in starts at once)
-  if (!claims) return wantsAutoSignIn(window.location.search) ? <Login /> : <Landing audience={audienceFromPath(window.location.pathname)} />
+  if (!claims) {
+    if (wantsAutoSignIn(window.location.search)) return <Login />
+    if (hasNomineeToken()) return <NomineeWelcome />
+    return <Landing audience={audienceFromPath(window.location.pathname)} />
+  }
 
   const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions) && (t.key !== 'signups' || productAdmin))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
@@ -184,6 +203,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <NomineeBanner />
       <header className="border-b border-slate-200 bg-white no-print">
         <div className="px-4 md:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">

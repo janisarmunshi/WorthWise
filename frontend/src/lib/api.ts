@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { revokeAndSignOut, refreshAccessToken, tokenStore } from './auth'
+import { useSession } from './store'
 
 // Vite proxies /api -> the local worthWise backend (see vite.config.ts).
 export const api = axios.create({ baseURL: '/api/v1' })
@@ -9,6 +10,9 @@ api.interceptors.request.use((config) => {
   if (accessToken) {
     config.headers.set('Authorization', `Bearer ${accessToken}`)
   }
+  // reading another organization as its nominee (read-only); the server checks the access is open
+  const viewing = useSession.getState().viewingAs
+  if (viewing && !config.url?.startsWith('/nominations')) config.headers.set('X-Nominee-For', viewing.orgId)
   return config
 })
 
@@ -18,6 +22,10 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const { config, response } = error
+    // nominee access was closed while the page was open: back to their own books
+    if (response?.status === 403 && response?.data?.detail === 'no nominee access to this organization') {
+      useSession.getState().exitNomineeView()
+    }
     if (response?.status !== 401 || config._retried) {
       return Promise.reject(error)
     }
@@ -754,6 +762,14 @@ export interface VaultCreatePayload {
 export const wwApi = {
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
+  listNominees: () => api.get<NomineeRow[]>('/nominees').then((r) => r.data),
+  addNominee: (body: { email: string; wait_days: number; inactivity_days: number | null }) =>
+    api.post<NomineeRow>('/nominees', body).then((r) => r.data),
+  refuseNominee: (id: string) => api.post<NomineeRow>(`/nominees/${id}/refuse`).then((r) => r.data),
+  removeNominee: (id: string) => api.delete(`/nominees/${id}`).then(() => undefined),
+  myNominations: () => api.get<Nomination[]>('/nominations').then((r) => r.data),
+  acceptNomination: (token: string) => api.post<Nomination>('/nominations/accept', { token }).then((r) => r.data),
+  requestNomineeAccess: (id: string) => api.post<Nomination>(`/nominations/${id}/request`).then((r) => r.data),
   myReferral: () => api.get<{ code: string; link: string; joined: number }>('/me/referral').then((r) => r.data),
   recordReferrer: (code: string) => api.post('/me/referred-by', { code }).then(() => undefined),
   recordSignupSource: (source: string) => api.post('/me/signup-source', { source }).then(() => undefined),
@@ -956,3 +972,10 @@ export const wwApi = {
 
 export interface SignupRow { key: string; signups: number; first_entry: number; shared: number }
 export interface SignupReport { since: string; totals: SignupRow; by_day: SignupRow[]; by_source: SignupRow[] }
+
+export interface NomineeRow {
+  id: string; email: string; status: 'invited' | 'ready' | 'requested' | 'open'
+  wait_days: number; inactivity_days: number | null; requested_by: string | null
+  opens_at: string | null; opened_at: string | null
+}
+export interface Nomination { id: string; org_id: string; org_name: string; status: NomineeRow['status']; wait_days: number; opens_at: string | null }

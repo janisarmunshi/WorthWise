@@ -11,9 +11,10 @@ const KEY = 'ww-invite-card-hidden'
 export function InviteCard() {
   const k = useOrgKey()
   const canInvite = useSession((s) => s.permissions.includes('member.manage'))
+  const viewing = useSession((s) => s.viewingAs)
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(KEY) === '1' } catch { return false } })
   const members = useQuery({ queryKey: k('members'), queryFn: wwApi.listMembers, enabled: canInvite && !hidden })
-  if (hidden) return null
+  if (hidden || viewing) return null
   // admins: only while they are on their own
   if (canInvite && (!members.data || members.data.filter((m) => m.is_active).length > 1)) return null
   const hide = () => { setHidden(true); try { localStorage.setItem(KEY, '1') } catch { /* fine */ } }

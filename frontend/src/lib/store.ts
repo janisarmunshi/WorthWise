@@ -11,10 +11,18 @@ export interface OrgIdentity {
 
 export const NO_ORG: OrgIdentity = { orgId: null, orgRole: null, permissions: [], productAdmin: false }
 
+/** An organization being read as its nominee (read-only), and the person's own identity to return to. */
+export interface NomineeView { orgId: string; name: string }
+export const NOMINEE_PERMISSIONS = ['report.view', 'vault.read', 'transaction.view_shadow']
+
 interface SessionState extends OrgIdentity {
   claims: Claims | null
+  viewingAs: NomineeView | null
+  home: OrgIdentity | null
   setClaims: (c: Claims | null) => void
   setOrgIdentity: (o: OrgIdentity) => void
+  enterNomineeView: (v: NomineeView) => void
+  exitNomineeView: () => void
   signOut: () => void
 }
 
@@ -24,10 +32,19 @@ export const useSession = create<SessionState>()(
   persist(
     (set) => ({
       claims: null,
+      viewingAs: null,
+      home: null,
       ...NO_ORG,
       setClaims: (claims) => set({ claims }),
-      setOrgIdentity: (o) => set(o),
-      signOut: () => set({ claims: null, ...NO_ORG }),
+      // a token refresh while reading as a nominee updates the identity to come back to, not the view
+      setOrgIdentity: (o) => set((st) => (st.viewingAs ? { home: o } : { ...o, home: o })),
+      enterNomineeView: (v) => set((st) => ({
+        viewingAs: v,
+        home: st.home ?? { orgId: st.orgId, orgRole: st.orgRole, permissions: st.permissions, productAdmin: st.productAdmin },
+        orgId: v.orgId, orgRole: 'nominee', permissions: [...NOMINEE_PERMISSIONS], productAdmin: false,
+      })),
+      exitNomineeView: () => set((st) => ({ viewingAs: null, ...(st.home ?? NO_ORG) })),
+      signOut: () => set({ claims: null, viewingAs: null, home: null, ...NO_ORG }),
     }),
     { name: 'worthwise-session' },
   ),

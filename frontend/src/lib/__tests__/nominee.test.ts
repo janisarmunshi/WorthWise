@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+import { keepNomineeToken, nomineeStatus, ownerStatus, takeNomineeToken } from '@/lib/nominee'
+import { NOMINEE_PERMISSIONS } from '@/lib/store'
+
+const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
+
+describe('nominee', () => {
+  it('describes each state in plain words', () => {
+    expect(ownerStatus({ status: 'invited', requested_by: null, opens_at: null })).toMatch(/not accepted/i)
+    expect(ownerStatus({ status: 'requested', requested_by: 'request', opens_at: '2026-12-20T10:00:00Z' })).toMatch(/unless you refuse/i)
+    expect(ownerStatus({ status: 'requested', requested_by: 'inactivity', opens_at: '2026-12-20T10:00:00Z' })).toMatch(/signing in cancels/i)
+    expect(nomineeStatus({ status: 'ready', opens_at: null }, 7)).toMatch(/7 days later/)
+    expect(nomineeStatus({ status: 'open', opens_at: null }, 1)).toMatch(/read-only/i)
+  })
+  it('keeps the emailed token across sign-in, once', () => {
+    const s = mem()
+    expect(keepNomineeToken('?token=abcdefghijk123', s)).toBe(true)
+    expect(keepNomineeToken('?token=<bad>', s)).toBe(false)
+    expect(takeNomineeToken(s)).toBe('abcdefghijk123')
+    expect(takeNomineeToken(s)).toBeNull()
+  })
+  it('gives a nominee read permissions only', () => {
+    expect(NOMINEE_PERMISSIONS).not.toContain('transaction.create')
+    expect(NOMINEE_PERMISSIONS).toContain('vault.read')
+  })
+})

@@ -31,7 +31,9 @@ def _deliver(to: str, subject: str, body: str) -> None:
             s.send_message(msg)
     else:
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as s:
-            s.starttls(context=ssl.create_default_context())
+            s.ehlo()
+            if s.has_extn("starttls"):
+                s.starttls(context=ssl.create_default_context())
             if settings.smtp_username:
                 s.login(settings.smtp_username, settings.smtp_password)
             s.send_message(msg)
