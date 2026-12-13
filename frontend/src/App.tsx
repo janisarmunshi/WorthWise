@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Menu, Monitor, Moon, Sun, Wallet, X } from 'lucide-react'
 import { useSession, useTxnNav } from '@/lib/store'
 import { canSeeTab } from '@/lib/permissions'
@@ -6,27 +6,29 @@ import { pathForTab, tabFromPath } from '@/lib/nav'
 import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { Login } from '@/components/Login'
-import { Accounts } from '@/components/Accounts'
-import { Instruments } from '@/components/Instruments'
-import { Budgets } from '@/components/Budgets'
-import { EnvelopeBudget } from '@/components/EnvelopeBudget'
-import { Vaults } from '@/components/Vaults'
 import { Dashboard } from '@/components/Dashboard'
-import { Transactions } from '@/components/Transactions'
-import { Recurring } from '@/components/Recurring'
-import { Reconcile } from '@/components/Reconcile'
-import { Loans } from '@/components/Loans'
-import { Investments } from '@/components/Investments'
-import { Plan } from '@/components/Plan'
-import { Activity } from '@/components/Activity'
-import { Profile } from '@/components/Profile'
-import { Rules } from '@/components/Rules'
-import { Reports } from '@/components/reports/Reports'
-import { Import } from '@/components/Import'
-import { Members } from '@/components/Members'
-import { Projects } from '@/components/Projects'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
+
+// each screen loads when first opened, so signing in does not download all of them
+const Accounts = lazy(() => import('@/components/Accounts').then((m) => ({ default: m.Accounts })))
+const Instruments = lazy(() => import('@/components/Instruments').then((m) => ({ default: m.Instruments })))
+const Budgets = lazy(() => import('@/components/Budgets').then((m) => ({ default: m.Budgets })))
+const EnvelopeBudget = lazy(() => import('@/components/EnvelopeBudget').then((m) => ({ default: m.EnvelopeBudget })))
+const Vaults = lazy(() => import('@/components/Vaults').then((m) => ({ default: m.Vaults })))
+const Transactions = lazy(() => import('@/components/Transactions').then((m) => ({ default: m.Transactions })))
+const Recurring = lazy(() => import('@/components/Recurring').then((m) => ({ default: m.Recurring })))
+const Reconcile = lazy(() => import('@/components/Reconcile').then((m) => ({ default: m.Reconcile })))
+const Loans = lazy(() => import('@/components/Loans').then((m) => ({ default: m.Loans })))
+const Investments = lazy(() => import('@/components/Investments').then((m) => ({ default: m.Investments })))
+const Plan = lazy(() => import('@/components/Plan').then((m) => ({ default: m.Plan })))
+const Activity = lazy(() => import('@/components/Activity').then((m) => ({ default: m.Activity })))
+const Profile = lazy(() => import('@/components/Profile').then((m) => ({ default: m.Profile })))
+const Rules = lazy(() => import('@/components/Rules').then((m) => ({ default: m.Rules })))
+const Import = lazy(() => import('@/components/Import').then((m) => ({ default: m.Import })))
+const Members = lazy(() => import('@/components/Members').then((m) => ({ default: m.Members })))
+const Projects = lazy(() => import('@/components/Projects').then((m) => ({ default: m.Projects })))
+const Reports = lazy(() => import('@/components/reports/Reports').then((m) => ({ default: m.Reports })))
 
 const TABS = [
   { key: 'dashboard', label: 'Dashboard', Component: Dashboard },
@@ -207,7 +209,9 @@ export default function App() {
               <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
             ) : (
               <OrgCurrencyGate>
-                <Active />
+                <Suspense fallback={<p className="text-sm text-slate-500 py-8 text-center">Loading…</p>}>
+                  <Active />
+                </Suspense>
               </OrgCurrencyGate>
             )}
           </div>
