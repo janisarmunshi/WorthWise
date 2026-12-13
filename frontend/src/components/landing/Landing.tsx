@@ -181,7 +181,8 @@ export function Landing() {
               <p className="mt-4 max-w-xl leading-relaxed text-white/85">
                 Each family&apos;s records are kept apart in the database itself, not just hidden on screen. People you
                 invite see only the projects you give them, and full amounts stay with those you choose. Nothing is
-                sold or shared with advertisers, and two-step sign-in is available for every account.
+                sold or shared with advertisers. Sign-in runs on authYantra, our own identity service, with two-step
+                sign-in available for every account.
               </p>
             </div>
             <div className="flex flex-wrap gap-3 md:justify-end">
@@ -197,7 +198,10 @@ export function Landing() {
       </main>
 
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm text-[#5b6763] md:px-8">
-        <span>WorthWise is made by MarketMantra.</span>
+        <div className="space-y-1">
+          <p>WorthWise is made by MarketMantra.</p>
+          <p>Sign-in and access control are provided by authYantra, MarketMantra&apos;s identity and access management service.</p>
+        </div>
         <button onClick={() => void startLogin()} className="landing-focus rounded px-1 hover:underline">Sign in</button>
       </footer>
     </div>
