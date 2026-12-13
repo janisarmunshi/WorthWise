@@ -1,24 +1,37 @@
-import { useMemo, useState } from 'react'
+import { useEffect } from 'react'
 import { startLogin } from '@/lib/auth'
-import sample from './sample.json'
 import links from './content.json'
-import { convert, sampleTotal } from './sampleMath'
 import { FeatureGuide } from './FeatureGuide'
+import { CurrencyCard } from './CurrencyCard'
+import { AccessCard } from './AccessCard'
+import { ServerCard } from './ServerCard'
+import { AUDIENCES, type Audience } from './audiences'
 
-/** The public page for people who are not signed in: what WorthWise does, and a way in. */
-export function Landing() {
-  const currencies = Object.keys(sample.per_base)
-  // the sample rates are quoted against the first currency in the file
-  const base = currencies[0]
-  const [view, setView] = useState(sample.accounts[0].currency)
-  const total = useMemo(() => sampleTotal(sample.accounts, sample.per_base, view), [view])
-  const money = (amount: number, currency: string) =>
-    new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount)
+const selfHostMail = () =>
+  `mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`
+
+/** The public pages for people who are not signed in: the general one, or one written for an audience. */
+export function Landing({ audience = 'home' }: { audience?: Audience }) {
+  const page = AUDIENCES[audience]
+  const selfHostFirst = page.primary === 'selfhost' && !!links.contact_email
+  const steps = page.steps ?? STEPS
+
+  // each page has its own title and description for search results and link previews
+  useEffect(() => {
+    document.title = page.title
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.name = 'description'
+      document.head.appendChild(meta)
+    }
+    meta.content = page.description
+  }, [page])
 
   return (
     <div className="landing min-h-screen bg-[#EEF4F0] text-[#28322F]">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 md:px-8">
-        <span className="landing-display text-xl font-bold text-[#0E3B39]">WorthWise</span>
+        <a href="/" className="landing-focus landing-display rounded text-xl font-bold text-[#0E3B39]">WorthWise</a>
         <nav className="flex items-center gap-2 sm:gap-4">
           <a href="#how-it-works" className="landing-focus hidden rounded-md px-3 py-2 text-sm font-medium text-[#0E3B39] hover:underline sm:inline">
             How it works
@@ -36,64 +49,57 @@ export function Landing() {
         <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-8 md:grid-cols-[1.1fr_1fr] md:px-8 md:pt-16">
           <div className="max-w-xl">
             <h1 className="landing-display text-[2.6rem] font-bold leading-[1.05] text-[#0E3B39] md:text-[3.6rem]">
-              All your money, in every currency, adding up.
+              {page.headline}
             </h1>
-            <p className="mt-6 text-lg leading-relaxed">
-              WorthWise keeps the books for your household or family business: accounts in different countries,
-              shared with the people who need them, and reports that add it all up in the currency you think in.
-            </p>
+            <p className="mt-6 text-lg leading-relaxed">{page.intro}</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button onClick={() => void startLogin({ signup: true })} className="landing-focus rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
-                Create free account
-              </button>
-              <button onClick={() => void startLogin()} className="landing-focus rounded-md border border-[#0E3B39]/30 px-5 py-3 font-medium text-[#0E3B39] hover:bg-white/60">
-                Sign in
-              </button>
+              {selfHostFirst ? (
+                <>
+                  <a href={selfHostMail()} className="landing-focus rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
+                    Ask about self-hosting
+                  </a>
+                  <button onClick={() => void startLogin({ signup: true })} className="landing-focus rounded-md border border-[#0E3B39]/30 px-5 py-3 font-medium text-[#0E3B39] hover:bg-white/60">
+                    Try it free first
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => void startLogin({ signup: true })} className="landing-focus rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
+                    Create free account
+                  </button>
+                  <button onClick={() => void startLogin()} className="landing-focus rounded-md border border-[#0E3B39]/30 px-5 py-3 font-medium text-[#0E3B39] hover:bg-white/60">
+                    Sign in
+                  </button>
+                </>
+              )}
             </div>
-            <p className="mt-5 text-sm text-[#5b6763]">Free for ever, every feature. No ads, and your data is never sold.</p>
+            <p className="mt-5 text-sm text-[#5b6763]">
+              {selfHostFirst ? `Or write to ${links.contact_email}. ` : ''}Free for ever, every feature. No ads, and your data is never sold.
+            </p>
           </div>
 
-          <figure className="rounded-2xl bg-white p-6 shadow-[0_24px_60px_-30px_rgba(14,59,57,0.45)] md:p-8" aria-label="Example: three accounts in three currencies, shown as one total">
-            <figcaption className="text-sm text-[#5b6763]">An example family, three countries</figcaption>
-            <ul className="mt-4 divide-y divide-[#e3ece7]">
-              {sample.accounts.map((a) => (
-                <li key={a.name} className="flex items-baseline justify-between gap-4 py-3">
-                  <span>{a.name}</span>
-                  <span className="landing-figure text-right">{money(a.amount, a.currency)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-6 rounded-xl bg-[#0E3B39] p-5 text-white">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-sm text-white/80">Net worth, shown in</span>
-                <div role="radiogroup" aria-label="Currency to show the total in" className="flex gap-1 rounded-lg bg-white/10 p-1">
-                  {currencies.map((c) => (
-                    <button
-                      key={c}
-                      role="radio"
-                      aria-checked={view === c}
-                      onClick={() => setView(c)}
-                      className={`landing-focus rounded-md px-2.5 py-1 text-sm font-medium ${view === c ? 'bg-white text-[#0E3B39]' : 'text-white/85 hover:text-white'}`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p key={view} className="landing-total landing-display mt-3 text-4xl font-bold text-[#E8C47C]" aria-live="polite">
-                {money(total, view)}
-              </p>
-              <p className="mt-1 text-xs text-white/60">Sample figures at rough rates. In WorthWise you record the exchange rates you use.</p>
-            </div>
-            <p className="mt-4 text-sm text-[#5b6763]">
-              Here {money(1, base)} is about {money(convert(1, base, view, sample.per_base), view)}. Change the currency to see the same books from another country.
-            </p>
-          </figure>
+          {page.visual === 'access' ? <AccessCard /> : page.visual === 'server' ? <ServerCard /> : <CurrencyCard />}
         </section>
 
-        <section className="bg-white">
+        {page.highlights && (
+          <section className="bg-white">
+            <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
+              <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">{page.highlightsTitle}</h2>
+              <div className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+                {page.highlights.map((h) => (
+                  <div key={h.title} className="max-w-sm">
+                    <h3 className="text-lg font-semibold text-[#0E3B39]">{h.title}</h3>
+                    <p className="mt-2 leading-relaxed">{h.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className={page.highlights ? '' : 'bg-white'}>
           <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
-            <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">What you can do with it</h2>
+            <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">{page.highlights ? 'Everything else that is included' : 'What you can do with it'}</h2>
             <div className="mt-12 grid gap-x-12 gap-y-10 md:grid-cols-2">
               {FEATURES.map((f) => (
                 <div key={f.title} className="max-w-prose border-l-2 border-[#B07D22] pl-5">
@@ -138,7 +144,7 @@ export function Landing() {
           </div>
         </section>
 
-        <section>
+        {audience !== 'self-hosting' && (<section>
           <div className="mx-auto grid max-w-6xl gap-8 px-5 py-16 md:grid-cols-[1.4fr_1fr] md:items-center md:px-8">
             <div>
               <h2 className="landing-display text-3xl font-bold text-[#0E3B39] md:text-4xl">Prefer your own server?</h2>
@@ -149,21 +155,22 @@ export function Landing() {
             </div>
             {links.contact_email && (
               <div className="md:text-right">
-                <a href={`mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`}
+                <a href={selfHostMail()}
                   className="landing-focus inline-block rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
                   Ask about self-hosting
                 </a>
                 <p className="mt-2 text-sm text-[#5b6763]">{links.contact_email}</p>
+                <a href="/self-hosting" className="landing-focus mt-1 inline-block rounded text-sm text-[#0E3B39] underline">More about self-hosting</a>
               </div>
             )}
           </div>
-        </section>
+        </section>)}
 
         <section className="bg-white">
           <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
-          <h2 className="landing-display text-3xl font-bold text-[#0E3B39] md:text-4xl">Getting started takes three steps</h2>
+          <h2 className="landing-display text-3xl font-bold text-[#0E3B39] md:text-4xl">{page.steps ? 'How self-hosting works' : 'Getting started takes three steps'}</h2>
           <ol className="mt-10 grid gap-8 md:grid-cols-3">
-            {STEPS.map((s, i) => (
+            {steps.map((s, i) => (
               <li key={s.title} className="max-w-sm">
                 <span className="landing-display text-5xl font-bold text-[#0E3B39]/20" aria-hidden="true">{i + 1}</span>
                 <h3 className="mt-2 text-lg font-semibold text-[#0E3B39]">{s.title}</h3>
@@ -199,6 +206,11 @@ export function Landing() {
 
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm text-[#5b6763] md:px-8">
         <div className="space-y-1">
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            {(Object.keys(AUDIENCES) as Audience[]).filter((a) => a !== audience).map((a) => (
+              <a key={a} href={AUDIENCES[a].path} className="landing-focus rounded text-[#0E3B39] hover:underline">{AUDIENCES[a].label}</a>
+            ))}
+          </p>
           <p>WorthWise is made by MarketMantra.</p>
           <p>Sign-in and access control are provided by authYantra, MarketMantra&apos;s identity and access management service.</p>
         </div>

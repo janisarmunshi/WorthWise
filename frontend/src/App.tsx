@@ -10,6 +10,7 @@ import { captureSource, takeSource } from '@/lib/signupSource'
 import { wwApi } from '@/lib/api'
 import { Login } from '@/components/Login'
 import { Landing } from '@/components/landing/Landing'
+import { audienceFromPath } from '@/components/landing/audiences'
 import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
@@ -91,7 +92,12 @@ export default function App() {
   const [callbackError, setCallbackError] = useState<string | null>(null)
 
   // remember the campaign link a visitor arrived from, and send it once they are signed in
-  useEffect(() => { captureSource(window.location.search) }, [])
+  useEffect(() => {
+    captureSource(window.location.search)
+    // no tagged link: credit the audience page they arrived on, so each page's sign-ups can be compared
+    const page = audienceFromPath(window.location.pathname)
+    if (page !== 'home') captureSource(`?src=page-${page}`)
+  }, [])
   useEffect(() => {
     if (!claims || !orgId) return
     const source = takeSource()
@@ -162,7 +168,7 @@ export default function App() {
   }
 
   // signed out: the public page, except when arriving from an invitation (sign-in starts at once)
-  if (!claims) return wantsAutoSignIn(window.location.search) ? <Login /> : <Landing />
+  if (!claims) return wantsAutoSignIn(window.location.search) ? <Login /> : <Landing audience={audienceFromPath(window.location.pathname)} />
 
   const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions) && (t.key !== 'signups' || productAdmin))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
