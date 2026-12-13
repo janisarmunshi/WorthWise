@@ -68,6 +68,14 @@ class Settings(BaseSettings):
     attachment_dir: str = "/opt/worthwise/data/attachments"
     attachment_max_bytes: int = 10 * 1024 * 1024
 
+    # --- Outgoing mail (nominee notices). Unset host: nothing is sent, only logged. ---
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_ssl: bool = True
+
     # --- Encryption ---
     master_key: str = ""  # base64-encoded 32-byte KEK; required outside tests
 

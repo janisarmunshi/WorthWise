@@ -1,0 +1,61 @@
+"""Outgoing mail, plain text, sent in the background so a request never waits for the mail server.
+
+Uses the standard library's SMTP client in a worker thread. With no ``WW_SMTP_HOST`` set (development,
+tests) messages are only logged.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
+
+from app.core.config import settings
+
+log = logging.getLogger(__name__)
+_pending: set[asyncio.Task] = set()
+
+
+def _deliver(to: str, subject: str, body: str) -> None:
+    msg = EmailMessage()
+    msg["From"] = settings.smtp_from or settings.smtp_username
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg.set_content(body)
+    if settings.smtp_use_ssl:
+        with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, context=ssl.create_default_context(), timeout=30) as s:
+            if settings.smtp_username:
+                s.login(settings.smtp_username, settings.smtp_password)
+            s.send_message(msg)
+    else:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as s:
+            s.starttls(context=ssl.create_default_context())
+            if settings.smtp_username:
+                s.login(settings.smtp_username, settings.smtp_password)
+            s.send_message(msg)
+
+
+def send(to: str, subject: str, body: str) -> None:
+    """Queue a message; a failure is logged and never raised."""
+    if not settings.smtp_host:
+        log.info("mail not sent (no WW_SMTP_HOST): to=%s subject=%s", to, subject)
+        return
+
+    async def run() -> None:
+        try:
+            await asyncio.to_thread(_deliver, to, subject, body)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("mail to %s failed: %s", to, exc)
+
+    try:
+        task = asyncio.get_running_loop().create_task(run())
+    except RuntimeError:  # no running loop (scripts): send now
+        try:
+            _deliver(to, subject, body)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("mail to %s failed: %s", to, exc)
+        return
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, String
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,3 +45,10 @@ class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     enter_as_tab: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # where they came from when they signed up (the ?src= of the link), first-party only
     signup_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    # last time they used WorthWise (stamped at most hourly); nominee inactivity is measured from it
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # their personal invite code (?ref=), made on first use, and who referred them
+    referral_code: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)
+    referred_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True, index=True
+    )
