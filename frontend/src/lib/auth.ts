@@ -92,7 +92,7 @@ function applyTokens(tokens: TokenResponse): void {
   )
 }
 
-export async function startLogin(): Promise<void> {
+export async function startLogin(opts: { signup?: boolean } = {}): Promise<void> {
   const verifier = generateCodeVerifier()
   const challenge = await generateCodeChallenge(verifier)
   const state = randomState()
@@ -107,6 +107,8 @@ export async function startLogin(): Promise<void> {
     code_challenge: challenge,
     code_challenge_method: 'S256',
   })
+  // authYantra opens its Register tab first for "Create free account"
+  if (opts.signup) params.set('screen_hint', 'signup')
   window.location.href = `${ISSUER}/oauth/authorize?${params.toString()}`
 }
 

@@ -7,6 +7,7 @@ import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { wantsAutoSignIn } from '@/lib/profile'
 import { Login } from '@/components/Login'
+import { Landing } from '@/components/landing/Landing'
 import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
@@ -147,7 +148,8 @@ export default function App() {
     )
   }
 
-  if (!claims) return <Login />
+  // signed out: the public page, except when arriving from an invitation (sign-in starts at once)
+  if (!claims) return wantsAutoSignIn(window.location.search) ? <Login /> : <Landing />
 
   const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]

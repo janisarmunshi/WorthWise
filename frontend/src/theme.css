@@ -158,3 +158,13 @@
 .dark input::placeholder, .dark textarea::placeholder { color: rgb(var(--c-slate-400)); }
 .dark ::selection { background: rgb(var(--c-emerald-600) / 0.45); }
 
+
+/* public landing page: its own type and a visible keyboard focus on its two backgrounds */
+.landing { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+.landing-display { font-family: 'Bricolage Grotesque', 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.015em; }
+.landing-figure { font-variant-numeric: tabular-nums; color: #8a6118; font-weight: 500; }
+.landing-focus:focus-visible { outline: 3px solid #B07D22; outline-offset: 2px; }
+.landing-focus-light:focus-visible { outline: 3px solid #E8C47C; outline-offset: 2px; }
+.landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }
+@keyframes landing-total-in { from { opacity: 0.2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .landing-total { animation: none; } }
