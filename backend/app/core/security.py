@@ -35,14 +35,18 @@ _OWNER_PERMS = (
     "budget.manage",
     "report.view",
     "member.manage",
+    "account.manage",
+    "transaction.journal",
 )
 
 # Permissions granted to ``dev:`` tokens per role (mirrors authYantra's role mapping).
 DEV_ROLE_PERMISSIONS: dict[str, list[str]] = {
     "owner": list(_OWNER_PERMS),
     "admin": list(_OWNER_PERMS),
-    "editor": ["transaction.create", "instrument.manage", "report.view"],
+    "editor": ["transaction.create", "account.manage", "instrument.manage", "report.view"],
+    "member": ["transaction.create", "report.view"],
     "viewer": ["report.view"],
+    "auditor": ["transaction.journal", "report.view", "transaction.view_shadow"],
 }
 
 

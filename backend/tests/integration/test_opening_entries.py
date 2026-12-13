@@ -272,7 +272,7 @@ async def test_restricted_manager_rename_keeps_hidden_opening(env):
             "mgr",
             org_id=org,
             org_role="editor",
-            permissions=["project.manage", "transaction.create"],
+            permissions=["project.manage", "account.manage", "transaction.create"],
         )
     )
     a = (await client.post(f"{API}/projects", json={"name": "A"}, headers=own)).json()["id"]
@@ -407,7 +407,7 @@ async def test_opening_edit_refuses_hidden_amounts(env):
     org = uuid.uuid4()
     own = auth(dev("own", org, "owner"))
     await set_org_currency(client, own)
-    perms = ["project.manage", "transaction.create", "transaction.view_shadow"]
+    perms = ["project.manage", "account.manage", "transaction.create", "transaction.view_shadow"]
     mgr = auth(signed("mgr", org_id=org, org_role="editor", permissions=perms))
     project = (await client.post(f"{API}/projects", json={"name": "P"}, headers=own)).json()["id"]
     acc = {x["code"]: x for x in (await client.get(f"{API}/accounts", headers=own)).json()}

@@ -371,7 +371,7 @@ async def apply_chart_template(
 async def preview_next_code(
     parent_account_id: uuid.UUID | None = None,
     type: AccountType | None = None,
-    ctx: RequestContext = Depends(require_permission("project.manage")),
+    ctx: RequestContext = Depends(require_permission("account.manage")),
 ) -> dict[str, str]:
     parent = await _assert_valid_parent(ctx, parent_account_id=parent_account_id, self_id=None)
     if parent is None and type is None:
@@ -388,7 +388,7 @@ _MAX_CODE_ATTEMPTS = 3
 @router.post("/accounts", response_model=AccountRead, status_code=status.HTTP_201_CREATED)
 async def create_account(
     payload: AccountCreate,
-    ctx: RequestContext = Depends(require_permission("project.manage")),
+    ctx: RequestContext = Depends(require_permission("account.manage")),
 ) -> AccountRead:
     parent = await _assert_valid_parent(ctx, parent_account_id=payload.parent_account_id, self_id=None)
     if parent is not None:
@@ -490,7 +490,7 @@ async def _apply_opening_change(ctx: RequestContext, account: Account, fields: d
 async def update_account(
     account_id: uuid.UUID,
     payload: AccountUpdate,
-    ctx: RequestContext = Depends(require_permission("project.manage")),
+    ctx: RequestContext = Depends(require_permission("account.manage")),
 ) -> AccountRead:
     account = await _get_owned_account(ctx, account_id)
     data = payload.model_dump(exclude_unset=True)

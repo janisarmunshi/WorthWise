@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus } from 'lucide-react'
 import { useOrgKey, useSession, useTxnNav } from '@/lib/store'
-import { projectAccess } from '@/lib/permissions'
+import { accountAccess } from '@/lib/permissions'
 import { formatMoney, plainDecimal } from '@/lib/money'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { localToday } from '@/lib/dates'
@@ -405,7 +405,7 @@ export function Accounts() {
   const [ledgerId, setLedgerId] = useState<string | null>(null)
   const [openTxn, setOpenTxn] = useState<string | null>(null)
   const ask = useTxnNav((s) => s.ask)
-  const canManage = projectAccess(useSession((s) => s.permissions)).canManage
+  const canManage = accountAccess(useSession((s) => s.permissions)).canManage
 
   if (ledgerId) {
     return (

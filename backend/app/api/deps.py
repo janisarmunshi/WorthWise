@@ -18,7 +18,7 @@ Permissions are the token's ``permissions`` claim; the local ``role`` table is n
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC
 
@@ -31,6 +31,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.db import SessionFactory, set_rls_context, system_session
 from app.core.security import TokenClaims, TokenError, verify_access_token
+from app.models.account import Account
 from app.models.audit_log import AuditLog
 from app.models.enums import MemberRelationship, MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember
@@ -133,6 +134,54 @@ class RequestContext:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="no write access to this project",
             )
+
+    async def require_entry_rights(
+        self, project_id: uuid.UUID, account_ids: Iterable[uuid.UUID]
+    ) -> None:
+        """Who may create, change or void an entry on ``project_id`` touching ``account_ids``.
+
+        ``transaction.create``: write access to the project, as before. Only
+        ``transaction.journal`` (auditors): read access to the project and no cash or bank line,
+        i.e. journal entries (JVs) only.
+        """
+        if self.has_permission("transaction.create"):
+            self.require_project_write(project_id)
+            return
+        if not self.has_permission("transaction.journal"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="missing permission: transaction.create"
+            )
+        if not self.can_access_project(project_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="no access to this project"
+            )
+        if set(account_ids) & await self.cash_account_ids():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="you can post journal entries only: remove the cash or bank line",
+            )
+
+    async def cash_account_ids(self) -> set[uuid.UUID]:
+        """Accounts flagged cash-or-bank, and everything under them."""
+        rows = (
+            await self.db.execute(
+                select(Account.id, Account.parent_account_id, Account.is_cash).where(
+                    Account.household_id == self.household_id
+                )
+            )
+        ).all()
+        children: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for acc_id, parent, _ in rows:
+            if parent is not None:
+                children.setdefault(parent, []).append(acc_id)
+        out: set[uuid.UUID] = set()
+        stack = [acc_id for acc_id, _, is_cash in rows if is_cash]
+        while stack:
+            current = stack.pop()
+            if current not in out:
+                out.add(current)
+                stack.extend(children.get(current, []))
+        return out
 
     def can_view_shadow(self, project_id: uuid.UUID | None = None) -> bool:
         """Effective shadow visibility = token permission AND member/project flag."""
@@ -472,6 +521,20 @@ def require_permission(permission: str):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"missing permission: {permission}",
+            )
+        return ctx
+
+    return _checker
+
+
+def require_any_permission(*permissions: str):
+    """Dependency factory: the token carries at least one of ``permissions``."""
+
+    async def _checker(ctx: RequestContext = Depends(get_context)) -> RequestContext:
+        if not any(ctx.has_permission(p) for p in permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="missing permission: " + " or ".join(permissions),
             )
         return ctx
 

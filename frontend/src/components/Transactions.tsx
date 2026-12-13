@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession, useTxnNav } from '@/lib/store'
-import { projectAccess } from '@/lib/permissions'
+import { entryAccess, projectAccess } from '@/lib/permissions'
+import { cashAccountIds } from '@/lib/accounts'
 import { ProjectForm } from '@/components/Projects'
 import { AccountPicker } from '@/components/AccountPicker'
 import { TransactionForm, errorText } from '@/components/TransactionForm'
@@ -22,11 +23,20 @@ const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 export function Transactions() {
   const k = useOrgKey()
   const permissions = useSession((s) => s.permissions)
-  const canCreate = permissions.includes('transaction.create')
+  const { canEnter: canCreate, journalOnly } = entryAccess(permissions)
+  // recurring entries are made only for people with full entry rights
+  const canRunRecurring = permissions.includes('transaction.create')
   const qc = useQueryClient()
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const lock = useQuery({ queryKey: k('lock-date'), queryFn: wwApi.getLockDate })
+  // auditors post journal entries only: cash and bank accounts are not offered to them
+  const entryAccounts = useMemo(() => {
+    const all = accounts.data ?? []
+    if (!journalOnly) return all
+    const cash = cashAccountIds(all)
+    return all.filter((a) => !cash.has(a.id))
+  }, [accounts.data, journalOnly])
 
   const [projectFilter, setProjectFilter] = useState('')
   const [search, setSearch] = useState('')
@@ -44,7 +54,7 @@ export function Transactions() {
 
   // recurring entries that came due while the app was closed are made when this page opens
   useEffect(() => {
-    if (!canCreate) return
+    if (!canRunRecurring) return
     void wwApi.runDueRecurring().then((r) => {
       if (r.created + r.drafted > 0) {
         void qc.invalidateQueries({ queryKey: k('transactions') })
@@ -53,7 +63,7 @@ export function Transactions() {
       }
     }).catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canCreate])
+  }, [canRunRecurring])
 
   useEffect(() => {
     const h = setTimeout(() => { setQ(search.trim()); setOffset(0) }, 300)
@@ -137,7 +147,8 @@ export function Transactions() {
               initial={view.initial}
               txnId={view.kind === 'new' ? undefined : view.t.id}
               projects={projects.data}
-              accounts={accounts.data ?? []}
+              accounts={entryAccounts}
+              journalOnly={journalOnly}
               onCancel={view.kind === 'new' ? undefined : () => setView({ kind: 'new', nonce: Date.now() })}
               onSaved={(t, warning) => {
                 setNotice(warning ?? null)

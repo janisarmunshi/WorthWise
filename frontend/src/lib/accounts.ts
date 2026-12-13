@@ -42,3 +42,18 @@ export function listPlacement(top: number, bottom: number, height: number): { up
   const up = below < 240 && above > below
   return { up, max: Math.max(120, Math.min(full, up ? above : below)) }
 }
+
+/** Accounts flagged cash-or-bank, and everything under them (mirrors the server's rule). */
+export function cashAccountIds(accounts: Pick<Account, 'id' | 'parent_account_id' | 'is_cash'>[]): Set<string> {
+  const children = new Map<string, string[]>()
+  for (const a of accounts) {
+    if (a.parent_account_id) children.set(a.parent_account_id, [...(children.get(a.parent_account_id) ?? []), a.id])
+  }
+  const out = new Set<string>()
+  const stack = accounts.filter((a) => a.is_cash).map((a) => a.id)
+  while (stack.length) {
+    const id = stack.pop()!
+    if (!out.has(id)) { out.add(id); stack.push(...(children.get(id) ?? [])) }
+  }
+  return out
+}

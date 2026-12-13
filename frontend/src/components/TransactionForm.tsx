@@ -50,9 +50,11 @@ interface Props {
   accounts: Account[]
   onSaved: (t: Transaction, warning?: string) => void
   onCancel?: () => void
+  /** Auditor: journal entries only (the accounts passed in leave out cash and bank). */
+  journalOnly?: boolean
 }
 
-export function TransactionForm({ mode, initial, txnId, projects, accounts, onSaved, onCancel }: Props) {
+export function TransactionForm({ mode, initial, txnId, projects, accounts, onSaved, onCancel, journalOnly = false }: Props) {
   const qc = useQueryClient()
   const k = useOrgKey()
   const [f, setF] = useState<FormState>(
@@ -192,10 +194,13 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() }
       }}
     >
+      {journalOnly && (
+        <p className="mb-3 text-xs text-slate-500">You post journal entries only, so cash and bank accounts are not offered.</p>
+      )}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-3">
           <h2 className="font-semibold">{kind === 'transfer' ? 'New transfer' : title}</h2>
-          {mode === 'new' && (
+          {mode === 'new' && !journalOnly && (
             <div role="group" aria-label="Kind of entry" className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs">
               <button type="button" aria-pressed={kind === 'entry'} onClick={() => setKind('entry')} className={`px-2.5 py-1 ${kind === 'entry' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>Transaction</button>
               <button type="button" aria-pressed={kind === 'transfer'} onClick={startTransfer} className={`px-2.5 py-1 ${kind === 'transfer' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>Transfer</button>

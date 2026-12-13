@@ -56,7 +56,7 @@ export function Members() {
               {projects.data?.map((p) => (
                 <th key={p.id} className="py-2 pr-3 font-medium">{p.name}</th>
               ))}
-              <th className="py-2">Shadow</th>
+              <th className="py-2" title="Full (secondary) amounts. Only works for roles that allow it, such as admin or auditor.">Full amounts</th>
             </tr>
           </thead>
           <tbody>
@@ -108,7 +108,7 @@ export function Members() {
                       type="checkbox"
                       checked={m.can_view_shadow}
                       disabled={locked}
-                      aria-label={`Shadow visibility for ${m.display_name ?? m.email ?? m.sub}`}
+                      aria-label={`Full amounts for ${m.display_name ?? m.email ?? m.sub}`}
                       onChange={(e) => update.mutate({ sub: m.sub, body: { can_view_shadow: e.target.checked } })}
                     />
                   </td>

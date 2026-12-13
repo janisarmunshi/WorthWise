@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import RequestContext, require_household, require_permission
+from app.api.deps import RequestContext, require_any_permission, require_household
 from app.models.account import Account
 from app.models.audit_log import AuditLog
 from app.models.enums import TransactionStatus
@@ -59,6 +59,10 @@ from app.services.txn_lifecycle import (
 
 router = APIRouter(tags=["transactions"])
 
+# Entering, changing and voiding entries: everyone with transaction.create, and auditors
+# (transaction.journal) for journal entries without cash lines; see require_entry_rights.
+_ENTRY = require_any_permission("transaction.create", "transaction.journal")
+
 _NULLABLE_EDIT_FIELDS = ("description", "counterparty", "reference_no", "notes", "payee_id")
 
 
@@ -97,8 +101,10 @@ async def _validate_accounts(ctx: RequestContext, lines: list[TransactionLineInp
         )
 
 
-async def _project_for_write(ctx: RequestContext, project_id: uuid.UUID) -> Project:
-    """The active-household project (400 if invalid), with write access required (403)."""
+async def _project_for_write(
+    ctx: RequestContext, project_id: uuid.UUID, account_ids: list[uuid.UUID] | None = None
+) -> Project:
+    """The active-household project (400 if invalid), with the right to post these lines (403)."""
     project = (
         await ctx.db.execute(
             select(Project).where(
@@ -110,7 +116,7 @@ async def _project_for_write(ctx: RequestContext, project_id: uuid.UUID) -> Proj
     ).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
-    ctx.require_project_write(project.id)
+    await ctx.require_entry_rights(project.id, account_ids or [])
     return project
 
 
@@ -148,9 +154,9 @@ def _header_details(txn: Transaction) -> dict:
 @router.post("/transactions", response_model=TransactionRead, status_code=status.HTTP_201_CREATED)
 async def create_transaction(
     payload: TransactionCreate,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
-    await _project_for_write(ctx, payload.project_id)
+    await _project_for_write(ctx, payload.project_id, [ln.account_id for ln in payload.lines])
     await _check_lines(ctx, payload.lines)
     await validate_payee(ctx, payload.payee_id)
     # Drafts are checked too: the lock and heading rules hold from the moment of creation.
@@ -310,10 +316,11 @@ async def transaction_history(
 async def edit_transaction(
     txn_id: uuid.UUID,
     payload: TransactionUpdate,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
-    ctx.require_project_write(txn.project_id)
+    new_lines = [ln.account_id for ln in payload.lines] if payload.lines is not None else []
+    await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines] + new_lines)
     require_status(txn, TransactionStatus.draft, detail="only drafts can be edited")
     assert_can_touch_amounts(ctx, txn)
 
@@ -321,7 +328,9 @@ async def edit_transaction(
     new_date = changes.get("date") or txn.date
     await assert_dates_unlocked(ctx, txn.date, new_date)
     if changes.get("project_id") is not None:
-        await _project_for_write(ctx, changes["project_id"])
+        await _project_for_write(
+            ctx, changes["project_id"], [ln.account_id for ln in txn.lines] + new_lines
+        )
     if "payee_id" in changes:
         await validate_payee(ctx, changes["payee_id"])
     if payload.lines is not None:
@@ -348,10 +357,10 @@ async def edit_transaction(
 @router.post("/transactions/{txn_id}/post", response_model=TransactionRead)
 async def post_transaction(
     txn_id: uuid.UUID,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
-    ctx.require_project_write(txn.project_id)
+    await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
     if txn.status is TransactionStatus.void:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="cannot post a void txn")
     assert_balanced_or_422(txn.lines)
@@ -373,10 +382,10 @@ async def post_transaction(
 async def void_transaction(
     txn_id: uuid.UUID,
     body: VoidBody,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
-    ctx.require_project_write(txn.project_id)
+    await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
     require_status(
         txn, TransactionStatus.draft, TransactionStatus.posted, detail="transaction is already void"
     )
@@ -398,11 +407,11 @@ async def void_transaction(
 async def correct_transaction(
     txn_id: uuid.UUID,
     payload: TransactionCreate,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
     """Atomically void the original ("corrected") and post the replacement."""
     orig = await _load_transaction(ctx, txn_id)
-    ctx.require_project_write(orig.project_id)
+    await ctx.require_entry_rights(orig.project_id, [ln.account_id for ln in orig.lines])
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be corrected")
     if orig.reversal_of_id is not None:
         # Ruling R15: the replacement would not be a reversal, so the original would count again.
@@ -417,7 +426,7 @@ async def correct_transaction(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="a correction is always posted",
         )
-    await _project_for_write(ctx, payload.project_id)
+    await _project_for_write(ctx, payload.project_id, [ln.account_id for ln in payload.lines])
     await _check_lines(ctx, payload.lines)
     await validate_payee(ctx, payload.payee_id)
     await assert_dates_unlocked(ctx, orig.date, payload.date)
@@ -470,10 +479,10 @@ async def correct_transaction(
 async def reverse_transaction(
     txn_id: uuid.UUID,
     body: ReverseBody | None = None,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
     orig = await _load_transaction(ctx, txn_id)
-    ctx.require_project_write(orig.project_id)
+    await ctx.require_entry_rights(orig.project_id, [ln.account_id for ln in orig.lines])
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be reversed")
     # Ruling R16 (user decision): Reverse of an entry with hidden amounts needs shadow visibility.
     assert_can_touch_amounts(ctx, orig)
@@ -551,10 +560,10 @@ async def _assert_attachment_editable(ctx: RequestContext, txn: Transaction) -> 
 async def upload_attachment(
     txn_id: uuid.UUID,
     file: UploadFile = File(...),
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
-    ctx.require_project_write(txn.project_id)
+    await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
     await _assert_attachment_editable(ctx, txn)
     key, ctype, size = await att.store_upload(ctx.household_id, file)
     txn.attachment_url = key
@@ -593,10 +602,10 @@ async def download_attachment(
 @router.delete("/transactions/{txn_id}/attachment", response_model=TransactionRead)
 async def delete_attachment(
     txn_id: uuid.UUID,
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
-    ctx.require_project_write(txn.project_id)
+    await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
     if not txn.attachment_url:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no attachment")
     await _assert_attachment_editable(ctx, txn)

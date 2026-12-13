@@ -22,3 +22,24 @@ describe('tab permissions', () => {
     expect(projectAccess(['project.manage'])).toEqual({ canManage: true })
   })
 })
+
+import { accountAccess, entryAccess } from '@/lib/permissions'
+import { cashAccountIds } from '@/lib/accounts'
+import type { Account } from '@/lib/api'
+
+describe('role rights in the screens', () => {
+  it('editors create accounts, members and auditors do not', () => {
+    expect(accountAccess(['transaction.create', 'account.manage']).canManage).toBe(true)
+    expect(accountAccess(['transaction.create']).canManage).toBe(false)
+  })
+  it('auditors enter journal entries only', () => {
+    expect(entryAccess(['transaction.create'])).toEqual({ canEnter: true, journalOnly: false })
+    expect(entryAccess(['transaction.journal'])).toEqual({ canEnter: true, journalOnly: true })
+    expect(entryAccess(['report.view'])).toEqual({ canEnter: false, journalOnly: false })
+  })
+  it('cash accounts are the flagged ones and everything under them', () => {
+    const a = (id: string, parent: string | null, is_cash = false) => ({ id, parent_account_id: parent, is_cash }) as Account
+    const ids = cashAccountIds([a('cash', null, true), a('bank', 'cash'), a('hdfc', 'bank'), a('food', null)])
+    expect([...ids].sort()).toEqual(['bank', 'cash', 'hdfc'])
+  })
+})

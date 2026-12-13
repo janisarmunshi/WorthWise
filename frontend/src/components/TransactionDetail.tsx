@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { cashAccountIds } from '@/lib/accounts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
@@ -64,7 +65,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
     const a = accounts.data?.find((x) => x.id === aid)
     return a ? `${a.code} ${a.name}` : aid.slice(0, 6)
   }
-  const can = t ? canAct(t, permissions) : null
+  const can = t ? canAct(t, permissions, cashAccountIds(accounts.data ?? [])) : null
   const link = (label: string, target: string | null) =>
     target && (
       <button onClick={() => onOpen(target)} className="text-emerald-700 hover:underline">{label}</button>
