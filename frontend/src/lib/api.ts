@@ -754,6 +754,8 @@ export interface VaultCreatePayload {
 export const wwApi = {
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
+  myReferral: () => api.get<{ code: string; link: string; joined: number }>('/me/referral').then((r) => r.data),
+  recordReferrer: (code: string) => api.post('/me/referred-by', { code }).then(() => undefined),
   recordSignupSource: (source: string) => api.post('/me/signup-source', { source }).then(() => undefined),
   signupReport: (days: number) => api.get<SignupReport>('/admin/signups', { params: { days } }).then((r) => r.data),
   memberRoles: () => api.get<{ role: string; builtin: boolean }[]>('/members/roles').then((r) => r.data),

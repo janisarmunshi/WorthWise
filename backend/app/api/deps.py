@@ -254,6 +254,7 @@ async def get_context(
 
             user = await get_or_create_user(session, claims)
             user_id = user.id
+            await _stamp_last_seen(session, user)
             await set_rls_context(session, household_id=None, user_id=str(user_id))
 
             household = await lookup_household(target_org)
@@ -449,6 +450,16 @@ async def _create_household_for_org(
         # refresh is not possible under asyncio).
         await session.refresh(user)
         return existing.id
+
+
+async def _stamp_last_seen(session: AsyncSession, user: AppUser) -> None:
+    """Note that this person used WorthWise, at most once an hour (nominee inactivity reads it)."""
+    from datetime import datetime, timedelta
+
+    now = datetime.now(UTC)
+    if user.last_seen_at is None or user.last_seen_at < now - timedelta(hours=1):
+        user.last_seen_at = now
+        await session.flush()
 
 
 async def _apply_invite_access(

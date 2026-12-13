@@ -2,6 +2,7 @@ import { useSession } from '@/lib/store'
 import { useQuery } from '@tanstack/react-query'
 import { listMyOrgs } from '@/lib/auth'
 import { displayName, passwordChangeUrl } from '@/lib/profile'
+import { InviteLink } from '@/components/InviteLink'
 
 /** Who you are signed in as, and a way to change your password (done in authYantra, not here). */
 export function Profile() {
@@ -23,6 +24,11 @@ export function Profile() {
           <dt className="text-slate-500">Organization</dt><dd>{org?.name ?? '—'}</dd>
           <dt className="text-slate-500">Your role</dt><dd>{orgRole ?? '—'}</dd>
         </dl>
+      </section>
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Invite friends">
+        <h2 className="font-semibold">Invite friends and family</h2>
+        <p className="text-xs text-slate-500">Share this link. Anyone who signs up with it gets their own free WorthWise; it does not give them access to your books.</p>
+        <InviteLink />
       </section>
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Password">
         <h2 className="font-semibold">Password</h2>

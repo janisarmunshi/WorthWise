@@ -66,3 +66,67 @@ async def record_signup_source(
     if user.signup_source is None and user.created_at >= datetime.now(UTC) - timedelta(days=1):
         user.signup_source = body.source.lower()
         await ctx.db.flush()
+
+
+class ReferralInfo(BaseModel):
+    code: str
+    link: str
+    joined: int
+
+
+class ReferredBy(BaseModel):
+    code: str = Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9]+$")
+
+
+@router.get("/me/referral", response_model=ReferralInfo)
+async def my_referral(ctx: RequestContext = Depends(get_context)) -> ReferralInfo:
+    """Your personal invite link, and how many people joined through it."""
+    import secrets
+
+    from sqlalchemy import func, select
+
+    from app.core.config import settings
+    from app.models.user import AppUser
+
+    user = ctx.user
+    if not user.referral_code:
+        alphabet = "abcdefghjkmnpqrstuvwxyz23456789"  # no look-alike characters
+        user.referral_code = "".join(secrets.choice(alphabet) for _ in range(8))
+        await ctx.db.flush()
+    # who joined is read across organisations, on the read-only system connection
+    from app.core.db import system_session
+
+    async with system_session() as s:
+        joined = (
+            await s.execute(select(func.count()).select_from(AppUser).where(AppUser.referred_by_id == user.id))
+        ).scalar_one()
+    return ReferralInfo(
+        code=user.referral_code,
+        link=f"{settings.frontend_base_url}/?ref={user.referral_code}",
+        joined=joined,
+    )
+
+
+@router.post("/me/referred-by", status_code=status.HTTP_204_NO_CONTENT)
+async def record_referred_by(body: ReferredBy, ctx: RequestContext = Depends(get_context)) -> None:
+    """Remember who sent a new person (first touch, first day only, never yourself)."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.core.db import system_session
+    from app.models.user import AppUser
+
+    user = ctx.user
+    if user.referred_by_id is not None or user.created_at < datetime.now(UTC) - timedelta(days=1):
+        return
+    async with system_session() as s:
+        referrer = (
+            await s.execute(select(AppUser.id).where(AppUser.referral_code == body.code.lower()))
+        ).scalar_one_or_none()
+    if referrer is None or referrer == user.id:
+        return
+    user.referred_by_id = referrer
+    if user.signup_source is None:
+        user.signup_source = "referral"
+    await ctx.db.flush()

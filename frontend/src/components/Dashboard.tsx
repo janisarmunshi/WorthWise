@@ -1,3 +1,4 @@
+import { InviteCard } from '@/components/InviteCard'
 import { useQuery } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { useOnboarding } from '@/lib/onboarding'
@@ -62,6 +63,7 @@ export function Dashboard() {
   return (
     <div className="space-y-4">
       <h2 className="font-semibold text-lg">Dashboard</h2>
+      <InviteCard />
 
       {isOwner && orgId && projects.isSuccess && projects.data.length === 0 && (
         <section className={`${card} flex flex-wrap items-center justify-between gap-2`} aria-label="Set-up guide">

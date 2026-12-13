@@ -27,3 +27,22 @@ export function takeSource(store: Pick<Storage, 'getItem' | 'removeItem'> = loca
     return s
   } catch { return null }
 }
+
+const REF_KEY = 'ww-referrer'
+const REF_VALID = /^[A-Za-z0-9]{4,16}$/
+
+/** The ?ref= code of a personal invite link, kept until sign-up (first one wins). */
+export function captureReferrer(search: string, store: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+  try {
+    const raw = new URLSearchParams(search).get('ref')
+    if (raw && REF_VALID.test(raw) && !store.getItem(REF_KEY)) store.setItem(REF_KEY, raw.toLowerCase())
+  } catch { /* storage may be unavailable */ }
+}
+
+export function takeReferrer(store: Pick<Storage, 'getItem' | 'removeItem'> = localStorage): string | null {
+  try {
+    const s = store.getItem(REF_KEY)
+    if (s) store.removeItem(REF_KEY)
+    return s
+  } catch { return null }
+}

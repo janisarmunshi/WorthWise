@@ -6,7 +6,7 @@ import { pathForTab, tabFromPath } from '@/lib/nav'
 import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { wantsAutoSignIn } from '@/lib/profile'
-import { captureSource, takeSource } from '@/lib/signupSource'
+import { captureReferrer, captureSource, takeReferrer, takeSource } from '@/lib/signupSource'
 import { wwApi } from '@/lib/api'
 import { Login } from '@/components/Login'
 import { Landing } from '@/components/landing/Landing'
@@ -94,14 +94,20 @@ export default function App() {
   // remember the campaign link a visitor arrived from, and send it once they are signed in
   useEffect(() => {
     captureSource(window.location.search)
+    captureReferrer(window.location.search)
     // no tagged link: credit the audience page they arrived on, so each page's sign-ups can be compared
     const page = audienceFromPath(window.location.pathname)
     if (page !== 'home') captureSource(`?src=page-${page}`)
   }, [])
   useEffect(() => {
     if (!claims || !orgId) return
+    // the referrer first: with no campaign source, a referred sign-up is counted as "referral"
+    const referrer = takeReferrer()
     const source = takeSource()
-    if (source) void wwApi.recordSignupSource(source).catch(() => undefined)
+    void (async () => {
+      if (referrer) await wwApi.recordReferrer(referrer).catch(() => undefined)
+      if (source) await wwApi.recordSignupSource(source).catch(() => undefined)
+    })()
   }, [claims, orgId])
 
   useEffect(() => {
