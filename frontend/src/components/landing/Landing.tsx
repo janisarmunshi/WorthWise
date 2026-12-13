@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { startLogin } from '@/lib/auth'
 import sample from './sample.json'
+import links from './content.json'
 import { convert, sampleTotal } from './sampleMath'
 
 /** The public page for people who are not signed in: what WorthWise does, and a way in. */
@@ -45,6 +46,7 @@ export function Landing() {
                 Sign in
               </button>
             </div>
+            <p className="mt-5 text-sm text-[#5b6763]">Free for ever, every feature. No ads, and your data is never sold.</p>
           </div>
 
           <figure className="rounded-2xl bg-white p-6 shadow-[0_24px_60px_-30px_rgba(14,59,57,0.45)] md:p-8" aria-label="Example: three accounts in three currencies, shown as one total">
@@ -97,6 +99,49 @@ export function Landing() {
                 </div>
               ))}
             </div>
+            <p className="mt-12 max-w-3xl leading-relaxed text-[#5b6763]">
+              Also included: receipts attached to entries, vaults for account numbers and documents, a log of who
+              changed what, a full export of your data whenever you want it, dark mode, and a layout that works on
+              your phone.
+            </p>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-5 py-20 md:px-8">
+          <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">Free, and staying that way</h2>
+          <div className="mt-10 grid gap-10 md:grid-cols-3">
+            {PROMISES.map((pr) => (
+              <div key={pr.title} className="max-w-sm">
+                <h3 className="text-lg font-semibold text-[#0E3B39]">{pr.title}</h3>
+                <p className="mt-2 leading-relaxed">{pr.text}</p>
+              </div>
+            ))}
+          </div>
+          {links.contribute_url && (
+            <a href={links.contribute_url} target="_blank" rel="noreferrer"
+              className="landing-focus mt-8 inline-block rounded-md border border-[#B07D22] px-5 py-3 font-medium text-[#7a5614] hover:bg-[#B07D22]/10">
+              Contribute to WorthWise
+            </a>
+          )}
+        </section>
+
+        <section className="bg-white">
+          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-16 md:grid-cols-[1.4fr_1fr] md:items-center md:px-8">
+            <div>
+              <h2 className="landing-display text-3xl font-bold text-[#0E3B39] md:text-4xl">Prefer your own server?</h2>
+              <p className="mt-4 max-w-xl leading-relaxed">
+                Run WorthWise on a server you control. We set it up with you for a small one-time fee, and every
+                later upgrade is installed for you at no extra cost.
+              </p>
+            </div>
+            {links.contact_email && (
+              <div className="md:text-right">
+                <a href={`mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`}
+                  className="landing-focus inline-block rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
+                  Ask about self-hosting
+                </a>
+              </div>
+            )}
           </div>
         </section>
 
@@ -119,8 +164,8 @@ export function Landing() {
               <h2 className="landing-display text-3xl font-bold md:text-4xl">Your books stay yours</h2>
               <p className="mt-4 max-w-xl leading-relaxed text-white/85">
                 Each family&apos;s records are kept apart in the database itself, not just hidden on screen. People you
-                invite see only the projects you give them, and full amounts stay with those you choose. Two-step
-                sign-in is available for every account.
+                invite see only the projects you give them, and full amounts stay with those you choose. Nothing is
+                sold or shared with advertisers, and two-step sign-in is available for every account.
               </p>
             </div>
             <div className="flex flex-wrap gap-3 md:justify-end">
@@ -163,6 +208,21 @@ const FEATURES = [
     title: 'Share it safely',
     text: 'Invite family, staff or an accountant. Decide who enters entries, who only looks, and who sees full amounts, project by project.',
     detail: 'An auditor can post adjusting entries without touching cash or bank accounts.',
+  },
+]
+
+const PROMISES = [
+  {
+    title: 'Free for ever',
+    text: 'Every feature, for every account, with no paid tier waiting later. Invite as many family members or staff as you need.',
+  },
+  {
+    title: 'Your data is never sold',
+    text: 'No ads and no selling or sharing your records with third parties. Export everything whenever you want and take it with you.',
+  },
+  {
+    title: 'Pay what you think it is worth',
+    text: 'Once WorthWise has earned its place, contribute whatever you like, whenever you like. Every contribution goes into making it better.',
   },
 ]
 
