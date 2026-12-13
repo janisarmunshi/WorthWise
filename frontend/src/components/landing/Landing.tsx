@@ -3,6 +3,7 @@ import { startLogin } from '@/lib/auth'
 import sample from './sample.json'
 import links from './content.json'
 import { convert, sampleTotal } from './sampleMath'
+import { FeatureGuide } from './FeatureGuide'
 
 /** The public page for people who are not signed in: what WorthWise does, and a way in. */
 export function Landing() {
@@ -19,6 +20,9 @@ export function Landing() {
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 md:px-8">
         <span className="landing-display text-xl font-bold text-[#0E3B39]">WorthWise</span>
         <nav className="flex items-center gap-2 sm:gap-4">
+          <a href="#how-it-works" className="landing-focus hidden rounded-md px-3 py-2 text-sm font-medium text-[#0E3B39] hover:underline sm:inline">
+            How it works
+          </a>
           <button onClick={() => void startLogin()} className="landing-focus rounded-md px-3 py-2 text-sm font-medium text-[#0E3B39] hover:underline">
             Sign in
           </button>
@@ -107,7 +111,10 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-5 py-20 md:px-8">
+        <FeatureGuide />
+
+        <section className="bg-white">
+          <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
           <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">Free, and staying that way</h2>
           <div className="mt-10 grid gap-10 md:grid-cols-3">
             {PROMISES.map((pr) => (
@@ -128,9 +135,10 @@ export function Landing() {
               )}
             </div>
           )}
+          </div>
         </section>
 
-        <section className="bg-white">
+        <section>
           <div className="mx-auto grid max-w-6xl gap-8 px-5 py-16 md:grid-cols-[1.4fr_1fr] md:items-center md:px-8">
             <div>
               <h2 className="landing-display text-3xl font-bold text-[#0E3B39] md:text-4xl">Prefer your own server?</h2>
@@ -151,7 +159,8 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-5 py-20 md:px-8">
+        <section className="bg-white">
+          <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
           <h2 className="landing-display text-3xl font-bold text-[#0E3B39] md:text-4xl">Getting started takes three steps</h2>
           <ol className="mt-10 grid gap-8 md:grid-cols-3">
             {STEPS.map((s, i) => (
@@ -162,6 +171,7 @@ export function Landing() {
               </li>
             ))}
           </ol>
+          </div>
         </section>
 
         <section className="bg-[#0E3B39] text-white">
