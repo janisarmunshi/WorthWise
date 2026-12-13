@@ -118,10 +118,15 @@ export function Landing() {
             ))}
           </div>
           {links.contribute_url && (
-            <a href={links.contribute_url} target="_blank" rel="noreferrer"
-              className="landing-focus mt-8 inline-block rounded-md border border-[#B07D22] px-5 py-3 font-medium text-[#7a5614] hover:bg-[#B07D22]/10">
-              Contribute to WorthWise
-            </a>
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <a href={links.contribute_url} {...(links.contribute_url.startsWith('mailto:') ? {} : { target: '_blank', rel: 'noreferrer' })}
+                className="landing-focus inline-block rounded-md border border-[#B07D22] px-5 py-3 font-medium text-[#7a5614] hover:bg-[#B07D22]/10">
+                Contribute to WorthWise
+              </a>
+              {links.contribute_url.startsWith('mailto:') && (
+                <span className="text-sm text-[#5b6763]">or write to {links.contribute_url.slice(7).split('?')[0]}</span>
+              )}
+            </div>
           )}
         </section>
 
@@ -140,6 +145,7 @@ export function Landing() {
                   className="landing-focus inline-block rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
                   Ask about self-hosting
                 </a>
+                <p className="mt-2 text-sm text-[#5b6763]">{links.contact_email}</p>
               </div>
             )}
           </div>
