@@ -1,7 +1,15 @@
 import { Wallet } from 'lucide-react'
+import { useEffect } from 'react'
 import { startLogin } from '@/lib/auth'
+import { wantsAutoSignIn } from '@/lib/profile'
 
 export function Login() {
+  // someone arriving from an invitation goes straight to sign-in; the mark is removed so a reload does not repeat it
+  useEffect(() => {
+    if (!wantsAutoSignIn(window.location.search)) return
+    window.history.replaceState(null, '', window.location.pathname)
+    void startLogin()
+  }, [])
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8">

@@ -22,3 +22,12 @@ describe('displayName', () => {
     expect(displayName(null)).toBe('')
   })
 })
+
+import { wantsAutoSignIn } from '@/lib/profile'
+describe('wantsAutoSignIn', () => {
+  it('is on only for signin=1', () => {
+    expect(wantsAutoSignIn('?signin=1')).toBe(true)
+    expect(wantsAutoSignIn('')).toBe(false)
+    expect(wantsAutoSignIn('?signin=0')).toBe(false)
+  })
+})
