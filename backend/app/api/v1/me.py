@@ -49,3 +49,20 @@ async def set_report_currency(
     ctx.member.report_currency = code
     await ctx.db.flush()
     return {"currency": code}
+
+
+class SignupSource(BaseModel):
+    source: str = Field(min_length=1, max_length=60, pattern=r"^[A-Za-z0-9_.-]+$")
+
+
+@router.post("/me/signup-source", status_code=status.HTTP_204_NO_CONTENT)
+async def record_signup_source(
+    body: SignupSource, ctx: RequestContext = Depends(get_context)
+) -> None:
+    """Remember the link a new person signed up from. First touch wins; only in their first day."""
+    from datetime import UTC, datetime, timedelta
+
+    user = ctx.user
+    if user.signup_source is None and user.created_at >= datetime.now(UTC) - timedelta(days=1):
+        user.signup_source = body.source.lower()
+        await ctx.db.flush()

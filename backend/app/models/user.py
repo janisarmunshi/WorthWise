@@ -41,3 +41,5 @@ class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     time_zone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # UX preference: Enter key behaves like Tab in data-entry forms.
     enter_as_tab: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # where they came from when they signed up (the ?src= of the link), first-party only
+    signup_source: Mapped[str | None] = mapped_column(String(60), nullable=True)

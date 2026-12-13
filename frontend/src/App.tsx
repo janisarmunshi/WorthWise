@@ -6,6 +6,8 @@ import { pathForTab, tabFromPath } from '@/lib/nav'
 import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { wantsAutoSignIn } from '@/lib/profile'
+import { captureSource, takeSource } from '@/lib/signupSource'
+import { wwApi } from '@/lib/api'
 import { Login } from '@/components/Login'
 import { Landing } from '@/components/landing/Landing'
 import { Dashboard } from '@/components/Dashboard'
@@ -29,6 +31,7 @@ const Profile = lazy(() => import('@/components/Profile').then((m) => ({ default
 const Rules = lazy(() => import('@/components/Rules').then((m) => ({ default: m.Rules })))
 const Import = lazy(() => import('@/components/Import').then((m) => ({ default: m.Import })))
 const Members = lazy(() => import('@/components/Members').then((m) => ({ default: m.Members })))
+const Signups = lazy(() => import('@/components/Signups').then((m) => ({ default: m.Signups })))
 const Projects = lazy(() => import('@/components/Projects').then((m) => ({ default: m.Projects })))
 const Reports = lazy(() => import('@/components/reports/Reports').then((m) => ({ default: m.Reports })))
 
@@ -51,6 +54,8 @@ const TABS = [
   { key: 'projects', label: 'Projects', Component: Projects },
   { key: 'activity', label: 'Activity', Component: Activity },
   { key: 'members', label: 'Members', Component: Members },
+  // the product team's own numbers: platform admins only
+  { key: 'signups', label: 'Sign-ups', Component: Signups },
   // reached from the name in the header, not listed in the sidebar
   { key: 'profile', label: 'Profile', Component: Profile, hidden: true },
 ] as const
@@ -63,7 +68,7 @@ export default function App() {
   useApplyTheme()
   const themeMode = useTheme((s) => s.mode)
   const setThemeMode = useTheme((s) => s.set)
-  const { claims, orgId, permissions, setClaims } = useSession()
+  const { claims, orgId, permissions, setClaims, productAdmin } = useSession()
   const [tab, setTabState] = useState<TabKey>(() => (tabFromPath(window.location.pathname, TABS.map((t) => t.key)) as TabKey | null) ?? 'dashboard')
   const [menuOpen, setMenuOpen] = useState(false)
   const setTab = (key: TabKey) => {
@@ -84,6 +89,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [txnRequest])
   const [callbackError, setCallbackError] = useState<string | null>(null)
+
+  // remember the campaign link a visitor arrived from, and send it once they are signed in
+  useEffect(() => { captureSource(window.location.search) }, [])
+  useEffect(() => {
+    if (!claims || !orgId) return
+    const source = takeSource()
+    if (source) void wwApi.recordSignupSource(source).catch(() => undefined)
+  }, [claims, orgId])
 
   useEffect(() => {
     async function boot() {
@@ -151,7 +164,7 @@ export default function App() {
   // signed out: the public page, except when arriving from an invitation (sign-in starts at once)
   if (!claims) return wantsAutoSignIn(window.location.search) ? <Login /> : <Landing />
 
-  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions))
+  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions) && (t.key !== 'signups' || productAdmin))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
   const Active = current?.Component ?? Dashboard
   // entry needs room for the line columns beside the list

@@ -754,6 +754,8 @@ export interface VaultCreatePayload {
 export const wwApi = {
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
+  recordSignupSource: (source: string) => api.post('/me/signup-source', { source }).then(() => undefined),
+  signupReport: (days: number) => api.get<SignupReport>('/admin/signups', { params: { days } }).then((r) => r.data),
   memberRoles: () => api.get<{ role: string; builtin: boolean }[]>('/members/roles').then((r) => r.data),
   inviteMember: (body: { email: string; role: string; can_view_shadow: boolean; project_access: { project_id: string; access_level: AccessLevel }[] }) =>
     api.post<{ invited_email: string; invite_type: string | null }>('/members/invite', body).then((r) => r.data),
@@ -949,3 +951,6 @@ export const wwApi = {
   setLockDate: (lock_date: string | null) =>
     api.put<{ lock_date: string | null }>('/households/current/lock-date', { lock_date }).then((r) => r.data.lock_date),
 }
+
+export interface SignupRow { key: string; signups: number; first_entry: number; shared: number }
+export interface SignupReport { since: string; totals: SignupRow; by_day: SignupRow[]; by_source: SignupRow[] }
