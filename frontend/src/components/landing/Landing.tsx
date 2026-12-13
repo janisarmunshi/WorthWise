@@ -79,7 +79,7 @@ export function Landing() {
               <p key={view} className="landing-total landing-display mt-3 text-4xl font-bold text-[#E8C47C]" aria-live="polite">
                 {money(total, view)}
               </p>
-              <p className="mt-1 text-xs text-white/60">Sample figures at rough rates. In WorthWise you set your own rates or use the daily feed.</p>
+              <p className="mt-1 text-xs text-white/60">Sample figures at rough rates. In WorthWise you record the exchange rates you use.</p>
             </div>
             <p className="mt-4 text-sm text-[#5b6763]">
               Here {money(1, base)} is about {money(convert(1, base, view, sample.per_base), view)}. Change the currency to see the same books from another country.
