@@ -36,6 +36,7 @@ from app.models.audit_log import AuditLog
 from app.models.enums import MemberRelationship, MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember, MemberProjectAccess
 from app.models.member_invite import MemberInviteAccess
+from app.models.nominee import Nominee
 from app.models.project import Project
 from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
@@ -46,6 +47,11 @@ ACT_AS_HEADER = "X-Act-As-Org"
 
 # Org roles that see (and may write to) every project regardless of ``member_project_access``.
 ALL_PROJECTS_ROLES = frozenset({"owner", "admin"})
+
+NOMINEE_HEADER = "X-Nominee-For"
+NO_NOMINEE_ACCESS = "no nominee access to this organization"
+# what an open nominee may do: read everything, full amounts, open vault items; never change anything
+NOMINEE_PERMISSIONS = frozenset({"report.view", "vault.read", "transaction.view_shadow"})
 
 # Ordering of per-project access levels (``none`` grants nothing).
 _ACCESS_RANK = {
@@ -92,14 +98,16 @@ class RequestContext:
     org_id: uuid.UUID | None = None
     # The HTTP request, so ledger audit rows can record method/path in the request's own session.
     request: Request | None = None
+    # True when an open nominee reads this organization (``X-Nominee-For``): read-only, sees everything.
+    nominee: bool = False
 
     def has_permission(self, permission: str) -> bool:
         return self.acting_as or permission in self.permissions
 
     @property
     def sees_all_projects(self) -> bool:
-        """Owners/admins and acting-as product admins bypass per-project grants."""
-        if self.acting_as:
+        """Owners/admins, acting-as product admins and open nominees bypass per-project grants."""
+        if self.acting_as or self.nominee:
             return True
         return self.member is not None and self.member.org_role in ALL_PROJECTS_ROLES
 
@@ -186,7 +194,7 @@ class RequestContext:
 
     def can_view_shadow(self, project_id: uuid.UUID | None = None) -> bool:
         """Effective shadow visibility = token permission AND member/project flag."""
-        if self.acting_as:
+        if self.acting_as or self.nominee:
             return True
         if self.member is None:
             return False
@@ -221,7 +229,7 @@ class RequestContext:
 
     def _shadow_everywhere(self) -> bool:
         """True when the caller sees full amounts in every project, including future ones."""
-        if self.acting_as:
+        if self.acting_as or self.nominee:
             return True
         if self.member is None or not self.can_view_shadow():
             return False
@@ -240,13 +248,13 @@ async def get_context(
     claims: TokenClaims = Depends(get_claims),
 ) -> AsyncIterator[RequestContext]:
     """Yield a per-request context, scoped to the token's organization, with an RLS session."""
-    target_org, acting_as = _resolve_target_org(request, claims)
+    target_org, acting_as, as_nominee = _resolve_target_org(request, claims)
 
     async with SessionFactory() as session:
         async with session.begin():
             # Revocation first: a revoked token must never (re)create a membership row.
-            await _check_revocation(session, claims, target_org, acting_as=acting_as)
-            if not acting_as and claims.org_role is None:
+            await _check_revocation(session, claims, target_org, acting_as=acting_as or as_nominee)
+            if not acting_as and not as_nominee and claims.org_role is None:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="not a member of this organization",
@@ -258,6 +266,8 @@ async def get_context(
             await set_rls_context(session, household_id=None, user_id=str(user_id))
 
             household = await lookup_household(target_org)
+            if as_nominee and (household is None or not household.is_active):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_NOMINEE_ACCESS)
             if household is None:
                 if acting_as:
                     raise HTTPException(
@@ -278,6 +288,30 @@ async def get_context(
             await set_rls_context(session, household_id=str(household_id), user_id=str(user_id))
 
             member: HouseholdMember | None = None
+            if as_nominee:
+                is_open = (
+                    await session.execute(
+                        select(Nominee.id).where(
+                            Nominee.household_id == household_id,
+                            Nominee.nominee_user_id == user_id,
+                            Nominee.status == "open",
+                        )
+                    )
+                ).first()
+                if is_open is None:
+                    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_NOMINEE_ACCESS)
+                # Row-level security shows an organization only to its members; a nominee reads it with
+                # the owner's visibility. Changes stay refused by NOMINEE_PERMISSIONS, and audit rows still
+                # name the nominee (ctx.user).
+                assert household is not None
+                await set_rls_context(
+                    session, household_id=str(household_id), user_id=str(household.owner_user_id)
+                )
+                yield RequestContext(
+                    db=session, user=user, member=None, household_id=household_id,
+                    permissions=NOMINEE_PERMISSIONS, org_id=target_org, request=request, nominee=True,
+                )
+                return
             if acting_as:
                 # Committed in its own transaction BEFORE the route runs, so a request that
                 # later fails (and rolls this one back) is still audited.
@@ -323,16 +357,27 @@ async def _write_act_as_audit(
             )
 
 
-def _resolve_target_org(request: Request, claims: TokenClaims) -> tuple[uuid.UUID, bool]:
-    """Return ``(target_org, acting_as)``.
+def _resolve_target_org(request: Request, claims: TokenClaims) -> tuple[uuid.UUID, bool, bool]:
+    """Return ``(target_org, acting_as, nominee)``.
+
+    ``X-Nominee-For`` asks to read another organization as its nominee; ``get_context`` checks that
+    the caller really is an open nominee there and otherwise refuses.
 
     ``X-Act-As-Org`` is honoured only for product admins. From anyone else it is ignored (the
     request is served for the token's own org), so a stray header can never widen access.
     """
+    nominee_for = request.headers.get(NOMINEE_HEADER)
+    if nominee_for:
+        try:
+            return uuid.UUID(nominee_for), False, True
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=f"invalid {NOMINEE_HEADER}"
+            ) from exc
     header = request.headers.get(ACT_AS_HEADER)
     if claims.product_admin and header:
         try:
-            return uuid.UUID(header), True
+            return uuid.UUID(header), True, False
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -343,7 +388,7 @@ def _resolve_target_org(request: Request, claims: TokenClaims) -> tuple[uuid.UUI
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="token has no organization",
         )
-    return claims.org_id, False
+    return claims.org_id, False, False
 
 
 async def _check_revocation(
@@ -591,7 +636,7 @@ def require_any_permission(*permissions: str):
 
 def require_household(ctx: RequestContext = Depends(get_context)) -> RequestContext:
     """Ensure the request is scoped to a household (always true once ``get_context`` succeeds)."""
-    if ctx.household_id is None or (ctx.member is None and not ctx.acting_as):
+    if ctx.household_id is None or (ctx.member is None and not ctx.acting_as and not ctx.nominee):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no active household for this organization",

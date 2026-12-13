@@ -117,4 +117,14 @@ async def run_forever() -> None:
             raise
         except Exception:  # noqa: BLE001
             log.exception("recurring entries pass failed")
+        try:
+            from app.services.nominees import run_due
+
+            changed = await run_due()
+            if changed:
+                log.info("nominee access updates: %s", changed)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("nominee pass failed")
         await asyncio.sleep(settings.recurring_interval_seconds)
