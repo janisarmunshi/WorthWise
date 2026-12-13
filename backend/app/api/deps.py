@@ -34,9 +34,10 @@ from app.core.security import TokenClaims, TokenError, verify_access_token
 from app.models.account import Account
 from app.models.audit_log import AuditLog
 from app.models.enums import MemberRelationship, MemberStatus, ProjectAccessLevel
-from app.models.household import Household, HouseholdMember
-from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
+from app.models.household import Household, HouseholdMember, MemberProjectAccess
+from app.models.member_invite import MemberInviteAccess
 from app.models.project import Project
+from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
 from app.services.balances import BalanceView
 from app.services.provisioning import create_household, get_or_create_user
@@ -450,6 +451,40 @@ async def _create_household_for_org(
         return existing.id
 
 
+async def _apply_invite_access(
+    session: AsyncSession, household_id: uuid.UUID, user_id: uuid.UUID, member: HouseholdMember
+) -> HouseholdMember:
+    """On a member's first visit, apply the project access an admin chose for their email beforehand."""
+    email = (
+        await session.execute(select(AppUser.email).where(AppUser.id == user_id))
+    ).scalar_one_or_none()
+    if not email:
+        return member
+    row = (
+        await session.execute(
+            select(MemberInviteAccess).where(
+                MemberInviteAccess.household_id == household_id,
+                MemberInviteAccess.email == email.lower(),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return member
+    member.can_view_shadow = bool(row.can_view_shadow)
+    for grant in row.project_access or []:
+        session.add(
+            MemberProjectAccess(
+                member_id=member.id,
+                project_id=uuid.UUID(grant["project_id"]),
+                access_level=ProjectAccessLevel(grant["access_level"]),
+            )
+        )
+    await session.delete(row)
+    await session.flush()
+    await session.refresh(member, ["project_access"])
+    return member
+
+
 async def _upsert_member(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -480,6 +515,8 @@ async def _upsert_member(
         )
         member = await _load_member(session, household_id, user_id)
         assert member is not None
+        if not is_owner:
+            member = await _apply_invite_access(session, household_id, user_id, member)
     if (
         member.org_role != org_role
         or member.status != MemberStatus.active

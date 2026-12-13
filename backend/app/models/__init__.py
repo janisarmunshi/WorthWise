@@ -15,6 +15,7 @@ from app.models.household import (
     Role,
 )
 from app.models.goal import Goal
+from app.models.member_invite import MemberInviteAccess
 from app.models.holding import Holding, HoldingPrice, HoldingTrade
 from app.models.instrument import Instrument
 from app.models.loan import Loan, LoanInstallment
@@ -52,4 +53,5 @@ __all__ = [
     "AppUser",
     "TokenRevocation",
     "Vault",
+    "MemberInviteAccess",
 ]

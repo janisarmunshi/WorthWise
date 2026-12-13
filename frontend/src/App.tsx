@@ -5,6 +5,7 @@ import { canSeeTab } from '@/lib/permissions'
 import { pathForTab, tabFromPath } from '@/lib/nav'
 import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
+import { wantsAutoSignIn } from '@/lib/profile'
 import { Login } from '@/components/Login'
 import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
@@ -107,6 +108,16 @@ export default function App() {
       // restart) but no in-memory access token, silently mint a new access token.
       // Zustand's `persist` hydrates from localStorage synchronously before React
       // renders, so `useSession.getState()` here already reflects any prior session.
+      // Arriving from an invitation (?signin=1): the person who just joined must be the one signed in,
+      // even when someone else used WorthWise in this browser. Drop that session; the sign-in page
+      // then starts sign-in for whoever is signed in to authYantra.
+      if (wantsAutoSignIn(window.location.search)) {
+        tokenStore.clear()
+        useSession.getState().signOut()
+        setBoot('ready')
+        return
+      }
+
       const { claims: persistedClaims } = useSession.getState()
       if (persistedClaims && !tokenStore.getAccessToken()) {
         const ok = await refreshAccessToken()

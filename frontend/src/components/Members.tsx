@@ -47,6 +47,7 @@ export function Members() {
         )}
       </div>
       {error && <p className="text-sm text-red-600 mb-2">{error}</p>}
+      <InviteForm projects={projects.data ?? []} onSent={() => void qc.invalidateQueries({ queryKey: k('members') })} />
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -62,7 +63,7 @@ export function Members() {
           <tbody>
             {rows.map((m) => {
               const fullAccess = m.org_role === 'owner' || m.org_role === 'admin'
-              const locked = !m.has_signed_in || update.isPending
+              const locked = update.isPending
               return (
                 <tr key={m.sub} className="border-b border-slate-100">
                   <td className="py-2 pr-3">
@@ -71,9 +72,9 @@ export function Members() {
                     {!m.has_signed_in && (
                       <span
                         className="inline-block mt-0.5 text-xs bg-amber-100 text-amber-800 rounded px-1.5 py-0.5"
-                        title="Listed from authYantra. They are recorded here once they open WorthWise and choose this organization."
+                        title="The access you set here applies when they first open WorthWise in this organization."
                       >
-                        has not opened WorthWise in this organization yet
+                        has not opened WorthWise yet: access applies on their first visit
                       </span>
                     )}
                   </td>
@@ -107,7 +108,7 @@ export function Members() {
                     <input
                       type="checkbox"
                       checked={m.can_view_shadow}
-                      disabled={locked}
+                      disabled={locked || m.org_role === 'owner'}
                       aria-label={`Full amounts for ${m.display_name ?? m.email ?? m.sub}`}
                       onChange={(e) => update.mutate({ sub: m.sub, body: { can_view_shadow: e.target.checked } })}
                     />
@@ -117,6 +118,76 @@ export function Members() {
             })}
           </tbody>
         </table>
+      </div>
+    </div>
+  )
+}
+
+/** Invite by email with the role and project access decided up front; authYantra sends the email. */
+function InviteForm({ projects, onSent }: { projects: { id: string; name: string }[]; onSent: () => void }) {
+  const roles = useQuery({ queryKey: ['member-roles'], queryFn: wwApi.memberRoles, staleTime: 60_000 })
+  const [open, setOpen] = useState(false)
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState('member')
+  const [levels, setLevels] = useState<Record<string, AccessLevel>>({})
+  const [full, setFull] = useState(false)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const send = useMutation({
+    mutationFn: () => wwApi.inviteMember({
+      email: email.trim(), role, can_view_shadow: full,
+      project_access: Object.entries(levels).filter(([, l]) => l !== 'none').map(([project_id, access_level]) => ({ project_id, access_level })),
+    }),
+    onSuccess: (r) => {
+      setMessage({ ok: true, text: `Invitation sent to ${r.invited_email}. The access below applies when they first open WorthWise.` })
+      setEmail(''); setLevels({}); setFull(false)
+      onSent()
+    },
+    onError: (err) => setMessage({ ok: false, text: errorDetail(err) }),
+  })
+
+  if (!open) {
+    return (
+      <div className="mb-3">
+        <button onClick={() => setOpen(true)} className="text-sm px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">Invite a person</button>
+      </div>
+    )
+  }
+  return (
+    <div className="mb-4 border border-emerald-200 bg-emerald-50/40 rounded-xl p-3 space-y-3">
+      <div className="flex flex-wrap gap-2 items-end">
+        <label className="text-xs text-slate-600">Email
+          <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setMessage(null) }}
+            placeholder="name@example.com" className="block mt-1 text-sm border border-slate-300 rounded-lg px-2 py-1.5 w-64" />
+        </label>
+        <label className="text-xs text-slate-600">Role
+          <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role for the invitation"
+            className="block mt-1 text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white capitalize">
+            {(roles.data ?? [{ role: 'member', builtin: true }]).map((r) => <option key={r.role} value={r.role}>{r.role}</option>)}
+          </select>
+        </label>
+      </div>
+      {projects.length > 0 && !['admin'].includes(role) && (
+        <div className="flex flex-wrap gap-3">
+          {projects.map((p) => (
+            <label key={p.id} className="text-xs text-slate-600">{p.name}
+              <select value={levels[p.id] ?? 'none'} aria-label={`Invitation access to ${p.name}`}
+                onChange={(e) => setLevels({ ...levels, [p.id]: e.target.value as AccessLevel })}
+                className="block mt-1 text-xs border border-slate-300 rounded-lg px-1.5 py-1 bg-white">
+                {ACCESS_LEVELS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
+      <label className="flex items-center gap-2 text-xs text-slate-600">
+        <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
+        Full amounts (only for roles that allow it, such as auditor)
+      </label>
+      {message && <p className={`text-sm ${message.ok ? 'text-emerald-700' : 'text-red-600'}`}>{message.text}</p>}
+      <div className="flex gap-2">
+        <button disabled={!email.trim() || send.isPending} onClick={() => send.mutate()}
+          className="text-sm px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60">Send invitation</button>
+        <button onClick={() => { setOpen(false); setMessage(null) }} className="text-sm px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700">Close</button>
       </div>
     </div>
   )

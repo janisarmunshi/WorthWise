@@ -24,6 +24,15 @@ class AuthYantraError(Exception):
         self.status_code = status_code
 
 
+class AuthYantraRefused(Exception):
+    """authYantra answered with a client error and a reason worth showing (e.g. already a member)."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
 class AuthYantraUnavailable(Exception):
     """authYantra could not be reached, timed out, or answered with an unusable response."""
 
@@ -64,6 +73,50 @@ class AuthYantraClient:
         if not isinstance(members, list) or not all(isinstance(m, dict) for m in members):
             raise AuthYantraUnavailable("authYantra returned an unexpected payload")
         return members
+
+
+async def _send(client: AuthYantraClient, method: str, path: str, bearer: str, body: dict | None = None):
+    try:
+        async with httpx.AsyncClient(
+            base_url=client.base_url, timeout=client.timeout, transport=client._transport
+        ) as http:
+            response = await http.request(
+                method, path, json=body, headers={"Authorization": f"Bearer {bearer}"}
+            )
+    except httpx.HTTPError as exc:
+        raise AuthYantraUnavailable(str(exc)) from exc
+    if response.status_code in (401, 403):
+        raise AuthYantraError(response.status_code)
+    if 400 <= response.status_code < 500:
+        try:
+            detail = response.json().get("detail")
+        except ValueError:
+            detail = None
+        raise AuthYantraRefused(response.status_code, detail if isinstance(detail, str) else "refused")
+    if response.status_code != 200:
+        raise AuthYantraUnavailable(f"authYantra returned {response.status_code}")
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise AuthYantraUnavailable("authYantra returned invalid JSON") from exc
+
+
+async def invite_member(
+    client: AuthYantraClient, org_id: uuid.UUID, bearer: str, email: str, role: str
+) -> dict:
+    """``POST /orgs/{org_id}/invite`` as the caller (authYantra emails the invitation)."""
+    data = await _send(client, "POST", f"/orgs/{org_id}/invite", bearer, {"email": email, "role": role})
+    if not isinstance(data, dict):
+        raise AuthYantraUnavailable("authYantra returned an unexpected payload")
+    return data
+
+
+async def role_catalogs(client: AuthYantraClient, org_id: uuid.UUID, bearer: str) -> list[dict]:
+    """``GET /orgs/{org_id}/role-catalogs``: the roles this org can hand out, per app."""
+    data = await _send(client, "GET", f"/orgs/{org_id}/role-catalogs", bearer)
+    if not isinstance(data, list):
+        raise AuthYantraUnavailable("authYantra returned an unexpected payload")
+    return data
 
 
 def get_authyantra_client() -> AuthYantraClient:

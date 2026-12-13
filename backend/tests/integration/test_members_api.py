@@ -203,14 +203,17 @@ async def test_patch_self_is_400(env):
     assert r.status_code == 400
 
 
-async def test_patch_unknown_sub_is_404(env):
+async def test_patch_not_yet_signed_in_keeps_access_and_strangers_are_404(env):
     client, _, _ = env
+    _install(lambda r: httpx.Response(200, json=_roster()))
     _org, own, *_ = await _setup(client)
+    # in the authYantra roster but has not opened WorthWise: access is kept for their first visit
     r = await client.patch(
         f"{API}/members/newbie/access", json={"can_view_shadow": True}, headers=auth(own)
     )
-    assert r.status_code == 404
-    # A member of ANOTHER org is not a member here either.
+    assert r.status_code == 200, r.text
+    assert r.json()["has_signed_in"] is False and r.json()["can_view_shadow"] is True
+    # A member of ANOTHER org is not a member here.
     r = await client.patch(
         f"{API}/members/other/access", json={"can_view_shadow": True}, headers=auth(own)
     )

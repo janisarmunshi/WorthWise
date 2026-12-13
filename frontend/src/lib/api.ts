@@ -754,6 +754,9 @@ export interface VaultCreatePayload {
 export const wwApi = {
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
+  memberRoles: () => api.get<{ role: string; builtin: boolean }[]>('/members/roles').then((r) => r.data),
+  inviteMember: (body: { email: string; role: string; can_view_shadow: boolean; project_access: { project_id: string; access_level: AccessLevel }[] }) =>
+    api.post<{ invited_email: string; invite_type: string | null }>('/members/invite', body).then((r) => r.data),
   updateMemberAccess: (sub: string, body: MemberAccessUpdate) =>
     api.patch<Member>(`/members/${encodeURIComponent(sub)}/access`, body).then((r) => r.data),
   listAccounts: () => api.get<Account[]>('/accounts').then((r) => r.data),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import ProjectAccessLevel
 
@@ -42,3 +42,26 @@ class MemberAccessUpdate(BaseModel):
 
     can_view_shadow: bool | None = None
     project_access: list[ProjectAccessInput] | None = None
+
+
+class MemberInvite(BaseModel):
+    """Invite someone from WorthWise: authYantra sends the email; the access applies on their first visit."""
+
+    email: str = Field(min_length=3, max_length=320)
+    role: str = Field(min_length=1, max_length=50)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip().lower()
+        local, _, domain = v.partition("@")
+        if not local or "." not in domain or " " in v:
+            raise ValueError("enter a valid email address")
+        return v
+    can_view_shadow: bool = False
+    project_access: list[ProjectAccessInput] = []
+
+
+class RoleChoice(BaseModel):
+    role: str
+    builtin: bool
