@@ -7,6 +7,7 @@ import { PerformanceChart } from '@/components/reports/Charts'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { CurrencySelect } from '@/components/CurrencySelect'
+import { DocumentList, openDocument } from '@/components/DocumentList'
 import { errorText } from '@/components/TransactionForm'
 import { HOLDING_KINDS, TRADE_LABELS, financialYear, gainClass, kindLabel, percentText, tradeProblem, type TradeForm } from '@/lib/investments'
 import { normalizeAmount } from '@/lib/txnForm'
@@ -316,35 +317,10 @@ function HoldingFacts({ d }: { d: HoldingDetail }) {
 
 function Documents({ d, canRecord, onChanged, onError }: { d: HoldingDetail; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged, onError })
-  const open = async (docId: string) => {
-    try {
-      const url = await wwApi.holdingDocumentUrl(d.id, docId)
-      window.open(url, '_blank', 'noopener')
-      setTimeout(() => URL.revokeObjectURL(url), 60000)
-    } catch (e) { onError(e) }
-  }
   return (
-    <div className="border-t border-slate-100 pt-2 space-y-1" aria-label="Documents">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-slate-600">Documents: deeds, certificates, policies (PDF, JPEG or PNG)</span>
-        {canRecord && <label className="text-xs text-emerald-700 cursor-pointer hover:underline">
-          Add a document
-          <input type="file" accept="application/pdf,image/jpeg,image/png" className="sr-only"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) act.mutate(() => wwApi.addHoldingDocument(d.id, f)) }} />
-        </label>}
-      </div>
-      {d.documents.length === 0 ? <p className="text-xs text-slate-400">None yet.</p> : (
-        <ul className="text-xs space-y-0.5">
-          {d.documents.map((doc) => (
-            <li key={doc.id} className="flex items-center justify-between gap-2">
-              <button type="button" className="text-left text-emerald-700 hover:underline truncate" onClick={() => void open(doc.id)}>{doc.name}</button>
-              <span className="flex items-center gap-2 text-slate-400">{Math.max(1, Math.round(doc.size / 1024))} KB
-                {canRecord && <button type="button" className="text-rose-600" aria-label={`Remove ${doc.name}`} onClick={() => { if (window.confirm(`Remove "${doc.name}"?`)) act.mutate(() => wwApi.deleteHoldingDocument(d.id, doc.id)) }}>Remove</button>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <DocumentList docs={d.documents} canRecord={canRecord} hint="Documents: deeds, certificates, policies (PDF, JPEG or PNG)"
+      onOpen={(docId) => void openDocument(() => wwApi.holdingDocumentUrl(d.id, docId), onError)}
+      onAdd={(f) => act.mutate(() => wwApi.addHoldingDocument(d.id, f))}
+      onRemove={(docId) => act.mutate(() => wwApi.deleteHoldingDocument(d.id, docId))} />
   )
 }

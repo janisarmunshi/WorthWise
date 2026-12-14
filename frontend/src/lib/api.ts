@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { revokeAndSignOut, refreshAccessToken, tokenStore } from './auth'
 import { useSession } from './store'
+import type { ReminderMode } from './lending'
 
 // Vite proxies /api -> the local worthWise backend (see vite.config.ts).
 export const api = axios.create({ baseURL: '/api/v1' })
@@ -472,10 +473,32 @@ export interface Lending {
   closed: boolean
   overdue: boolean
   last_activity: string
+  contact_phone: string | null
+  contact_email: string | null
+  reminder_mode: ReminderMode
+  stopped: boolean
+  stopped_on: string | null
+  whatsapp_agreed: boolean
+  whatsapp_available: boolean
+  /** the next automatic email, only while automatic reminders can run */
+  next_reminder_on: string | null
+}
+export interface LendingReminder {
+  id: string
+  channel: 'email' | 'whatsapp'
+  how: 'auto' | 'manual'
+  stage: 'before' | 'due' | 'overdue'
+  overdue_number: number | null
+  status: 'sent' | 'failed' | 'prepared'
+  created_at: string
 }
 export interface LendingDetail extends Lending {
   entries: { id: string; on: string; kind: LendingEntryKind; principal: string; interest: string; note: string | null; transaction_id: string | null }[]
+  documents: HoldingDocument[]
+  /** newest first, the last 50 */
+  reminders: LendingReminder[]
 }
+type LendingContacts = { contact_phone?: string | null; contact_email?: string | null; reminder_mode?: ReminderMode }
 export interface HoldingTrade {
   id: string
   on: string
@@ -1004,9 +1027,21 @@ export const wwApi = {
   portfolioHistory: (params: { months?: number; benchmark_rate?: string }) => api.get<PortfolioHistory>('/portfolio/history', { params }).then((r) => r.data),
   listLendings: () => api.get<Lending[]>('/lendings').then((r) => r.data),
   getLending: (id: string) => api.get<LendingDetail>(`/lendings/${id}`).then((r) => r.data),
-  createLending: (body: { person: string; project_id: string; currency: string; lent_on: string; amount: string; pay_account_id: string; due_on?: string | null; interest_rate?: string | null; notes?: string | null }) =>
+  createLending: (body: { person: string; project_id: string; currency: string; lent_on: string; amount: string; pay_account_id: string; due_on?: string | null; interest_rate?: string | null; notes?: string | null } & LendingContacts) =>
     api.post<LendingDetail>('/lendings', body).then((r) => r.data),
-  updateLending: (id: string, body: { due_on?: string | null; interest_rate?: string | null; notes?: string | null }) => api.patch<LendingDetail>(`/lendings/${id}`, body).then((r) => r.data),
+  /** a field left out stays as it is; null clears it */
+  updateLending: (id: string, body: { due_on?: string | null; interest_rate?: string | null; notes?: string | null } & LendingContacts) => api.patch<LendingDetail>(`/lendings/${id}`, body).then((r) => r.data),
+  addLendingDocument: (id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post<LendingDetail>(`/lendings/${id}/documents`, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
+  },
+  lendingDocumentUrl: (id: string, docId: string) =>
+    api.get<Blob>(`/lendings/${id}/documents/${docId}`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data)),
+  deleteLendingDocument: (id: string, docId: string) => api.delete<LendingDetail>(`/lendings/${id}/documents/${docId}`).then((r) => r.data),
+  /** records a "prepared by you" reminder and returns the message for the WhatsApp or mail link */
+  prepareReminder: (id: string, channel: 'email' | 'whatsapp') =>
+    api.post<{ subject: string; text: string }>(`/lendings/${id}/reminders/prepared`, { channel }).then((r) => r.data),
   addLendingEntry: (id: string, body: { kind: LendingEntryKind; on: string; principal: string; interest?: string; pay_account_id?: string | null; note?: string | null }) =>
     api.post<LendingDetail>(`/lendings/${id}/entries`, body).then((r) => r.data),
   portfolio: () => api.get<Portfolio>('/portfolio').then((r) => r.data),

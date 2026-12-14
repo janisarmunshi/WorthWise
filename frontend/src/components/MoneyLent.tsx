@@ -2,17 +2,21 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { recordAccess } from '@/lib/permissions'
-import { wwApi, type LendingEntryKind } from '@/lib/api'
+import { wwApi, type LendingDetail, type LendingEntryKind } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { CurrencySelect } from '@/components/CurrencySelect'
+import { DocumentList, openDocument } from '@/components/DocumentList'
 import { errorText } from '@/components/TransactionForm'
 import { normalizeAmount } from '@/lib/txnForm'
+import { METHOD_HELP, METHOD_LABEL, dayMonth, mailtoLink, reminderLabel, statusLines, waLink, type ReminderMode } from '@/lib/lending'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
 const card = 'bg-white rounded-xl border border-slate-200 p-4'
 const ENTRY_LABELS: Record<LendingEntryKind, string> = { lend: 'Lent more', repay: 'Repaid', write_off: 'Written off' }
+const MODES: ReminderMode[] = ['manual', 'auto', 'off']
+const PROOF_HINT = 'Proof: promissory note, transfer receipt, messages (PDF, JPEG or PNG)'
 
 /** Money you lent to people: what is still owed, what is overdue, and the entries behind it. */
 export function MoneyLent() {
@@ -25,7 +29,7 @@ export function MoneyLent() {
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [f, setF] = useState({ person: '', projectId: '', currency: '', lentOn: localToday(), amount: '', payAccountId: '', dueOn: '', rate: '', notes: '' })
+  const [f, setF] = useState({ person: '', projectId: '', currency: '', lentOn: localToday(), amount: '', payAccountId: '', dueOn: '', rate: '', notes: '', phone: '', email: '', mode: 'manual' as ReminderMode })
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
   const refresh = () => { for (const key of ['lendings', 'lending', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
   const fail = (e: unknown) => setError(errorText(e, 'That did not work.'))
@@ -35,8 +39,9 @@ export function MoneyLent() {
     mutationFn: () => wwApi.createLending({
       person: f.person.trim(), project_id: f.projectId, currency: f.currency, lent_on: f.lentOn, amount: amount!, pay_account_id: f.payAccountId,
       due_on: f.dueOn || null, interest_rate: normalizeAmount(f.rate) || null, notes: f.notes.trim() || null,
+      contact_phone: f.phone.trim() || null, contact_email: f.email.trim() || null, reminder_mode: f.mode,
     }),
-    onSuccess: (d) => { setError(null); setAdding(false); setF((x) => ({ ...x, person: '', amount: '', dueOn: '', rate: '', notes: '' })); setOpen(d.id); refresh() },
+    onSuccess: (d) => { setError(null); setAdding(false); setF((x) => ({ ...x, person: '', amount: '', dueOn: '', rate: '', notes: '', phone: '', email: '', mode: 'manual' })); setOpen(d.id); refresh() },
     onError: fail,
   })
   const rows = list.data ?? []
@@ -77,6 +82,9 @@ export function MoneyLent() {
             <label className="text-xs text-slate-600 flex items-center gap-2">Due back (optional) <input type="date" value={f.dueOn} onChange={(e) => set({ dueOn: e.target.value })} className={`${field} min-w-0 flex-1`} /></label>
             <label className="text-xs text-slate-600 flex items-center gap-2">Agreed interest (optional) <input inputMode="decimal" value={f.rate} onChange={(e) => set({ rate: e.target.value })} className={`${field} w-16 text-right`} />% a year</label>
             <input aria-label="Notes" value={f.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="What it was for" className={field} />
+            <input aria-label="Mobile" type="tel" inputMode="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="+91 98765 43210" className={field} />
+            <input aria-label="Email" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} placeholder="Their email (optional)" className={field} />
+            <MethodChoice name="new-lending-method" value={f.mode} onChange={(mode) => set({ mode })} className="sm:col-span-2" />
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={() => setAdding(false)}>Cancel</button>
@@ -118,6 +126,8 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
   const [interest, setInterest] = useState('')
   const [account, setAccount] = useState('')
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: () => { setPrincipal(''); setInterest(''); onChanged() }, onError })
+  const docs = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged, onError })
+  const save = useMutation({ mutationFn: (body: Parameters<typeof wwApi.updateLending>[1]) => wwApi.updateLending(id, body), onSuccess: onChanged, onError })
   const d = detail.data
   if (!d) return <p className="text-sm text-slate-500 mt-2">Loading…</p>
   const p = normalizeAmount(principal) ?? '0'
@@ -142,6 +152,18 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
       </div>}
       {canRecord && kind === 'write_off' && <p className="text-xs text-slate-500">Writing off moves what will not be repaid to an expense, so your books stop counting it as owed.</p>}
       {(d.interest_rate || d.notes) && <p className="text-xs text-slate-500">{d.interest_rate && <>Agreed interest {Number(d.interest_rate)}% a year. </>}{d.notes}</p>}
+      {canRecord
+        ? <ContactForm key={`${d.contact_phone ?? ''}|${d.contact_email ?? ''}`} d={d} saving={save.isPending} onSave={(body) => save.mutate(body)} />
+        : <p className="text-xs text-slate-600">{d.contact_phone || d.contact_email ? [d.contact_phone && `Mobile ${d.contact_phone}`, d.contact_email && `Email ${d.contact_email}`].filter(Boolean).join(' · ') : 'No contact details.'}</p>}
+      {canRecord
+        ? <MethodChoice name={`method-${id}`} value={d.reminder_mode} disabled={save.isPending} onChange={(mode) => save.mutate({ reminder_mode: mode })} />
+        : <p className="text-xs text-slate-600">Reminders: {METHOD_LABEL[d.reminder_mode]}</p>}
+      {statusLines(d).map((line) => <p key={line} className="text-xs text-slate-600">{line}</p>)}
+      <DocumentList docs={d.documents} canRecord={canRecord} hint={PROOF_HINT}
+        onOpen={(docId) => void openDocument(() => wwApi.lendingDocumentUrl(id, docId), onError)}
+        onAdd={(file) => docs.mutate(() => wwApi.addLendingDocument(id, file))}
+        onRemove={(docId) => docs.mutate(() => wwApi.deleteLendingDocument(id, docId))} />
+      <Reminders d={d} canRecord={canRecord} onChanged={onChanged} onError={onError} />
       <table className="w-full text-xs">
         <thead><tr className="text-left text-slate-400"><th className="p-1">Date</th><th className="p-1">What</th><th className="p-1 text-right">Amount</th><th className="p-1 text-right">Interest</th></tr></thead>
         <tbody>{d.entries.map((e) => (
@@ -149,5 +171,85 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
         ))}</tbody>
       </table>
     </div>
+  )
+}
+
+/** The three ways a loan's borrower can be reminded, each with what it means. */
+function MethodChoice({ name, value, onChange, disabled, className = '' }: { name: string; value: ReminderMode; onChange: (m: ReminderMode) => void; disabled?: boolean; className?: string }) {
+  return (
+    <fieldset className={`space-y-1 ${className}`} disabled={disabled}>
+      <legend className="text-xs text-slate-600 mb-1">Reminders</legend>
+      {MODES.map((m) => (
+        <label key={m} className="flex items-start gap-2 text-sm cursor-pointer">
+          <input type="radio" name={name} value={m} checked={value === m} onChange={() => onChange(m)} className="mt-1" />
+          <span><span className="block">{METHOD_LABEL[m]}</span><span className="block text-xs text-slate-500">{METHOD_HELP[m]}</span></span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+/** The borrower's mobile and email; only what changed is sent, so an untouched email keeps its stop choice and links. */
+function ContactForm({ d, saving, onSave }: { d: LendingDetail; saving: boolean; onSave: (body: { contact_phone?: string | null; contact_email?: string | null }) => void }) {
+  const [phone, setPhone] = useState(d.contact_phone ?? '')
+  const [email, setEmail] = useState(d.contact_email ?? '')
+  const body: { contact_phone?: string | null; contact_email?: string | null } = {}
+  if (phone.trim() !== (d.contact_phone ?? '')) body.contact_phone = phone.trim() || null
+  if (email.trim() !== (d.contact_email ?? '')) body.contact_email = email.trim() || null
+  return (
+    <div className="flex flex-wrap items-center gap-2" aria-label="Borrower contacts">
+      <input aria-label="Mobile" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className={`${field} min-w-0 flex-1 basis-40`} />
+      <input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Their email" className={`${field} min-w-0 flex-1 basis-40`} />
+      <button type="button" className={primary} disabled={saving || Object.keys(body).length === 0} onClick={() => onSave(body)}>Save</button>
+    </div>
+  )
+}
+
+/** Remind buttons (they open WhatsApp or the mail app with the message filled in) and the history of reminders. */
+function Reminders({ d, canRecord, onChanged, onError }: { d: LendingDetail; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
+  const [busy, setBusy] = useState(false)
+  const show = canRecord && !d.closed && d.reminder_mode !== 'off'
+  const whatsapp = async (phone: string) => {
+    // open the tab inside the click, before awaiting, or the browser blocks it as a popup
+    const w = window.open('', '_blank')
+    setBusy(true)
+    try {
+      const m = await wwApi.prepareReminder(d.id, 'whatsapp')
+      if (w) { w.opener = null; w.location.href = waLink(phone, m.text) }
+      else window.location.href = waLink(phone, m.text)
+      onChanged()
+    } catch (e) { w?.close(); onError(e) } finally { setBusy(false) }
+  }
+  const email = async (to: string) => {
+    setBusy(true)
+    try {
+      const m = await wwApi.prepareReminder(d.id, 'email')
+      window.location.href = mailtoLink(to, m.subject, m.text)
+      onChanged()
+    } catch (e) { onError(e) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      {show && (d.contact_phone || d.contact_email) && (
+        <div className="flex flex-wrap gap-2">
+          {d.contact_phone && <button type="button" className={primary} disabled={busy} onClick={() => void whatsapp(d.contact_phone!)}>Remind on WhatsApp</button>}
+          {d.contact_email && <button type="button" className={primary} disabled={busy} onClick={() => void email(d.contact_email!)}>Remind by email</button>}
+        </div>
+      )}
+      {d.reminders.length > 0 && (
+        <div className="space-y-1" aria-label="Reminders sent">
+          <p className="text-xs text-slate-600">Reminders</p>
+          <ul className="text-xs space-y-0.5">
+            {d.reminders.map((r) => (
+              <li key={r.id} className="flex flex-wrap gap-x-2">
+                <span className="text-slate-500">{dayMonth(localToday(new Date(r.created_at)))}</span>
+                <span>{r.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}</span>
+                <span className={r.status === 'failed' ? 'text-rose-600' : 'text-slate-600'}>{reminderLabel(r)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   )
 }
