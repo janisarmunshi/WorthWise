@@ -26,7 +26,7 @@ from app.models.recurring_entry import RecurringEntry
 from app.models.reminder import DEFAULT_FOR_MANAGERS, ReminderPref
 from app.models.user import AppUser
 from app.services import mailer
-from app.services.lending_reminders import fmt_date, owed_for
+from app.services.lending_reminders import fmt_short_date, owed_for
 
 SEND_FROM_HOUR = 7  # local time
 MANAGER_ROLES = {"owner", "admin"}
@@ -119,7 +119,7 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
         if ln.due_on >= start:
             title = f"Money lent to {ln.person}"
         elif (start - ln.due_on).days % 7 == 0:
-            title = f"Money lent to {ln.person}, overdue since {fmt_date(ln.due_on)}"
+            title = f"Money lent to {ln.person}, overdue since {fmt_short_date(ln.due_on, start)}"
         else:
             continue
         items.append(Due(ln.due_on, title, left, ln.currency, ln.project_id, projects.get(ln.project_id, "")))

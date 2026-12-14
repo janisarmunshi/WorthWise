@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.services import mailer
+from app.services.lending_reminders import MONTHS, fmt_short_date
 from app.services.reminders import entry_amount, run_reminders
 from tests.integration.helpers import API, TEST_DB_URL, auth, set_org_currency, signed
 
@@ -136,7 +137,9 @@ async def test_digest_lists_overdue_weekly(env, mails):
     await _lend(client, own, home, cash, due_on=due.isoformat())
     await run_reminders(MORNING)  # due + 7
     body = _mine(mails, sub)[0][2]
-    assert f"Money lent to Ravi, overdue since {due.day} {due:%b} {due.year}" in body
+    assert f"Money lent to Ravi, overdue since {fmt_short_date(due, MORNING.date())}" in body
+    if due.year == MORNING.year:
+        assert f"overdue since {due.day} {MONTHS[due.month - 1]} (" in body
     mails.clear()
     await run_reminders(MORNING + timedelta(days=1))  # due + 8
     assert "Money lent" not in "".join(m[2] for m in _mine(mails, sub))
@@ -171,3 +174,34 @@ async def test_member_without_project_access_does_not_see_it(env, mails):
     await run_reminders(MORNING)
     body = _mine(mails, msub)[0][2]
     assert "Money lent to Homer" in body and "Shopper" not in body
+
+
+def test_fmt_short_date_drops_the_year_only_in_the_current_year():
+    from datetime import date
+    assert fmt_short_date(date(2026, 12, 1), date(2026, 12, 14)) == "1 Dec"
+    assert fmt_short_date(date(2025, 12, 1), date(2026, 1, 5)) == "1 Dec 2025"
+
+
+async def test_loan_due_after_the_window_is_not_listed(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _lend(client, own, home, cash, due_on=(MORNING.date() + timedelta(days=4)).isoformat())
+    await run_reminders(MORNING)
+    assert "Money lent" not in _mine(mails, sub)[0][2]
+
+
+async def test_overdue_loan_in_a_hidden_project_is_hidden(env, mails):
+    client, _, _ = env
+    org, _sub, own, home, shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _lend(client, own, shop, cash, person="Shopper", due_on=(MORNING.date() - timedelta(days=14)).isoformat())
+    msub = f"mem-{uuid.uuid4().hex[:6]}"
+    mem = auth(signed(msub, org_id=org, org_role="member", permissions=["transaction.create", "report.view"]))
+    await client.get(f"{API}/me", headers=mem)
+    r = await client.patch(f"{API}/members/{msub}/access", headers=own,
+                           json={"project_access": [{"project_id": home, "access_level": "editor"}]})
+    assert r.status_code == 200, r.text
+    await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=mem)
+    await run_reminders(MORNING)
+    assert "Shopper" not in _mine(mails, msub)[0][2]

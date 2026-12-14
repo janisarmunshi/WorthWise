@@ -75,6 +75,11 @@ def fmt_date(d: date) -> str:
     return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
 
 
+def fmt_short_date(d: date, today: date) -> str:
+    """"1 Dec" within the current year, "1 Dec 2025" for an earlier one."""
+    return f"{d.day} {MONTHS[d.month - 1]}" if d.year == today.year else fmt_date(d)
+
+
 def render(person: str, owed: Decimal, currency: str, due_on: date | None, today: date, lender: str,
            interest_rate: Decimal | None, *, footer: str | None = None) -> Message:
     """The reminder. The amount is what is outstanding; interest is only mentioned, never added."""
