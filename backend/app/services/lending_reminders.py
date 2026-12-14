@@ -76,7 +76,7 @@ def fmt_date(d: date) -> str:
 
 
 def fmt_short_date(d: date, today: date) -> str:
-    """"1 Dec" within the current year, "1 Dec 2025" for an earlier one."""
+    """'1 Dec' within the current year, '1 Dec 2025' for an earlier one."""
     return f"{d.day} {MONTHS[d.month - 1]}" if d.year == today.year else fmt_date(d)
 
 

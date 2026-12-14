@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.services import mailer
-from app.services.lending_reminders import MONTHS, fmt_short_date
 from app.services.reminders import entry_amount, run_reminders
 from tests.integration.helpers import API, TEST_DB_URL, auth, set_org_currency, signed
 
@@ -133,15 +132,13 @@ async def test_digest_lists_overdue_weekly(env, mails):
     client, _, _ = env
     _org, sub, own, home, _shop = await _org_with_bill(client)
     cash = await _cash(client, own)
-    due = MORNING.date() - timedelta(days=7)
-    await _lend(client, own, home, cash, due_on=due.isoformat())
-    await run_reminders(MORNING)  # due + 7
+    fixed = datetime(2026, 12, 14, 8, tzinfo=UTC)
+    await _lend(client, own, home, cash, lent_on="2026-06-01", due_on="2026-12-07")
+    await run_reminders(fixed)  # due + 7
     body = _mine(mails, sub)[0][2]
-    assert f"Money lent to Ravi, overdue since {fmt_short_date(due, MORNING.date())}" in body
-    if due.year == MORNING.year:
-        assert f"overdue since {due.day} {MONTHS[due.month - 1]} (" in body
+    assert "Money lent to Ravi, overdue since 7 Dec (Home)" in body
     mails.clear()
-    await run_reminders(MORNING + timedelta(days=1))  # due + 8
+    await run_reminders(fixed + timedelta(days=1))  # due + 8
     assert "Money lent" not in "".join(m[2] for m in _mine(mails, sub))
 
 
@@ -176,12 +173,6 @@ async def test_member_without_project_access_does_not_see_it(env, mails):
     assert "Money lent to Homer" in body and "Shopper" not in body
 
 
-def test_fmt_short_date_drops_the_year_only_in_the_current_year():
-    from datetime import date
-    assert fmt_short_date(date(2026, 12, 1), date(2026, 12, 14)) == "1 Dec"
-    assert fmt_short_date(date(2025, 12, 1), date(2026, 1, 5)) == "1 Dec 2025"
-
-
 async def test_loan_due_after_the_window_is_not_listed(env, mails):
     client, _, _ = env
     _org, sub, own, home, _shop = await _org_with_bill(client)
@@ -205,3 +196,4 @@ async def test_overdue_loan_in_a_hidden_project_is_hidden(env, mails):
     await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=mem)
     await run_reminders(MORNING)
     assert "Shopper" not in _mine(mails, msub)[0][2]
+    assert "Money lent to Shopper, overdue since" in _mine(mails, _sub)[0][2]  # control: the owner does see it

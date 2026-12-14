@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app.services.lending_reminders import render
+from app.services.lending_reminders import fmt_short_date, render
 
 D = Decimal
 TODAY = date(2026, 12, 14)
@@ -123,3 +123,8 @@ async def test_deliver_without_a_server_only_logs(monkeypatch):
     monkeypatch.setattr(settings, "smtp_host", "")
     monkeypatch.setattr(mailer, "_deliver", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not deliver")))
     await mailer.deliver("b@example.com", "Hi", "Body")
+
+
+def test_fmt_short_date_drops_the_year_only_in_the_current_year():
+    assert fmt_short_date(date(2026, 12, 1), date(2026, 12, 14)) == "1 Dec"
+    assert fmt_short_date(date(2025, 12, 1), date(2026, 1, 5)) == "1 Dec 2025"
