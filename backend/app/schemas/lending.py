@@ -7,12 +7,59 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+import re
+
+from pydantic import BaseModel, Field, field_validator
+
+PHONE_RE = re.compile(r"^\+\d{8,15}$")
+
+
+def normalize_phone(v: str | None) -> str | None:
+    """E.164: strip spaces, dashes and brackets; empty is none; anything else needs a + and 8 to 15 digits."""
+    if v is None:
+        return None
+    v = re.sub(r"[\s\-()]", "", v)
+    if not v:
+        return None
+    if not PHONE_RE.match(v):
+        raise ValueError("enter the mobile number with its country code, starting with +")
+    return v
+
+
+def normalize_email(v: str | None) -> str | None:
+    if v is None:
+        return None
+    v = v.strip().lower()
+    if not v:
+        return None
+    local, _, domain = v.partition("@")
+    if not local or "." not in domain or " " in v or len(v) > 320:
+        raise ValueError("enter a valid email address")
+    return v
+
+
+class _Contacts(BaseModel):
+    @field_validator("contact_phone", check_fields=False)
+    @classmethod
+    def _phone(cls, v: str | None) -> str | None:
+        return normalize_phone(v)
+
+    @field_validator("contact_email", check_fields=False)
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        return normalize_email(v)
+
+    @field_validator("reminder_mode", check_fields=False)
+    @classmethod
+    def _mode(cls, v: str | None) -> str | None:
+        if v is None:
+            raise ValueError("choose how reminders are sent")
+        return v
 
 Amount = Field(default=Decimal(0), ge=0, max_digits=20, decimal_places=4)
 
 
-class LendingIn(BaseModel):
+class LendingIn(_Contacts):
     person: str = Field(min_length=1, max_length=200)
     project_id: uuid.UUID
     currency: str = Field(min_length=3, max_length=3)
@@ -23,12 +70,18 @@ class LendingIn(BaseModel):
     due_on: date | None = None
     interest_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=6, decimal_places=3)
     notes: str | None = Field(default=None, max_length=1000)
+    contact_phone: str | None = Field(default=None, max_length=40)
+    contact_email: str | None = Field(default=None, max_length=320)
+    reminder_mode: Literal["off", "manual", "auto"] = "manual"
 
 
-class LendingUpdate(BaseModel):
+class LendingUpdate(_Contacts):
     due_on: date | None = None
     interest_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=6, decimal_places=3)
     notes: str | None = Field(default=None, max_length=1000)
+    contact_phone: str | None = Field(default=None, max_length=40)
+    contact_email: str | None = Field(default=None, max_length=320)
+    reminder_mode: Literal["off", "manual", "auto"] | None = None
 
 
 class LendingEntryIn(BaseModel):
@@ -68,6 +121,13 @@ class LendingRead(BaseModel):
     closed: bool
     overdue: bool
     last_activity: date
+    contact_phone: str | None = None
+    contact_email: str | None = None
+    reminder_mode: str = "manual"
+    stopped: bool = False
+    stopped_on: date | None = None
+    whatsapp_agreed: bool = False
+    whatsapp_available: bool = False
 
 
 class LendingDetail(LendingRead):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_any_permission, require_permission
 from app.api.v1.holdings import _account
+from app.core.config import settings
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
 from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingEntry
@@ -74,6 +75,10 @@ def _read(ln: Lending, entries: list[LendingEntry], today: date) -> LendingRead:
         lent=money(lent), repaid=money(repaid), written_off=money(written), interest_received=money(interest),
         outstanding=owed, closed=owed <= 0, overdue=owed > 0 and ln.due_on is not None and ln.due_on < today,
         last_activity=max((e.on for e in entries), default=ln.lent_on),
+        contact_phone=ln.contact_phone, contact_email=ln.contact_email, reminder_mode=ln.reminder_mode,
+        stopped=ln.stopped_at is not None,
+        stopped_on=ln.stopped_at.astimezone(UTC).date() if ln.stopped_at is not None else None,
+        whatsapp_agreed=ln.whatsapp_consent_at is not None, whatsapp_available=bool(settings.whatsapp_enabled),
     )
 
 
@@ -132,6 +137,20 @@ async def _post(ctx: RequestContext, ln: Lending, payload: LendingEntryIn) -> uu
     return made.id
 
 
+def _check_mode(ln: Lending) -> None:
+    if ln.reminder_mode == "auto" and (ln.due_on is None or not ln.contact_email):
+        raise _422("automatic reminders need a due date and the borrower's email")
+
+
+def _set_email(ln: Lending, new: str | None) -> None:
+    """A really different address (or none) retires the old borrower link and lifts any stop."""
+    if (new or None) == (ln.contact_email or None):
+        return
+    ln.contact_email = new
+    ln.borrower_link_version = (ln.borrower_link_version or 0) + 1
+    ln.stopped_at = None
+
+
 def _check_entry(payload: LendingEntryIn, owed: Decimal) -> None:
     if payload.kind in (LEND, REPAY) and payload.pay_account_id is None:
         raise _422("choose the account the money leaves or arrives in")
@@ -158,7 +177,9 @@ async def create_lending(payload: LendingIn, ctx: RequestContext = Depends(requi
     _check_entry(first, ZERO)
     account = await _receivable(ctx, payload.person.strip(), currency)
     ln = Lending(household_id=ctx.household_id, project_id=project.id, account_id=account.id, person=payload.person.strip(), currency=currency,
-                 lent_on=payload.lent_on, due_on=payload.due_on, interest_rate=payload.interest_rate, notes=payload.notes, created_by=ctx.user.id)
+                 lent_on=payload.lent_on, due_on=payload.due_on, interest_rate=payload.interest_rate, notes=payload.notes, created_by=ctx.user.id,
+                 contact_phone=payload.contact_phone, contact_email=payload.contact_email, reminder_mode=payload.reminder_mode)
+    _check_mode(ln)
     ctx.db.add(ln)
     await ctx.db.flush()
     txn = await _post(ctx, ln, first)
@@ -190,7 +211,11 @@ async def update_lending(lending_id: uuid.UUID, payload: LendingUpdate, ctx: Req
     ln = await _get(ctx, lending_id)
     ctx.require_project_write(ln.project_id)
     for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(ln, field, value)
+        if field == "contact_email":
+            _set_email(ln, value)
+        else:
+            setattr(ln, field, value)
+    _check_mode(ln)
     if ln.due_on is not None and ln.due_on < ln.lent_on:
         raise _422("the due date is before the day it was lent")
     await ctx.db.flush()
