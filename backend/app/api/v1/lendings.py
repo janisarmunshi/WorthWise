@@ -6,7 +6,8 @@ import uuid
 from datetime import UTC, date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_any_permission, require_permission
@@ -14,10 +15,11 @@ from app.api.v1.holdings import _account
 from app.core.config import settings
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
-from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingEntry
+from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingDocument, LendingEntry
 from app.models.project import Project
-from app.schemas.lending import LendingDetail, LendingEntryIn, LendingEntryRead, LendingIn, LendingRead, LendingUpdate
+from app.schemas.lending import LendingDetail, LendingDocumentRead, LendingEntryIn, LendingEntryRead, LendingIn, LendingRead, LendingUpdate
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
+from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
 from app.services.portfolio import money
@@ -28,6 +30,7 @@ RECEIVABLES = "1300"
 INTEREST_ACCOUNT = "Interest on money lent"
 WRITE_OFF_ACCOUNT = "Money lent not repaid"
 ZERO = Decimal(0)
+MAX_DOCUMENTS = 20
 
 
 def _today() -> date:
@@ -82,11 +85,16 @@ def _read(ln: Lending, entries: list[LendingEntry], today: date) -> LendingRead:
     )
 
 
+async def _documents(ctx: RequestContext, ln: Lending) -> list[LendingDocument]:
+    return list((await ctx.db.execute(select(LendingDocument).where(LendingDocument.lending_id == ln.id).order_by(LendingDocument.created_at))).scalars())
+
+
 async def _detail(ctx: RequestContext, ln: Lending) -> LendingDetail:
     entries = await _entries(ctx, ln)
     return LendingDetail(
         **_read(ln, entries, _today()).model_dump(),
         entries=[LendingEntryRead(id=e.id, on=e.on, kind=e.kind, principal=e.principal, interest=e.interest, note=e.note, transaction_id=e.transaction_id) for e in reversed(entries)],
+        documents=[LendingDocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, ln)],
     )
 
 
@@ -238,4 +246,51 @@ async def add_entry(lending_id: uuid.UUID, payload: LendingEntryIn, ctx: Request
     ctx.db.add(LendingEntry(household_id=ctx.household_id, lending_id=ln.id, on=payload.on, kind=payload.kind, principal=payload.principal,
                             interest=payload.interest, note=payload.note, transaction_id=txn))
     await ctx.db.flush()
+    return await _detail(ctx, ln)
+
+
+# --- proof documents kept with a loan ------------------------------------------------------------
+
+
+@router.post("/lendings/{lending_id}/documents", response_model=LendingDetail, status_code=status.HTTP_201_CREATED)
+async def add_document(lending_id: uuid.UUID, file: UploadFile, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> LendingDetail:
+    ln = await _get(ctx, lending_id)
+    ctx.require_project_write(ln.project_id)
+    if len(await _documents(ctx, ln)) >= MAX_DOCUMENTS:
+        raise _422(f"a loan keeps up to {MAX_DOCUMENTS} documents; remove one first")
+    key, ctype, size = await att.store_upload(ctx.household_id, file)
+    ctx.db.add(LendingDocument(household_id=ctx.household_id, lending_id=ln.id, storage_key=key, name=att.sanitize_filename(file.filename),
+                               content_type=ctype, size=size, created_by=ctx.user.id))
+    await ctx.db.flush()
+    return await _detail(ctx, ln)
+
+
+async def _document(ctx: RequestContext, lending_id: uuid.UUID, doc_id: uuid.UUID) -> tuple[Lending, LendingDocument]:
+    ln = await _get(ctx, lending_id)
+    d = (await ctx.db.execute(select(LendingDocument).where(LendingDocument.id == doc_id, LendingDocument.lending_id == ln.id))).scalar_one_or_none()
+    if d is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="document not found")
+    return ln, d
+
+
+@router.get("/lendings/{lending_id}/documents/{doc_id}")
+async def get_document(lending_id: uuid.UUID, doc_id: uuid.UUID, ctx: RequestContext = Depends(VIEW)) -> FileResponse:
+    _, d = await _document(ctx, lending_id, doc_id)
+    path = att.resolve(d.storage_key)
+    if path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="document file missing")
+    return FileResponse(path, media_type=d.content_type, headers={
+        "Content-Disposition": att.content_disposition(d.name), "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
+    })
+
+
+@router.delete("/lendings/{lending_id}/documents/{doc_id}", response_model=LendingDetail)
+async def delete_document(lending_id: uuid.UUID, doc_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> LendingDetail:
+    ln, d = await _document(ctx, lending_id, doc_id)
+    ctx.require_project_write(ln.project_id)
+    path = att.resolve(d.storage_key)
+    await ctx.db.delete(d)
+    await ctx.db.flush()
+    if path is not None:
+        path.unlink(missing_ok=True)
     return await _detail(ctx, ln)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -126,5 +126,14 @@ class LendingRead(BaseModel):
     whatsapp_available: bool = False
 
 
+class LendingDocumentRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    content_type: str
+    size: int
+    created_at: datetime
+
+
 class LendingDetail(LendingRead):
     entries: list[LendingEntryRead]
+    documents: list[LendingDocumentRead] = []
