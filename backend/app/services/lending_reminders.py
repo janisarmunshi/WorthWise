@@ -192,7 +192,11 @@ def _stage_dates(due_on: date):
 
 
 def next_stage_on(due_on: date, today: date, sent: set[Stage]) -> date | None:
-    """The earliest stage date at or after today whose stage has not been sent."""
+    """Today while today's stage is still to go (an overdue stage stays current for a week); otherwise the
+    earliest stage date at or after today whose stage has not been sent."""
+    current = current_stage(due_on, today)
+    if current is not None and current not in sent:
+        return today
     return next((d for d, stage in _stage_dates(due_on) if d >= today and stage not in sent), None)
 
 
@@ -270,12 +274,32 @@ async def _plan(now: datetime) -> list[_Due]:
     return plan
 
 
+AUTO_STAGE_INDEX = "uq_lending_reminder_auto_stage"
+
+
+def _is_stage_taken(exc: IntegrityError) -> bool:
+    """Only a clash on the one-row-per-stage index means another run already has this stage."""
+    orig = exc.orig
+    names = {getattr(orig, "constraint_name", None), getattr(getattr(orig, "__cause__", None), "constraint_name", None)}
+    return AUTO_STAGE_INDEX in names or AUTO_STAGE_INDEX in str(orig)
+
+
+async def _still_wanted(session, d: _Due) -> bool:
+    """Re-read the loan inside the claim, locked, so a stop or switch-off that landed after the plan wins."""
+    ln = (await session.execute(select(Lending).where(Lending.id == d.lending_id).with_for_update())).scalar_one_or_none()
+    return (ln is not None and ln.stopped_at is None and ln.reminder_mode == "auto"
+            and bool(ln.contact_email) and ln.contact_email == d.to and ln.due_on == d.due_on)
+
+
 async def _claim(d: _Due, now: datetime) -> uuid.UUID | None:
-    """Write (or flip back) the row as sent before anything goes out; None when another run has it."""
+    """Write (or flip back) the row as sent before anything goes out; None when it should not go out."""
     from app.services.nominees import scoped_session
 
     session = await scoped_session(d.household_id, d.user_id)
     try:
+        if not await _still_wanted(session, d):
+            await session.rollback()
+            return None
         if d.retry_id is not None:
             done = await session.execute(
                 update(LendingReminder).where(LendingReminder.id == d.retry_id, LendingReminder.status == "failed")
@@ -293,9 +317,11 @@ async def _claim(d: _Due, now: datetime) -> uuid.UUID | None:
         ))
         try:
             await session.commit()
-        except IntegrityError:  # a parallel run already took this stage
+        except IntegrityError as exc:
             await session.rollback()
-            return None
+            if _is_stage_taken(exc):  # a parallel run already took this stage
+                return None
+            raise
         return row_id
     finally:
         await session.close()
@@ -325,8 +351,8 @@ async def run_lending_reminders(now: datetime | None = None) -> int:
                 continue
             try:
                 msg = render(d.person, d.owed, d.currency, d.due_on, d.today, d.lender.name, d.interest_rate, footer=d.footer)
-                mailer.send(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via WorthWise")
-            except Exception as exc:  # noqa: BLE001 - building or queueing failed; recorded, retried today only
+                await mailer.deliver(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via WorthWise")
+            except Exception as exc:  # noqa: BLE001 - rendering, building or sending failed; recorded, retried today only
                 log.warning("borrower reminder for lending %s failed: %s", d.lending_id, exc)
                 await _mark_failed(d, row_id, exc)
                 continue

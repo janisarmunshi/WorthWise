@@ -49,6 +49,14 @@ def _deliver(to: str, subject: str, body: str, *, reply_to: str | None = None, f
             s.send_message(msg)
 
 
+async def deliver(to: str, subject: str, body: str, *, reply_to: str | None = None, from_name: str | None = None) -> None:
+    """Build and send now (in a worker thread) and raise whatever fails, for callers that record the outcome."""
+    if not settings.smtp_host:
+        log.info("mail not sent (no WW_SMTP_HOST): to=%s subject=%s", to, subject)
+        return
+    await asyncio.to_thread(_deliver, to, subject, body, reply_to=reply_to, from_name=from_name)
+
+
 def send(to: str, subject: str, body: str, *, reply_to: str | None = None, from_name: str | None = None) -> None:
     """Queue a message; a failure is logged and never raised."""
     if not settings.smtp_host:

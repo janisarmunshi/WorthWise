@@ -32,25 +32,30 @@ def at(d: date, hour: int, minute: int = 0) -> datetime:
 
 
 def _recorder(sent: list[dict]):
-    def send(to, subject, body, **kw):
+    async def deliver(to, subject, body, **kw):
         sent.append({"to": to, "subject": subject, "body": body, **kw})
-    return send
+    return deliver
 
 
 @pytest.fixture
 def mails(monkeypatch):
     sent: list[dict] = []
-    monkeypatch.setattr(mailer, "send", _recorder(sent))
+    monkeypatch.setattr(mailer, "deliver", _recorder(sent))
+
+    def no_background_send(*a, **k):
+        raise AssertionError("borrower mail must go through mailer.deliver")
+
+    monkeypatch.setattr(mailer, "send", no_background_send)
     return sent
 
 
-async def _auto_loan(client, sys_sessions, due: date = DUE, **extra):
+async def _auto_loan(client, sys_sessions, due: date = DUE, tz: str | None = "Asia/Kolkata", **extra):
     own, _ = await make_org(client, currency="USD")
     b = await book(client, own)
     ln = await _lend(client, own, b, due_on=due.isoformat(), contact_email="ravi@example.com", reminder_mode="auto", **extra)
     async with sys_sessions() as s:
         created_by = (await s.execute(select(Lending.created_by).where(Lending.id == uuid.UUID(ln["id"])))).scalar_one()
-        await s.execute(update(AppUser).where(AppUser.id == created_by).values(time_zone="Asia/Kolkata"))
+        await s.execute(update(AppUser).where(AppUser.id == created_by).values(time_zone=tz))
         email = (await s.execute(select(AppUser.email).where(AppUser.id == created_by))).scalar_one()
         await s.commit()
     return own, b, ln, email
@@ -170,16 +175,16 @@ async def test_failed_send_retries_same_day_only(env, mails, monkeypatch):
     client, sys_sessions, _ = env
     _, _, ln, _ = await _auto_loan(client, sys_sessions)
 
-    def broken(to, subject, body, **kw):
-        raise RuntimeError("smtp queue is down " + "x" * 400)
+    async def broken(to, subject, body, **kw):
+        raise OSError("smtp server is down " + "x" * 400)
 
-    monkeypatch.setattr(mailer, "send", broken)
+    monkeypatch.setattr(mailer, "deliver", broken)
     assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 0
     rows = await _rows(sys_sessions, ln["id"])
     assert _stages(rows) == [("due", None, DUE, "failed")]
-    assert rows[0].error.startswith("smtp queue is down") and len(rows[0].error) == 300
+    assert rows[0].error.startswith("smtp server is down") and len(rows[0].error) == 300
 
-    monkeypatch.setattr(mailer, "send", _recorder(mails))
+    monkeypatch.setattr(mailer, "deliver", _recorder(mails))
     assert await lr.run_lending_reminders(at(DUE, 13)) == 1  # same local day: tried again, in place
     rows = await _rows(sys_sessions, ln["id"])
     assert _stages(rows) == [("due", None, DUE, "sent")] and rows[0].error is None
@@ -187,9 +192,9 @@ async def test_failed_send_retries_same_day_only(env, mails, monkeypatch):
 
     # a failure is not retried on a later day, even while its stage is still current
     week = DUE + timedelta(days=7)
-    monkeypatch.setattr(mailer, "send", broken)
+    monkeypatch.setattr(mailer, "deliver", broken)
     assert await lr.run_lending_reminders(at(week, 9, 30)) == 0
-    monkeypatch.setattr(mailer, "send", _recorder(mails))
+    monkeypatch.setattr(mailer, "deliver", _recorder(mails))
     assert await lr.run_lending_reminders(at(week + timedelta(days=1), 9, 30)) == 0
     assert len(mails) == 1
     assert _stages(await _rows(sys_sessions, ln["id"])) == [("due", None, DUE, "sent"), ("overdue", 1, DUE, "failed")]
@@ -216,3 +221,37 @@ async def test_two_runs_at_once_send_once(env, mails, monkeypatch):
 
 async def _none():
     return None
+
+
+async def test_stop_between_plan_and_claim_sends_nothing(env, mails, monkeypatch):
+    """The borrower stops (or the owner switches off) after the timer read the loan: nothing goes out."""
+    client, sys_sessions, _ = env
+    _, _, stopped, _ = await _auto_loan(client, sys_sessions)
+    _, _, manual, _ = await _auto_loan(client, sys_sessions)
+    real_plan = lr._plan
+
+    async def plan_then_change(now):
+        plan = await real_plan(now)
+        assert {str(d.lending_id) for d in plan} == {stopped["id"], manual["id"]}
+        async with sys_sessions() as s:
+            await s.execute(update(Lending).where(Lending.id == uuid.UUID(stopped["id"])).values(stopped_at=now))
+            await s.execute(update(Lending).where(Lending.id == uuid.UUID(manual["id"])).values(reminder_mode="manual"))
+            await s.commit()
+        return plan
+
+    monkeypatch.setattr(lr, "_plan", plan_then_change)
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 0
+    assert mails == []
+    assert await _rows(sys_sessions, stopped["id"]) == [] and await _rows(sys_sessions, manual["id"]) == []
+
+
+async def test_lender_without_a_zone_uses_utc(env, mails):
+    client, sys_sessions, _ = env
+    _, _, ln, _ = await _auto_loan(client, sys_sessions, tz=None)
+
+    def utc(h, m=0):
+        return datetime(DUE.year, DUE.month, DUE.day, h, m, tzinfo=UTC)
+
+    assert await lr.run_lending_reminders(utc(8, 59)) == 0
+    assert await lr.run_lending_reminders(utc(9, 0)) == 1
+    assert _stages(await _rows(sys_sessions, ln["id"])) == [("due", None, DUE, "sent")]

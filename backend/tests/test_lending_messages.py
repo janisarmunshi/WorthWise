@@ -1,6 +1,6 @@
 """The reminder wording: one renderer for every channel."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.services.lending_reminders import render
@@ -75,9 +75,10 @@ def test_next_stage_on_skips_sent():
     assert next_stage_on(DUE, date(2026, 12, 17), {("before", None)}) == DUE
     assert next_stage_on(DUE, date(2026, 12, 18), set()) == DUE
     assert next_stage_on(DUE, DUE, {("due", None)}) == date(2026, 12, 27)
-    assert next_stage_on(DUE, date(2026, 12, 28), set()) == date(2027, 1, 3)
+    assert next_stage_on(DUE, date(2026, 12, 28), {("overdue", 1)}) == date(2027, 1, 3)
     assert next_stage_on(DUE, date(2027, 1, 31), {("overdue", 6)}) is None
-    assert next_stage_on(DUE, date(2027, 2, 1), set()) is None
+    assert next_stage_on(DUE, date(2027, 2, 6), {("overdue", 6)}) is None
+    assert next_stage_on(DUE, date(2027, 2, 7), set()) is None
 
 
 def test_mail_headers_carry_the_lender(monkeypatch):
@@ -93,3 +94,32 @@ def test_mail_headers_carry_the_lender(monkeypatch):
     assert msg["From"] == "Asha Rao via WorthWise <mail@worthwise.test>"
     assert msg["To"] == "b@example.com" and msg["Subject"] == "Hi"
     assert msg.get_content().strip() == "Body"
+
+
+def test_next_stage_on_is_today_while_the_current_stage_is_unsent():
+    d16 = DUE + timedelta(days=16)
+    assert next_stage_on(DUE, d16, set()) == d16
+    assert next_stage_on(DUE, d16, {("overdue", 2)}) == DUE + timedelta(days=21)
+    assert next_stage_on(DUE, DUE, set()) == DUE
+
+
+async def test_deliver_raises_what_sending_raises(monkeypatch):
+    from app.core.config import settings
+    from app.services import mailer
+
+    def broken(*a, **k):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
+    monkeypatch.setattr(mailer, "_deliver", broken)
+    with pytest.raises(OSError, match="connection refused"):
+        await mailer.deliver("b@example.com", "Hi", "Body", reply_to="a@example.com", from_name="A via WorthWise")
+
+
+async def test_deliver_without_a_server_only_logs(monkeypatch):
+    from app.core.config import settings
+    from app.services import mailer
+
+    monkeypatch.setattr(settings, "smtp_host", "")
+    monkeypatch.setattr(mailer, "_deliver", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not deliver")))
+    await mailer.deliver("b@example.com", "Hi", "Body")
