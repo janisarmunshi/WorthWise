@@ -104,6 +104,9 @@ async def test_request_waits_then_opens_read_only(env, mails):
     assert await run_due(datetime.now(UTC)) == 0  # waiting period still running
     await run_due(opens + timedelta(seconds=1))
     assert any(to == f"{nom_sub}@example.com" and "is open" in s for to, s, _b in mails)
+    # the owner hears too, with who and what was opened
+    assert any(to == f"{owner_sub}@example.com" and "is now open" in s
+               and f"{nom_sub}@example.com now has read-only access to all projects" in b for to, s, b in mails)
 
     # reads: projects, entries, reports, settings
     assert [p["name"] for p in (await client.get(f"{API}/projects", headers=view)).json()] == ["Home"]
@@ -202,6 +205,7 @@ async def test_owner_names_a_nominee_for_chosen_projects(env, mails):
     assert r.json()["all_projects"] is False
     body = next(b for to, _s, b in mails if to == email)
     assert "for India of" in body and "all projects" not in body
+    assert "read-only access to India, including the vault items there" in body and "their vault" not in body
     bad = await client.post(f"{API}/nominees", json={"email": "z@example.com", "all_projects": False, "project_ids": []}, headers=own)
     assert bad.status_code == 422
     foreign = await client.post(
@@ -244,9 +248,12 @@ async def test_owner_changes_projects_and_emails_name_them(env, mails):
 
     req = await client.post(f"{API}/nominations/{nominee_id}/request", headers=nom)
     assert req.json()["project_names"] == ["India", "UAE"]
-    assert any(to == f"{owner_sub}@example.com" and "India, UAE" in b for to, _s, b in mails)
+    assert any(to == f"{owner_sub}@example.com" and "opens on" in s
+               and "access to India, UAE of" in b and "including the vault items there" in b for to, s, b in mails)
     await run_due(datetime.fromisoformat(req.json()["opens_at"]) + timedelta(seconds=1))
     assert any(to == f"{nom_sub}@example.com" and "is open" in s and "India, UAE" in b for to, s, b in mails)
+    assert any(to == f"{owner_sub}@example.com" and "is now open" in s and "access to India, UAE of" in b
+               for to, s, b in mails)
 
 
 async def test_nominee_sees_the_project_names_before_handover(env, mails):
@@ -383,6 +390,17 @@ async def test_org_wide_items_only_for_all_projects_nominees(env, mails):
     assert _ids(await client.get(f"{API}/budgets", headers=project_view)) == {india["budget"]}
     reveal = await client.post(f"{API}/vaults/{w['org_vault']}/reveal", headers=_fresh(w["nom_sub"], w["org"]))
     assert reveal.status_code == 404, reveal.text
+    # envelope allocations belong to the whole organization
+    month = {"period": "2026-12"}
+    put = await client.put(f"{API}/category-budgets/{w['codes']['5300']}", params=month, json={"allocated": "300"}, headers=w["own"])
+    assert put.status_code == 200, put.text
+    assert (await client.get(f"{API}/category-budgets", params=month, headers=project_view)).json() == []
+    summary = await client.get(f"{API}/budget-summary", params=month, headers=project_view)
+    assert summary.status_code == 403 and summary.json()["detail"] == "budget summary requires access to all projects"
+    # the owner is unchanged
+    owners = {e["account_code"]: e for e in (await client.get(f"{API}/category-budgets", params=month, headers=w["own"])).json()}
+    assert float(owners["5300"]["allocated"]) == 300
+    assert (await client.get(f"{API}/budget-summary", params=month, headers=w["own"])).status_code == 200
 
     all_sub = f"all-{uuid.uuid4().hex[:6]}"
     all_nom = auth(signed(all_sub, org_id=uuid.uuid4(), org_role="owner", permissions=OWNER))
@@ -395,6 +413,12 @@ async def test_org_wide_items_only_for_all_projects_nominees(env, mails):
     assert _ids(await client.get(f"{API}/loans", headers=all_view)) == {w["India"]["loan"], w["UAE"]["loan"]}
     reveal = await client.post(f"{API}/vaults/{w['org_vault']}/reveal", headers=_fresh(all_sub, w["org"]))
     assert reveal.status_code == 200 and reveal.json()["value"] == "secret-org"
+    theirs = {e["account_code"]: e for e in (await client.get(f"{API}/category-budgets", params=month, headers=all_view)).json()}
+    assert float(theirs["5300"]["allocated"]) == 300
+    all_summary = await client.get(f"{API}/budget-summary", params=month, headers=all_view)
+    assert all_summary.status_code == 200, all_summary.text
+    owner_summary = await client.get(f"{API}/budget-summary", params=month, headers=w["own"])
+    assert all_summary.json() == owner_summary.json()
 
 
 async def test_project_nominee_cannot_write(env, mails):
@@ -406,6 +430,56 @@ async def test_project_nominee_cannot_write(env, mails):
     assert (await client.post(f"{API}/vaults", json={"name": "x", "value": "y", "project_id": india}, headers=view)).status_code == 403
     r = await client.post(f"{API}/lendings/{w['India']['lending']}/entries", json={"kind": "repay", "on": "2026-12-02", "principal": "1", "pay_account_id": w["codes"]["1120"]}, headers=view)
     assert r.status_code == 403
+
+
+async def _balances(client, headers):
+    r = await client.get(f"{API}/accounts", headers=headers)
+    assert r.status_code == 200, r.text
+    return {a["code"]: float(a["current_balance"]) for a in r.json()}
+
+
+async def test_project_nominee_balances_count_only_their_projects(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[w["India"]["project"]])
+    # entries: Home 40, India 40, UAE 70 on food
+    assert (await _balances(client, view))["5300"] == 40
+    assert (await _balances(client, w["own"]))["5300"] == 150
+
+
+async def test_project_nominee_reads_full_amounts_in_their_projects(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    india, codes = w["India"]["project"], w["codes"]
+    body = {"project_id": india, "date": "2026-12-03", "currency": "INR", "status": "posted", "lines": [
+        {"account_id": codes["5400"], "direction": "debit", "amount": "1234.56", "split_mode": "absolute", "split_primary": "600"},
+        {"account_id": codes["1110"], "direction": "credit", "amount": "1234.56", "split_mode": "absolute", "split_primary": "600"}]}
+    txn = await _created(await client.post(f"{API}/transactions", json=body, headers=w["own"]))
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[india])
+    read = await client.get(f"{API}/transactions/{txn}", headers=view)
+    assert read.status_code == 200, read.text
+    assert {float(ln["amount"]) for ln in read.json()["lines"]} == {1234.56}
+    assert {float(ln["shadow_amount"]) for ln in read.json()["lines"]} == {634.56}
+    assert (await _balances(client, view))["5400"] == 1234.56
+
+
+async def test_project_nominee_reads_documents_only_in_their_projects(env, mails, monkeypatch, tmp_path):
+    from app.api.v1 import holdings as holdings_api
+
+    monkeypatch.setattr(holdings_api.att.settings, "attachment_dir", str(tmp_path))
+    client, _, _ = env
+    w = await _project_world(client)
+    pdf = b"%PDF-1.4\n%test\n"
+    docs = {}
+    for name in ("India", "UAE"):
+        r = await client.post(f"{API}/holdings/{w[name]['holding']}/documents",
+                              files={"file": (f"{name}.pdf", pdf, "application/pdf")}, headers=w["own"])
+        assert r.status_code == 201, r.text
+        docs[name] = r.json()["documents"][0]["id"]
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[w["India"]["project"]])
+    got = await client.get(f"{API}/holdings/{w['India']['holding']}/documents/{docs['India']}", headers=view)
+    assert got.status_code == 200 and got.content == pdf
+    assert (await client.get(f"{API}/holdings/{w['UAE']['holding']}/documents/{docs['UAE']}", headers=view)).status_code == 404
 
 
 async def test_deleted_projects_do_not_widen_access(env, mails):
@@ -422,3 +496,9 @@ async def test_deleted_projects_do_not_widen_access(env, mails):
     assert (await client.get(f"{API}/vaults", headers=view)).json() == []
     assert (await client.get(f"{API}/holdings", headers=view)).json() == []
     assert (await client.get(f"{API}/instruments", headers=view)).json() == []
+    # asking again names no projects rather than a blank
+    nominee_id = next(n["id"] for n in (await client.get(f"{API}/nominees", headers=w["own"])).json())
+    assert (await client.post(f"{API}/nominees/{nominee_id}/refuse", headers=w["own"])).status_code == 200
+    mails.clear()
+    assert (await client.post(f"{API}/nominations/{nominee_id}/request", headers=w["nom"])).status_code == 200
+    assert any("read-only access to no projects of" in b for _to, _s, b in mails), mails

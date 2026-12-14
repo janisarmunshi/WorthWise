@@ -213,8 +213,8 @@ class RequestContext:
     def can_view_shadow(self, project_id: uuid.UUID | None = None) -> bool:
         """Effective shadow visibility = token permission AND member/project flag."""
         if self._project_nominee:
-            # full amounts in their own projects; with no project, the per-project checks decide
-            return project_id is None or project_id in self.nominee_project_ids
+            # full amounts in their own projects only; with no project, fail closed
+            return project_id is not None and project_id in self.nominee_project_ids
         if self.acting_as or self.nominee:
             return True
         if self.member is None:

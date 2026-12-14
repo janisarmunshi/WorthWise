@@ -76,7 +76,7 @@ export function Nominees() {
     <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3" aria-label="Nominees">
       <h2 className="font-semibold">Nominees</h2>
       <p className="text-xs text-slate-500">
-        A nominee can ask for read-only access to all your books, full amounts and vault items if something happens to you.
+        A nominee can ask for read-only access to the projects you choose, or all of them, with full amounts and the vault items there, if something happens to you.
         You are emailed when they ask, and access opens only after the waiting period you choose, unless you refuse.
       </p>
       <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">

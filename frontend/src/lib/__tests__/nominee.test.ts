@@ -15,6 +15,7 @@ describe('nominee', () => {
   it('describes a nominee scope', () => {
     expect(scopeText(true, [])).toBe('All projects')
     expect(scopeText(false, ['India', 'UAE'])).toBe('India, UAE')
+    expect(scopeText(false, [])).toBe('No projects')
   })
   it('keeps the emailed token across sign-in, once', () => {
     const s = mem()

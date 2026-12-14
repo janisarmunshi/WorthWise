@@ -33,7 +33,13 @@ export function Dashboard() {
 
   const role = useSession((s) => s.orgRole)
   const productAdmin = useSession((s) => s.productAdmin)
-  const seesAllProjects = role === 'owner' || role === 'admin' || role === 'nominee' || productAdmin
+  const viewing = useSession((s) => s.viewingAs)
+  // a nominee sees every project only when named for all of them; otherwise like a limited member
+  const nominations = useQuery({ queryKey: ['nominations', 'banner'], queryFn: wwApi.myNominations, enabled: !!viewing })
+  const nomination = viewing ? nominations.data?.find((n) => n.org_id === viewing.orgId) : undefined
+  const nomineeLoading = !!viewing && nominations.isLoading
+  const seesAllProjects = role === 'owner' || role === 'admin' || productAdmin
+    || (!!viewing && nomination?.all_projects === true)
   const worth = useQuery({ queryKey: k('dash', 'net-worth', today), queryFn: () => wwApi.getReport('net-worth', range), enabled: seesAllProjects })
   const pl = useQuery({ queryKey: k('dash', 'profit-loss', today), queryFn: () => wwApi.getReport('profit-loss', range) })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
@@ -78,7 +84,7 @@ export function Dashboard() {
             <h3 className="text-sm font-medium text-slate-600">Net worth</h3>
             <button type="button" className={more} onClick={() => goToTab('reports')}>Reports</button>
           </div>
-          {!seesAllProjects ? (
+          {nomineeLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : !seesAllProjects ? (
             <p className="text-sm text-slate-500 mt-2">Net worth adds up every project, so it is shown only to people who can see all of them.</p>
           ) : worth.isLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : worth.isError ? (
             <p className="text-sm text-slate-500 mt-2">Not available to you.</p>

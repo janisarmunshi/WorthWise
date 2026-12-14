@@ -35,6 +35,9 @@ async def list_category_budgets(
     ctx: RequestContext = Depends(require_household),
 ) -> list[CategoryBudgetRead]:
     _validate_period(period)
+    if not ctx.sees_org_wide:
+        # envelope allocations are organization-wide, so a project nominee gets none
+        return []
     envelopes = await compute_envelopes(
         ctx.db, household_id=ctx.household_id, period=period, view=await ctx.balance_view()
     )
@@ -61,6 +64,11 @@ async def get_budget_summary(
     ctx: RequestContext = Depends(require_household),
 ) -> BudgetSummaryRead:
     _validate_period(period)
+    if not ctx.sees_org_wide:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="budget summary requires access to all projects",
+        )
     to_budget = await compute_to_budget(
         ctx.db, household_id=ctx.household_id, period=period, view=await ctx.balance_view()
     )

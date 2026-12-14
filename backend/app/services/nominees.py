@@ -81,7 +81,9 @@ NOT_A_WILL = (
 )
 
 def scope_label(all_projects: bool, names: list[str]) -> str:
-    return "all projects" if all_projects else ", ".join(names)
+    if all_projects:
+        return "all projects"
+    return ", ".join(names) if names else "no projects"
 
 
 async def project_names(session, n: Nominee) -> list[str]:
@@ -103,7 +105,8 @@ async def project_names(session, n: Nominee) -> list[str]:
 def mail_nomination(email: str, org: str, owner: str, raw: str, wait_days: int, scope: str) -> None:
     mailer.send(email, f"You have been named a nominee for {org} on WorthWise", (
         f"{owner} has named you their nominee for {scope} of {org} on WorthWise.\n\n"
-        f"If something happens to them, you can ask for read-only access to {scope}, and to their vault. "
+        f"If something happens to them, you can ask for read-only access to {scope}, "
+        "including the vault items there. "
         f"They are told when you ask, and access opens after {wait_days} day(s) unless they refuse.\n\n"
         f"Accept the nomination here (you can create a free account if you do not have one):\n{accept_link(raw)}\n\n"
         f"{NOT_A_WILL}\n\n"
@@ -116,8 +119,8 @@ def mail_request_to_owner(email: str, org: str, nominee: str, opens_at: datetime
            else "WorthWise has not seen you for a while, so your nominee's access will open")
     mailer.send(email, f"Nominee access to {org} opens on {opens_at:%d %b %Y}", (
         f"{why} to {org}.\n\n"
-        f"Unless you refuse, {nominee} will get read-only access to {scope} of {org} on "
-        f"{opens_at:%d %b %Y %H:%M} UTC.\n\n"
+        f"Unless you refuse, {nominee} will get read-only access to {scope} of {org}, including the "
+        f"vault items there, on {opens_at:%d %b %Y %H:%M} UTC.\n\n"
         f"To refuse, sign in to WorthWise and open Profile, Nominees:\n{settings.frontend_base_url}/profile\n"
         + ("\nSigning in also tells WorthWise you are active." if by == "inactivity" else "")
     ))
@@ -127,6 +130,15 @@ def mail_opened(email: str, org: str, scope: str) -> None:
     mailer.send(email, f"Your nominee access to {org} is open", (
         f"Your read-only access to {scope} of {org} on WorthWise is now open.\n\n"
         f"Sign in and open Profile to view it:\n{settings.frontend_base_url}/profile"
+    ))
+
+
+def mail_opened_to_owner(email: str, org: str, nominee: str, scope: str) -> None:
+    mailer.send(email, f"Nominee access to {org} is now open", (
+        f"{nominee} now has read-only access to {scope} of {org} on WorthWise, including the vault "
+        "items there.\n\n"
+        "To close it, sign in to WorthWise and open Profile, Nominees:\n"
+        f"{settings.frontend_base_url}/profile"
     ))
 
 
@@ -198,10 +210,11 @@ async def run_due(now: datetime | None = None) -> int:
                 row.status, row.opens_at, row.requested_at, row.requested_by = "ready", None, None, None
             elif row and row.status == "requested":
                 row.status, row.opened_at = "open", now
-                mail_opened(
-                    row.email, await household_name(row.household_id),
-                    scope_label(row.all_projects, await project_names(session, row)),
-                )
+                org = await household_name(row.household_id)
+                scope = scope_label(row.all_projects, await project_names(session, row))
+                mail_opened(row.email, org, scope)
+                for email in await owner_emails(row.household_id):
+                    mail_opened_to_owner(email, org, row.email, scope)
             await session.commit()
             changed += 1
         finally:
