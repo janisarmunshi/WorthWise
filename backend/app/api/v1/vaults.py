@@ -8,7 +8,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 
-from app.api.deps import RequestContext, require_permission
+from app.api.deps import RequestContext, require_fresh_sign_in, require_permission
 from app.models.vault import Vault
 from app.schemas.vault import VaultCreate, VaultRead, VaultReveal, VaultUpdate
 from app.services import vault_secrets as secrets
@@ -56,6 +56,8 @@ async def create_vault(payload: VaultCreate, ctx: RequestContext = Depends(requi
 
 @router.post("/vaults/{vault_id}/reveal", response_model=VaultReveal)
 async def reveal_vault(vault_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("vault.read"))) -> VaultReveal:
+    # a secret is shown only to someone who confirmed their password in the last 10 minutes
+    require_fresh_sign_in(ctx)
     vault = await _get(ctx, vault_id)
     clear = await secrets.reveal(ctx, vault)
     secrets.log(ctx, "vault.reveal", vault)

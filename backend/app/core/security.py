@@ -183,6 +183,8 @@ def verify_access_token(token: str) -> TokenClaims:
                 "permissions": DEV_ROLE_PERMISSIONS.get(role, []),
                 "product_admin": False,
                 "iat": int(time.time()),
+                # development tokens count as a fresh sign-in (vault reveals need one)
+                "auth_time": int(time.time()),
             }
         )
 

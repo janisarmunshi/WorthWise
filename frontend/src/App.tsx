@@ -140,7 +140,13 @@ export default function App() {
         } catch (err) {
           setCallbackError(err instanceof Error ? err.message : 'login failed')
         } finally {
-          window.history.replaceState({}, '', '/')
+          // back to where the sign-in round trip started (e.g. Vaults after confirming the password)
+          let back = '/'
+          try { back = sessionStorage.getItem('ww-return-to') || '/' } catch { /* fine */ }
+          // kept a moment, not removed at once: in development this handler can run twice
+          setTimeout(() => { try { sessionStorage.removeItem('ww-return-to') } catch { /* fine */ } }, 5000)
+          window.history.replaceState({}, '', back)
+          window.dispatchEvent(new PopStateEvent('popstate'))
           setBoot('ready')
         }
         return

@@ -92,7 +92,7 @@ function applyTokens(tokens: TokenResponse): void {
   )
 }
 
-export async function startLogin(opts: { signup?: boolean } = {}): Promise<void> {
+export async function startLogin(opts: { signup?: boolean; reauth?: boolean; returnTo?: string } = {}): Promise<void> {
   const verifier = generateCodeVerifier()
   const challenge = await generateCodeChallenge(verifier)
   const state = randomState()
@@ -109,6 +109,12 @@ export async function startLogin(opts: { signup?: boolean } = {}): Promise<void>
   })
   // authYantra opens its Register tab first for "Create free account"
   if (opts.signup) params.set('screen_hint', 'signup')
+  // ask authYantra for the password again (e.g. before showing vault items)
+  if (opts.reauth) params.set('prompt', 'login')
+  // where to come back to after the sign-in round trip (a path inside WorthWise only)
+  if (opts.returnTo && /^\/[A-Za-z0-9/_-]*$/.test(opts.returnTo)) {
+    try { sessionStorage.setItem('ww-return-to', opts.returnTo) } catch { /* fine */ }
+  }
   window.location.href = `${ISSUER}/oauth/authorize?${params.toString()}`
 }
 

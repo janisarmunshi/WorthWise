@@ -93,3 +93,35 @@ async def test_a_secret_saved_before_encryption_is_sealed_when_first_revealed(en
     stored = await _raw_value(sys_sessions, "Bank login")
     assert stored.startswith("enc1:") and "legacy-plain" not in stored
     assert (await client.post(f"{API}/vaults/{vid}/reveal", headers=owner)).json()["value"] == "legacy-plain"
+
+
+async def test_reveal_needs_a_password_confirmed_in_the_last_ten_minutes(env):
+    import time
+
+    from tests.integration.helpers import signed
+
+    client, _, _ = env
+    org = uuid.uuid4()
+    perms = ["vault.read", "vault.manage"]
+    fresh = auth(signed("vf", org_id=org, org_role="owner", permissions=perms))
+    vid = (await client.post(f"{API}/vaults", json={"name": "Bank", "value": "s3cret"}, headers=fresh)).json()["id"]
+    # a normal sign-in carries no auth_time
+    r = await client.post(f"{API}/vaults/{vid}/reveal", headers=fresh)
+    assert r.status_code == 403 and r.json()["detail"] == "confirm_password"
+    from jose import jwt as _jwt  # noqa: F401
+    from tests.integration import helpers
+
+    def token_with(auth_time):
+        import time as _t
+
+        from jose import jwt
+
+        payload = {"sub": "vf", "email": "vf@example.com", "email_verified": True, "type": "access",
+                   "iss": helpers.settings.oidc_issuer, "aud": helpers.settings.oidc_audience,
+                   "iat": int(_t.time()), "exp": int(_t.time()) + 600, "org_id": str(org), "org_role": "owner",
+                   "permissions": perms, "auth_time": auth_time}
+        return auth(jwt.encode(payload, helpers._PRIV_PEM, algorithm="RS256", headers={"kid": helpers.KID}))
+
+    assert (await client.post(f"{API}/vaults/{vid}/reveal", headers=token_with(int(time.time()) - 60))).json()["value"] == "s3cret"
+    old = await client.post(f"{API}/vaults/{vid}/reveal", headers=token_with(int(time.time()) - 3600))
+    assert old.status_code == 403 and old.json()["detail"] == "confirm_password"

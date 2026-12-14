@@ -100,6 +100,8 @@ class RequestContext:
     request: Request | None = None
     # True when an open nominee reads this organization (``X-Nominee-For``): read-only, sees everything.
     nominee: bool = False
+    # When the person last typed their password (``auth_time``, epoch seconds), if the token says.
+    auth_time: int | None = None
 
     def has_permission(self, permission: str) -> bool:
         return self.acting_as or permission in self.permissions
@@ -310,6 +312,7 @@ async def get_context(
                 yield RequestContext(
                     db=session, user=user, member=None, household_id=household_id,
                     permissions=NOMINEE_PERMISSIONS, org_id=target_org, request=request, nominee=True,
+                    auth_time=_auth_time(claims),
                 )
                 return
             if acting_as:
@@ -329,6 +332,7 @@ async def get_context(
                 acting_as=acting_as,
                 org_id=target_org,
                 request=request,
+                auth_time=_auth_time(claims),
             )
 
 
@@ -495,6 +499,22 @@ async def _create_household_for_org(
         # refresh is not possible under asyncio).
         await session.refresh(user)
         return existing.id
+
+
+def _auth_time(claims: TokenClaims) -> int | None:
+    value = claims.raw.get("auth_time") if claims.raw else None
+    return int(value) if isinstance(value, int | float) else None
+
+
+FRESH_SIGN_IN_SECONDS = 600
+
+
+def require_fresh_sign_in(ctx: RequestContext) -> None:
+    """403 ``confirm_password`` unless the person typed their password in the last 10 minutes."""
+    import time
+
+    if ctx.auth_time is None or time.time() - ctx.auth_time > FRESH_SIGN_IN_SECONDS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="confirm_password")
 
 
 async def _stamp_last_seen(session: AsyncSession, user: AppUser) -> None:

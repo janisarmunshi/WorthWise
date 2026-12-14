@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { vaultAccess } from '@/lib/permissions'
 import { wwApi, type Vault } from '@/lib/api'
+import { startLogin } from '@/lib/auth'
 
 /** One entry: the secret stays hidden until asked for, then hides itself again. */
 function VaultRow({ v, canManage, onDeleted }: { v: Vault; canManage: boolean; onDeleted: () => void }) {
   const [shown, setShown] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
   const reveal = useMutation({
@@ -18,7 +20,11 @@ function VaultRow({ v, canManage, onDeleted }: { v: Vault; canManage: boolean; o
       if (timer.current) clearTimeout(timer.current)
       timer.current = setTimeout(() => setShown(null), 30_000)
     },
-    onError: () => setError('Could not reveal the secret.'),
+    onError: (err) => {
+      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+      if (detail === 'confirm_password') { setError(null); setConfirm(true); return }
+      setError('Could not reveal the secret.')
+    },
   })
   const remove = useMutation({ mutationFn: () => wwApi.deleteVault(v.id), onSuccess: onDeleted, onError: () => setError('Could not remove it.') })
   return (
@@ -40,6 +46,13 @@ function VaultRow({ v, canManage, onDeleted }: { v: Vault; canManage: boolean; o
         {canManage && <button type="button" className="text-xs text-rose-600" onClick={() => { if (window.confirm(`Remove "${v.name}"?`)) remove.mutate() }}>Remove</button>}
       </div>
       <p className="text-[11px] text-slate-400 mt-0.5">Each reveal is recorded in the activity log.</p>
+      {confirm && (
+        <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900 flex flex-wrap items-center gap-2" role="status">
+          <span>For your safety, confirm your password to see vault items. After that they open for 10 minutes.</span>
+          <button type="button" onClick={() => void startLogin({ reauth: true, returnTo: window.location.pathname })}
+            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">Confirm password</button>
+        </div>
+      )}
       {error && <p className="text-xs text-rose-600" role="alert">{error}</p>}
       <div className="text-[11px] text-slate-500 mt-1">{v.details && Object.keys(v.details).length ? JSON.stringify(v.details) : ''}</div>
       <div className="text-[11px] text-slate-500 mt-1">{v.notes ?? ''}</div>
