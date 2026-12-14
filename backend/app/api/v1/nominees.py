@@ -22,6 +22,8 @@ class NomineeIn(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     wait_days: int = 7
     inactivity_days: int | None = None
+    all_projects: bool = True
+    project_ids: list[uuid.UUID] = []
 
     @field_validator("email")
     @classmethod
@@ -45,6 +47,11 @@ class NomineeIn(BaseModel):
         if v is not None and v not in INACTIVITY_DAYS:
             raise ValueError(f"inactivity must be one of {INACTIVITY_DAYS} days, or off")
         return v
+
+
+class NomineeUpdate(BaseModel):
+    all_projects: bool
+    project_ids: list[uuid.UUID] = []
 
 
 class ProjectRef(BaseModel):
@@ -72,6 +79,8 @@ class NominationRead(BaseModel):
     status: str
     wait_days: int
     opens_at: datetime | None
+    all_projects: bool
+    project_names: list[str]
 
 
 class AcceptIn(BaseModel):
@@ -83,7 +92,7 @@ async def _read(ctx: RequestContext, n: Nominee) -> NomineeRead:
         await ctx.db.execute(
             select(Project.id, Project.name)
             .join(NomineeProject, NomineeProject.project_id == Project.id)
-            .where(NomineeProject.nominee_id == n.id)
+            .where(NomineeProject.nominee_id == n.id, Project.deleted_at.is_(None))
             .order_by(Project.name)
         )
     ).all()
@@ -97,6 +106,32 @@ async def _read(ctx: RequestContext, n: Nominee) -> NomineeRead:
 def _owner(ctx: RequestContext) -> None:
     if ctx.nominee or ctx.member is None or ctx.member.org_role != "owner":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only owners manage nominees")
+
+
+async def _set_projects(ctx: RequestContext, n: Nominee, all_projects: bool, project_ids: list[uuid.UUID]) -> None:
+    """Point a nominee at all projects or at a chosen few; every chosen one must be a live project here."""
+    wanted = set() if all_projects else set(project_ids)
+    if not all_projects:
+        live = set(
+            (
+                await ctx.db.execute(
+                    select(Project.id).where(
+                        Project.id.in_(wanted), Project.household_id == ctx.household_id, Project.deleted_at.is_(None)
+                    )
+                )
+            ).scalars()
+        )
+        if not wanted or live != wanted:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="choose at least one project of this organization"
+            )
+    n.all_projects = all_projects
+    for link in [p for p in n.projects if p.project_id not in wanted]:
+        n.projects.remove(link)
+    have = {p.project_id for p in n.projects}
+    for pid in wanted - have:
+        n.projects.append(NomineeProject(household_id=ctx.household_id, project_id=pid))
+    await ctx.db.flush()
 
 
 async def _get(ctx: RequestContext, nominee_id: uuid.UUID) -> Nominee:
@@ -130,12 +165,24 @@ async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_cont
     raw, hashed = svc.new_token()
     n = Nominee(
         household_id=ctx.household_id, email=payload.email, status="invited", wait_days=payload.wait_days,
-        inactivity_days=payload.inactivity_days, token_hash=hashed, created_by=ctx.user.id,
+        inactivity_days=payload.inactivity_days, token_hash=hashed, created_by=ctx.user.id, projects=[],
     )
     ctx.db.add(n)
     await ctx.db.flush()
+    await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
     org = await svc.household_name(ctx.household_id)
-    svc.mail_nomination(payload.email, org, ctx.user.display_name or ctx.user.email or "The owner", raw, payload.wait_days)
+    read = await _read(ctx, n)
+    scope = svc.scope_label(read.all_projects, [p.name for p in read.projects])
+    svc.mail_nomination(payload.email, org, ctx.user.display_name or ctx.user.email or "The owner", raw, payload.wait_days, scope)
+    return read
+
+
+@router.patch("/nominees/{nominee_id}", response_model=NomineeRead)
+async def update_projects(nominee_id: uuid.UUID, payload: NomineeUpdate, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
+    """Change which projects a nominee may see; it applies from the next request."""
+    _owner(ctx)
+    n = await _get(ctx, nominee_id)
+    await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
     return await _read(ctx, n)
 
 
@@ -167,8 +214,11 @@ async def remove(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_contex
 async def my_nominations(ctx: RequestContext = Depends(get_context)) -> list[NominationRead]:
     """Organizations where you are a nominee, with where things stand."""
     return [
-        NominationRead(id=n.id, org_id=org_id, org_name=name, status=n.status, wait_days=n.wait_days, opens_at=n.opens_at)
-        for n, name, org_id in await svc.mine(ctx.user.id)
+        NominationRead(
+            id=n.id, org_id=org_id, org_name=name, status=n.status, wait_days=n.wait_days, opens_at=n.opens_at,
+            all_projects=n.all_projects, project_names=names,
+        )
+        for n, name, org_id, names in await svc.mine(ctx.user.id)
     ]
 
 
@@ -185,7 +235,11 @@ async def accept(payload: AcceptIn, ctx: RequestContext = Depends(get_context)) 
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="this nominee link is not valid any more")
         n.nominee_user_id, n.status, n.token_hash = ctx.user.id, "ready", None
         org_name, org_id = await svc.household_info(n.household_id)
-        result = NominationRead(id=n.id, org_id=org_id, org_name=org_name, status=n.status, wait_days=n.wait_days, opens_at=None)
+        names = await svc.project_names(session, n)
+        result = NominationRead(
+            id=n.id, org_id=org_id, org_name=org_name, status=n.status, wait_days=n.wait_days, opens_at=None,
+            all_projects=n.all_projects, project_names=names,
+        )
         await session.commit()
         return result
     finally:
@@ -209,9 +263,14 @@ async def request_access(nominee_id: uuid.UUID, ctx: RequestContext = Depends(ge
         n.status, n.requested_by, n.requested_at = "requested", "request", now
         n.opens_at = now + timedelta(days=n.wait_days)
         org_name, org_id = await svc.household_info(n.household_id)
+        names = await svc.project_names(session, n)
+        scope = svc.scope_label(n.all_projects, names)
         for email in await svc.owner_emails(n.household_id):
-            svc.mail_request_to_owner(email, org_name, ctx.user.email or n.email, n.opens_at, "request")
-        result = NominationRead(id=n.id, org_id=org_id, org_name=org_name, status=n.status, wait_days=n.wait_days, opens_at=n.opens_at)
+            svc.mail_request_to_owner(email, org_name, ctx.user.email or n.email, n.opens_at, "request", scope)
+        result = NominationRead(
+            id=n.id, org_id=org_id, org_name=org_name, status=n.status, wait_days=n.wait_days, opens_at=n.opens_at,
+            all_projects=n.all_projects, project_names=names,
+        )
         await session.commit()
         return result
     finally:

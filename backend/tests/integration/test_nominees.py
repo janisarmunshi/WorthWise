@@ -183,3 +183,77 @@ async def test_existing_nominee_defaults_to_all_projects(env, mails):
     nominee_id, _ = await _nominate(client, own, nom, nom_sub, mails)
     row = next(n for n in (await client.get(f"{API}/nominees", headers=own)).json() if n["id"] == nominee_id)
     assert row["all_projects"] is True and row["projects"] == []
+
+
+async def _two_projects(client, own):
+    ids = {}
+    for name in ("India", "UAE"):
+        ids[name] = (await client.post(f"{API}/projects", json={"name": name}, headers=own)).json()["id"]
+    return ids
+
+
+async def test_owner_names_a_nominee_for_chosen_projects(env, mails):
+    client, _, _ = env
+    org, _, own, nom_sub, nom, *_ = await _world(client)
+    india = (await _two_projects(client, own))["India"]
+    email = f"{nom_sub}@example.com"
+    r = await client.post(f"{API}/nominees", json={"email": email, "all_projects": False, "project_ids": [india]}, headers=own)
+    assert r.status_code == 201 and r.json()["projects"] == [{"id": india, "name": "India"}]
+    assert r.json()["all_projects"] is False
+    body = next(b for to, _s, b in mails if to == email)
+    assert "for India of" in body and "all projects" not in body
+    bad = await client.post(f"{API}/nominees", json={"email": "z@example.com", "all_projects": False, "project_ids": []}, headers=own)
+    assert bad.status_code == 422
+    foreign = await client.post(
+        f"{API}/nominees", json={"email": "w@example.com", "all_projects": False, "project_ids": [str(uuid.uuid4())]}, headers=own)
+    assert foreign.status_code == 422
+    # a project of another organization is no better than a made-up one
+    other = auth(signed(f"oth-{uuid.uuid4().hex[:6]}", org_id=uuid.uuid4(), org_role="owner", permissions=OWNER))
+    await set_org_currency(client, other)
+    theirs = (await client.post(f"{API}/projects", json={"name": "Theirs"}, headers=other)).json()["id"]
+    cross = await client.post(f"{API}/nominees", json={"email": "v@example.com", "all_projects": False, "project_ids": [theirs]}, headers=own)
+    assert cross.status_code == 422
+
+
+async def test_default_nomination_says_all_projects(env, mails):
+    client, _, _ = env
+    org, _, own, nom_sub, nom, *_ = await _world(client)
+    email = f"{nom_sub}@example.com"
+    r = await client.post(f"{API}/nominees", json={"email": email}, headers=own)
+    assert r.status_code == 201 and r.json()["all_projects"] is True and r.json()["projects"] == []
+    assert "for all projects of" in next(b for to, _s, b in mails if to == email)
+
+
+async def test_owner_changes_projects_and_emails_name_them(env, mails):
+    client, _, _ = env
+    org, owner_sub, own, nom_sub, nom, *_ = await _world(client)
+    ids = await _two_projects(client, own)
+    nominee_id, _ = await _nominate(client, own, nom, nom_sub, mails, wait_days=1, all_projects=False, project_ids=[ids["India"]])
+    editor = auth(signed(f"ed-{uuid.uuid4().hex[:6]}", org_id=org, org_role="editor", permissions=["transaction.create"]))
+    body = {"all_projects": False, "project_ids": [ids["UAE"]]}
+    assert (await client.patch(f"{API}/nominees/{nominee_id}", json=body, headers=editor)).status_code == 403
+    r = await client.patch(f"{API}/nominees/{nominee_id}", json=body, headers=own)
+    assert r.status_code == 200 and r.json()["projects"] == [{"id": ids["UAE"], "name": "UAE"}]
+    assert (await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": False, "project_ids": []}, headers=own)).status_code == 422
+    r = await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": True, "project_ids": []}, headers=own)
+    assert r.json()["all_projects"] is True and r.json()["projects"] == []
+    r = await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": False, "project_ids": [ids["India"], ids["UAE"]]}, headers=own)
+    assert [p["name"] for p in r.json()["projects"]] == ["India", "UAE"]
+    listed = next(n for n in (await client.get(f"{API}/nominees", headers=own)).json() if n["id"] == nominee_id)
+    assert [p["name"] for p in listed["projects"]] == ["India", "UAE"]
+
+    req = await client.post(f"{API}/nominations/{nominee_id}/request", headers=nom)
+    assert req.json()["project_names"] == ["India", "UAE"]
+    assert any(to == f"{owner_sub}@example.com" and "India, UAE" in b for to, _s, b in mails)
+    await run_due(datetime.fromisoformat(req.json()["opens_at"]) + timedelta(seconds=1))
+    assert any(to == f"{nom_sub}@example.com" and "is open" in s and "India, UAE" in b for to, s, b in mails)
+
+
+async def test_nominee_sees_the_project_names_before_handover(env, mails):
+    client, _, _ = env
+    org, _, own, nom_sub, nom, *_ = await _world(client)
+    india = (await _two_projects(client, own))["India"]
+    _, accepted = await _nominate(client, own, nom, nom_sub, mails, all_projects=False, project_ids=[india])
+    assert accepted["all_projects"] is False and accepted["project_names"] == ["India"]
+    mine = (await client.get(f"{API}/nominations", headers=nom)).json()
+    assert mine[0]["all_projects"] is False and mine[0]["project_names"] == ["India"]

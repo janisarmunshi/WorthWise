@@ -17,7 +17,8 @@ from sqlalchemy import select
 from app.core import db as core_db
 from app.core.config import settings
 from app.models.household import Household, HouseholdMember
-from app.models.nominee import Nominee
+from app.models.nominee import Nominee, NomineeProject
+from app.models.project import Project
 from app.models.user import AppUser
 from app.services import mailer
 
@@ -79,10 +80,30 @@ NOT_A_WILL = (
     "any money or property, which pass under the law and the person's will or bank nominations."
 )
 
-def mail_nomination(email: str, org: str, owner: str, raw: str, wait_days: int) -> None:
+def scope_label(all_projects: bool, names: list[str]) -> str:
+    return "all projects" if all_projects else ", ".join(names)
+
+
+async def project_names(session, n: Nominee) -> list[str]:
+    """Names of the live projects a nominee is limited to (empty when they get all projects)."""
+    if n.all_projects:
+        return []
+    return list(
+        (
+            await session.execute(
+                select(Project.name)
+                .join(NomineeProject, NomineeProject.project_id == Project.id)
+                .where(NomineeProject.nominee_id == n.id, Project.deleted_at.is_(None))
+                .order_by(Project.name)
+            )
+        ).scalars()
+    )
+
+
+def mail_nomination(email: str, org: str, owner: str, raw: str, wait_days: int, scope: str) -> None:
     mailer.send(email, f"You have been named a nominee for {org} on WorthWise", (
-        f"{owner} has named you their nominee for {org} on WorthWise.\n\n"
-        "If something happens to them, you can ask for read-only access to their books and vault. "
+        f"{owner} has named you their nominee for {scope} of {org} on WorthWise.\n\n"
+        f"If something happens to them, you can ask for read-only access to {scope}, and to their vault. "
         f"They are told when you ask, and access opens after {wait_days} day(s) unless they refuse.\n\n"
         f"Accept the nomination here (you can create a free account if you do not have one):\n{accept_link(raw)}\n\n"
         f"{NOT_A_WILL}\n\n"
@@ -90,21 +111,21 @@ def mail_nomination(email: str, org: str, owner: str, raw: str, wait_days: int) 
     ))
 
 
-def mail_request_to_owner(email: str, org: str, nominee: str, opens_at: datetime, by: str) -> None:
+def mail_request_to_owner(email: str, org: str, nominee: str, opens_at: datetime, by: str, scope: str) -> None:
     why = (f"{nominee} has asked for access" if by == "request"
            else "WorthWise has not seen you for a while, so your nominee's access will open")
     mailer.send(email, f"Nominee access to {org} opens on {opens_at:%d %b %Y}", (
         f"{why} to {org}.\n\n"
-        f"Unless you refuse, {nominee} will get read-only access to all your books and vault items on "
+        f"Unless you refuse, {nominee} will get read-only access to {scope} of {org} on "
         f"{opens_at:%d %b %Y %H:%M} UTC.\n\n"
         f"To refuse, sign in to WorthWise and open Profile, Nominees:\n{settings.frontend_base_url}/profile\n"
         + ("\nSigning in also tells WorthWise you are active." if by == "inactivity" else "")
     ))
 
 
-def mail_opened(email: str, org: str) -> None:
+def mail_opened(email: str, org: str, scope: str) -> None:
     mailer.send(email, f"Your nominee access to {org} is open", (
-        f"Your read-only access to {org} on WorthWise is now open.\n\n"
+        f"Your read-only access to {scope} of {org} on WorthWise is now open.\n\n"
         f"Sign in and open Profile to view it:\n{settings.frontend_base_url}/profile"
     ))
 
@@ -118,7 +139,7 @@ def mail_refused(email: str, org: str) -> None:
 
 # --- the nominee's side ------------------------------------------------------------------------
 
-async def mine(user_id: uuid.UUID) -> list[tuple[Nominee, str, uuid.UUID]]:
+async def mine(user_id: uuid.UUID) -> list[tuple[Nominee, str, uuid.UUID, list[str]]]:
     async with core_db.system_session() as s:
         rows = (
             await s.execute(
@@ -128,7 +149,7 @@ async def mine(user_id: uuid.UUID) -> list[tuple[Nominee, str, uuid.UUID]]:
                 .order_by(Household.name)
             )
         ).all()
-        return [(n, name, org_id) for n, name, org_id in rows]
+        return [(n, name, org_id, await project_names(s, n)) for n, name, org_id in rows]
 
 
 async def find_by_token(raw: str) -> Nominee | None:
@@ -177,7 +198,10 @@ async def run_due(now: datetime | None = None) -> int:
                 row.status, row.opens_at, row.requested_at, row.requested_by = "ready", None, None, None
             elif row and row.status == "requested":
                 row.status, row.opened_at = "open", now
-                mail_opened(row.email, await household_name(row.household_id))
+                mail_opened(
+                    row.email, await household_name(row.household_id),
+                    scope_label(row.all_projects, await project_names(session, row)),
+                )
             await session.commit()
             changed += 1
         finally:
@@ -200,8 +224,9 @@ async def run_due(now: datetime | None = None) -> int:
                     row.status, row.requested_by, row.requested_at = "requested", "inactivity", now
                     row.opens_at = now + timedelta(days=row.wait_days)
                     org = await household_name(row.household_id)
+                    scope = scope_label(row.all_projects, await project_names(session, row))
                     for email in await owner_emails(row.household_id):
-                        mail_request_to_owner(email, org, row.email, row.opens_at, "inactivity")
+                        mail_request_to_owner(email, org, row.email, row.opens_at, "inactivity", scope)
                     changed += 1
             await session.commit()
         finally:
