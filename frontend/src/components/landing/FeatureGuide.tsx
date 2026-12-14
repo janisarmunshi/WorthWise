@@ -203,7 +203,7 @@ const GUIDES: Guide[] = [
       'If they ask for access you are emailed; unless you refuse, it opens after the waiting period.',
       'Optionally, access can also open after 30 to 180 days without you; a single visit cancels it.',
     ],
-    tip: 'A nominee can read everything but change nothing, and every vault item they open is logged.',
+    tip: 'A nominee can read everything but change nothing, and every vault item they open is logged. It is not a will: it hands over visibility, not ownership, so keep your will and bank nominations up to date.',
   },
   {
     id: 'safety',

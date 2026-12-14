@@ -34,6 +34,10 @@ export function Nominees() {
         A nominee can ask for read-only access to all your books, full amounts and vault items if something happens to you.
         You are emailed when they ask, and access opens only after the waiting period you choose, unless you refuse.
       </p>
+      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+        This is not a will. A nominee here can only see your records; it gives them no right to your money or property.
+        Who inherits is decided by law, your will, and the nominations you register with each bank, fund or insurer.
+      </p>
       {(list.data ?? []).length > 0 && (
         <ul className="divide-y divide-slate-100">
           {list.data!.map((n) => (

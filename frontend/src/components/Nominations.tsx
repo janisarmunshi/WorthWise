@@ -20,6 +20,9 @@ export function Nominations() {
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3" aria-label="You are a nominee">
       <h2 className="font-semibold">You are a nominee</h2>
+      <p className="text-xs text-slate-500">
+        You can see these records read-only. This is not a will and gives no right to any money or property.
+      </p>
       <ul className="divide-y divide-slate-100">
         {list.data.map((n) => (
           <li key={n.id} className="py-2 flex flex-wrap items-center justify-between gap-2">

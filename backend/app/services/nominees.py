@@ -74,12 +74,18 @@ async def scoped_session(household_id: uuid.UUID, user_id: uuid.UUID):
 
 # --- emails ----------------------------------------------------------------------------------
 
+NOT_A_WILL = (
+    "Being a nominee here only lets you see the records. It is not a will and gives no right to "
+    "any money or property, which pass under the law and the person's will or bank nominations."
+)
+
 def mail_nomination(email: str, org: str, owner: str, raw: str, wait_days: int) -> None:
     mailer.send(email, f"You have been named a nominee for {org} on WorthWise", (
         f"{owner} has named you their nominee for {org} on WorthWise.\n\n"
         "If something happens to them, you can ask for read-only access to their books and vault. "
         f"They are told when you ask, and access opens after {wait_days} day(s) unless they refuse.\n\n"
         f"Accept the nomination here (you can create a free account if you do not have one):\n{accept_link(raw)}\n\n"
+        f"{NOT_A_WILL}\n\n"
         "If you did not expect this, you can ignore this email."
     ))
 
