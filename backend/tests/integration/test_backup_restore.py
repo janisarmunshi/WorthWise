@@ -101,3 +101,76 @@ async def test_only_the_owner_restores(env):
     admin = auth(signed(f"ad-{uuid.uuid4().hex[:6]}", org_id=org, org_role="admin", permissions=OWNER))
     r = await client.post(f"{API}/restore", headers=admin, files={"file": ("b.json", backup, "application/json")})
     assert r.status_code == 403
+
+
+async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_path):
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select, update
+
+    from app.api.v1 import lendings as lendings_api
+    from app.models.lending import Lending, LendingReminder
+    from tests.integration.helpers import book, make_org
+    from tests.integration.test_lending_documents import PDF, _file
+    from tests.integration.test_lendings import _lend
+
+    monkeypatch.setattr(lendings_api.att.settings, "attachment_dir", str(tmp_path))
+    client, sys_sessions, _ = env
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    who = f"Ravi-{uuid.uuid4().hex[:6]}"
+    ln = await _lend(client, own, b, person=who, due_on="2027-06-01")
+    lid = ln["id"]
+    r = await client.patch(f"{API}/lendings/{lid}", headers=own, json={
+        "contact_phone": "+442079460958", "contact_email": "ravi@example.com", "reminder_mode": "auto"})
+    assert r.status_code == 200, r.text
+    stamp = datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
+    async with sys_sessions() as s:
+        await s.execute(update(Lending).where(Lending.id == uuid.UUID(lid)).values(
+            stopped_at=stamp, whatsapp_consent_at=stamp, borrower_link_version=2))
+        await s.commit()
+    r = await client.post(f"{API}/lendings/{lid}/reminders/prepared", json={"channel": "email"}, headers=own)
+    assert r.status_code == 200, r.text
+    r = await client.post(f"{API}/lendings/{lid}/documents", files=_file("IOU.pdf"), headers=own)
+    assert r.status_code == 201, r.text
+
+    backup = (await client.get(f"{API}/export/data", headers=own)).content
+    assert json.loads(backup)["tables"]["lending_reminder"] and "lending_document" not in json.loads(backup)["tables"]
+
+    async def restore_into_fresh(content):
+        o2, _ = await make_org(client, currency=None)
+        r = await client.post(f"{API}/restore", headers=o2, files={"file": ("b.json", content, "application/json")})
+        assert r.status_code == 200, r.text
+        async with sys_sessions() as s:
+            rows = list((await s.execute(select(Lending).where(Lending.person == who, Lending.id != uuid.UUID(lid)))).scalars())
+            assert len(rows) == 1
+            rems = list((await s.execute(select(LendingReminder).where(LendingReminder.lending_id == rows[0].id))).scalars())
+        return o2, rows[0], rems
+
+    o2, new, rems = await restore_into_fresh(backup)
+    assert (new.contact_phone, new.contact_email, new.reminder_mode) == ("+442079460958", "ravi@example.com", "auto")
+    assert new.stopped_at == stamp and new.whatsapp_consent_at == stamp and new.borrower_link_version == 2
+    assert len(rems) == 1 and (rems[0].channel, rems[0].how, rems[0].status) == ("email", "manual", "prepared")
+    assert rems[0].household_id == new.household_id
+    got = (await client.get(f"{API}/lendings/{new.id}", headers=o2)).json()
+    assert got["documents"] == [] and len(got["reminders"]) == 1
+
+    # an old backup, from before the new columns and table existed, still restores with the defaults
+    old = json.loads(backup)
+    old["tables"].pop("lending_reminder")
+    for row in old["tables"]["lending"]:
+        for k in ("contact_phone", "contact_email", "reminder_mode", "borrower_link_version", "stopped_at", "whatsapp_consent_at"):
+            row.pop(k)
+    # the first restored copy is now the one to tell apart: delete it from the query by id
+    first = new.id
+
+    o3, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=o3, files={"file": ("b.json", json.dumps(old).encode(), "application/json")})
+    assert r.status_code == 200, r.text
+    async with sys_sessions() as s:
+        rows = list((await s.execute(select(Lending).where(Lending.person == who, Lending.id.notin_([uuid.UUID(lid), first])))).scalars())
+        assert len(rows) == 1
+        n = rows[0]
+        assert n.reminder_mode == "manual" and n.borrower_link_version == 0
+        assert n.contact_phone is None and n.contact_email is None and n.stopped_at is None and n.whatsapp_consent_at is None
+        assert (await s.execute(select(LendingReminder).where(LendingReminder.lending_id == n.id))).first() is None
