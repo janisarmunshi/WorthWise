@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { wwApi } from '@/lib/api'
-import { nomineeStatus } from '@/lib/nominee'
+import { nomineeStatus, scopeText } from '@/lib/nominee'
 import { useSession } from '@/lib/store'
 import { goToTab } from '@/lib/nav'
 
@@ -28,6 +28,7 @@ export function Nominations() {
           <li key={n.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-sm font-medium">{n.org_name}</div>
+              <div className="text-xs text-slate-500">{scopeText(n.all_projects, n.project_names)}</div>
               <div className="text-xs text-slate-500">{nomineeStatus(n, n.wait_days)}</div>
             </div>
             {n.status === 'ready' && (

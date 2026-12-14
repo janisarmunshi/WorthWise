@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { wwApi } from '@/lib/api'
 import { startLogin } from '@/lib/auth'
 import { goToTab } from '@/lib/nav'
+import { scopeText } from '@/lib/nominee'
 import { useSession } from '@/lib/store'
 
 /** Shown while reading another organization as its nominee: read-only, with a way back. */
@@ -21,9 +22,11 @@ export function NomineeBanner() {
     if (!still) { exit(); qc.clear(); goToTab('dashboard') }
   }, [viewing, nominations.data, exit, qc])
   if (!viewing) return null
+  const mine = nominations.data?.find((n) => n.org_id === viewing.orgId)
+  const scope = mine ? scopeText(mine.all_projects, mine.project_names) : ''
   return (
     <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2" role="status">
-      <span>You are viewing <strong>{viewing.name}</strong> as a nominee. Read-only: nothing here can be changed.</span>
+      <span>You are viewing <strong>{viewing.name}</strong>{scope ? ` (${scope})` : ''} as a nominee. Read-only: nothing here can be changed.</span>
       <button type="button" onClick={() => { exit(); qc.clear(); goToTab('dashboard') }}
         className="px-3 py-1 rounded-lg border border-amber-300 hover:bg-amber-100">Back to my own books</button>
     </div>

@@ -28,6 +28,11 @@ export function nomineeStatus(n: Pick<NomineeRow, 'status' | 'opens_at'>, waitDa
   }
 }
 
+/** Which projects a nominee can see. */
+export function scopeText(allProjects: boolean, names: string[]): string {
+  return allProjects ? 'All projects' : names.join(', ')
+}
+
 const TOKEN_KEY = 'ww-nominee-token'
 
 /** The token from a nominee email link, kept across sign-in. */

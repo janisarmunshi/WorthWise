@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepNomineeToken, nomineeStatus, ownerStatus, takeNomineeToken } from '@/lib/nominee'
+import { keepNomineeToken, nomineeStatus, ownerStatus, scopeText, takeNomineeToken } from '@/lib/nominee'
 import { NOMINEE_PERMISSIONS } from '@/lib/store'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
@@ -11,6 +11,10 @@ describe('nominee', () => {
     expect(ownerStatus({ status: 'requested', requested_by: 'inactivity', opens_at: '2026-12-20T10:00:00Z' })).toMatch(/signing in cancels/i)
     expect(nomineeStatus({ status: 'ready', opens_at: null }, 7)).toMatch(/7 days later/)
     expect(nomineeStatus({ status: 'open', opens_at: null }, 1)).toMatch(/read-only/i)
+  })
+  it('describes a nominee scope', () => {
+    expect(scopeText(true, [])).toBe('All projects')
+    expect(scopeText(false, ['India', 'UAE'])).toBe('India, UAE')
   })
   it('keeps the emailed token across sign-in, once', () => {
     const s = mem()

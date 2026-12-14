@@ -815,8 +815,10 @@ export const wwApi = {
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
   listNominees: () => api.get<NomineeRow[]>('/nominees').then((r) => r.data),
-  addNominee: (body: { email: string; wait_days: number; inactivity_days: number | null }) =>
+  addNominee: (body: { email: string; wait_days: number; inactivity_days: number | null; all_projects: boolean; project_ids: string[] }) =>
     api.post<NomineeRow>('/nominees', body).then((r) => r.data),
+  updateNominee: (id: string, body: { all_projects: boolean; project_ids: string[] }) =>
+    api.patch<NomineeRow>(`/nominees/${id}`, body).then((r) => r.data),
   refuseNominee: (id: string) => api.post<NomineeRow>(`/nominees/${id}/refuse`).then((r) => r.data),
   removeNominee: (id: string) => api.delete(`/nominees/${id}`).then(() => undefined),
   myNominations: () => api.get<Nomination[]>('/nominations').then((r) => r.data),
@@ -1057,5 +1059,9 @@ export interface NomineeRow {
   id: string; email: string; status: 'invited' | 'ready' | 'requested' | 'open'
   wait_days: number; inactivity_days: number | null; requested_by: string | null
   opens_at: string | null; opened_at: string | null
+  all_projects: boolean; projects: { id: string; name: string }[]
 }
-export interface Nomination { id: string; org_id: string; org_name: string; status: NomineeRow['status']; wait_days: number; opens_at: string | null }
+export interface Nomination {
+  id: string; org_id: string; org_name: string; status: NomineeRow['status']; wait_days: number; opens_at: string | null
+  all_projects: boolean; project_names: string[]
+}
