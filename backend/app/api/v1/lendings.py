@@ -22,7 +22,7 @@ from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
-from app.services.lending_reminders import lender_for, render, totals
+from app.services.lending_reminders import EMAIL, lender_for, next_stage_on, render, totals
 from app.services.portfolio import money
 
 router = APIRouter(tags=["lendings"])
@@ -65,7 +65,28 @@ async def _entries(ctx: RequestContext, ln: Lending) -> list[LendingEntry]:
 _totals = totals
 
 
-def _read(ln: Lending, entries: list[LendingEntry], today: date) -> LendingRead:
+def _next_reminder_on(ln: Lending, owed: Decimal, today: date, sent: set[tuple[str, int | None]]) -> date | None:
+    if ln.reminder_mode != "auto" or ln.stopped_at is not None or owed <= 0 or ln.due_on is None or not ln.contact_email:
+        return None
+    return next_stage_on(ln.due_on, today, sent)
+
+
+async def _sent_stages(ctx: RequestContext, loans: list[Lending]) -> dict[uuid.UUID, set[tuple[str, int | None]]]:
+    """The automatic email stages already sent for each loan's current due date."""
+    out: dict[uuid.UUID, set[tuple[str, int | None]]] = {ln.id: set() for ln in loans}
+    due = {ln.id: ln.due_on for ln in loans if ln.reminder_mode == "auto" and ln.due_on is not None}
+    if not due:
+        return out
+    rows = (await ctx.db.execute(select(LendingReminder.lending_id, LendingReminder.stage, LendingReminder.overdue_number, LendingReminder.for_due_on).where(
+        LendingReminder.lending_id.in_(list(due)), LendingReminder.how == "auto", LendingReminder.channel == EMAIL, LendingReminder.status == "sent",
+    ))).all()
+    for lid, stage, n, for_due_on in rows:
+        if due.get(lid) == for_due_on:
+            out[lid].add((stage, n))
+    return out
+
+
+def _read(ln: Lending, entries: list[LendingEntry], today: date, sent: set[tuple[str, int | None]] | None = None) -> LendingRead:
     lent, repaid, written, interest = _totals(entries)
     owed = money(lent - repaid - written)
     return LendingRead(
@@ -78,6 +99,7 @@ def _read(ln: Lending, entries: list[LendingEntry], today: date) -> LendingRead:
         stopped=ln.stopped_at is not None,
         stopped_on=ln.stopped_at.astimezone(UTC).date() if ln.stopped_at is not None else None,
         whatsapp_agreed=ln.whatsapp_consent_at is not None, whatsapp_available=bool(settings.whatsapp_enabled),
+        next_reminder_on=_next_reminder_on(ln, owed, today, sent or set()),
     )
 
 
@@ -93,8 +115,9 @@ async def _reminders(ctx: RequestContext, ln: Lending) -> list[LendingReminder]:
 
 async def _detail(ctx: RequestContext, ln: Lending) -> LendingDetail:
     entries = await _entries(ctx, ln)
+    sent = (await _sent_stages(ctx, [ln]))[ln.id]
     return LendingDetail(
-        **_read(ln, entries, _today()).model_dump(),
+        **_read(ln, entries, _today(), sent).model_dump(),
         entries=[LendingEntryRead(id=e.id, on=e.on, kind=e.kind, principal=e.principal, interest=e.interest, note=e.note, transaction_id=e.transaction_id) for e in reversed(entries)],
         documents=[LendingDocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, ln)],
         reminders=[ReminderRead(id=r.id, channel=r.channel, how=r.how, stage=r.stage, overdue_number=r.overdue_number, status=r.status, created_at=r.created_at)
@@ -205,9 +228,10 @@ async def list_lendings(ctx: RequestContext = Depends(VIEW)) -> list[LendingRead
     """Open loans first (overdue at the top), then the ones repaid."""
     today = _today()
     out = []
-    for ln in (await ctx.db.execute(select(Lending).where(Lending.household_id == ctx.household_id))).scalars():
-        if _visible(ctx, ln):
-            out.append(_read(ln, await _entries(ctx, ln), today))
+    loans = [ln for ln in (await ctx.db.execute(select(Lending).where(Lending.household_id == ctx.household_id))).scalars() if _visible(ctx, ln)]
+    sent = await _sent_stages(ctx, loans)
+    for ln in loans:
+        out.append(_read(ln, await _entries(ctx, ln), today, sent[ln.id]))
     out.sort(key=lambda r: (r.closed, not r.overdue, r.due_on or date.max, r.person.lower()))
     return out
 

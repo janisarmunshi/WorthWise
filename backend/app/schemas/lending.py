@@ -124,6 +124,8 @@ class LendingRead(BaseModel):
     stopped_on: date | None = None
     whatsapp_agreed: bool = False
     whatsapp_available: bool = False
+    # the next automatic email, only while automatic reminders can run
+    next_reminder_on: date | None = None
 
 
 class LendingDocumentRead(BaseModel):

@@ -40,3 +40,56 @@ def test_render_mentions_rate_only_when_recorded():
     assert lines[3] == "As agreed, interest is 6% a year."
     assert lines[2] == without.split("\n")[2]  # the amount is untouched by interest
     assert "1,000.00 USD" in with_rate
+
+
+# --- the automatic schedule ------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+from app.services.lending_reminders import current_stage, next_stage_on  # noqa: E402
+
+DUE = date(2026, 12, 20)
+
+
+@pytest.mark.parametrize("today, expected", [
+    (date(2026, 12, 16), None),
+    (date(2026, 12, 17), ("before", None)),
+    (date(2026, 12, 18), None),
+    (date(2026, 12, 20), ("due", None)),
+    (date(2026, 12, 21), None),
+    (date(2026, 12, 26), None),
+    (date(2026, 12, 27), ("overdue", 1)),
+    (date(2026, 12, 30), ("overdue", 1)),
+    (date(2027, 1, 3), ("overdue", 2)),
+    (date(2027, 1, 31), ("overdue", 6)),
+    (date(2027, 2, 6), ("overdue", 6)),
+    (date(2027, 2, 7), None),
+])
+def test_current_stage_table(today, expected):
+    assert current_stage(DUE, today) == expected
+
+
+def test_next_stage_on_skips_sent():
+    assert next_stage_on(DUE, date(2026, 12, 14), set()) == date(2026, 12, 17)
+    assert next_stage_on(DUE, date(2026, 12, 17), set()) == date(2026, 12, 17)
+    assert next_stage_on(DUE, date(2026, 12, 17), {("before", None)}) == DUE
+    assert next_stage_on(DUE, date(2026, 12, 18), set()) == DUE
+    assert next_stage_on(DUE, DUE, {("due", None)}) == date(2026, 12, 27)
+    assert next_stage_on(DUE, date(2026, 12, 28), set()) == date(2027, 1, 3)
+    assert next_stage_on(DUE, date(2027, 1, 31), {("overdue", 6)}) is None
+    assert next_stage_on(DUE, date(2027, 2, 1), set()) is None
+
+
+def test_mail_headers_carry_the_lender(monkeypatch):
+    from app.core.config import settings
+    from app.services.mailer import _build
+
+    monkeypatch.setattr(settings, "smtp_from", "mail@worthwise.test")
+    plain = _build("b@example.com", "Hi", "Body")
+    assert plain["Reply-To"] is None
+    assert plain["From"] == "mail@worthwise.test"
+    msg = _build("b@example.com", "Hi", "Body", reply_to="asha@example.com", from_name="Asha Rao via WorthWise")
+    assert msg["Reply-To"] == "asha@example.com"
+    assert msg["From"] == "Asha Rao via WorthWise <mail@worthwise.test>"
+    assert msg["To"] == "b@example.com" and msg["Subject"] == "Hi"
+    assert msg.get_content().strip() == "Body"

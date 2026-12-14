@@ -5,20 +5,24 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.core import db as core_db
 from app.core.config import settings
 from app.core.crypto import derive_key
 from app.models.enums import MemberStatus
-from app.models.household import HouseholdMember
-from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingEntry
+from app.models.household import Household, HouseholdMember
+from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingEntry, LendingReminder
 from app.models.user import AppUser
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -154,3 +158,179 @@ async def find_by_token(token: str) -> Lending | None:
             return None
         s.expunge(ln)
         return ln
+
+
+# --- the automatic email schedule ------------------------------------------------------------
+
+SEND_FROM_HOUR = 9  # the lender's local time; the household digest's reminders.SEND_FROM_HOUR is 7
+BEFORE_DAYS = 3
+OVERDUE_EVERY_DAYS = 7
+OVERDUE_CAP = 6
+EMAIL = "email"
+
+Stage = tuple[str, int | None]
+
+
+def current_stage(due_on: date, today: date) -> Stage | None:
+    """The stage that is due today. An overdue stage stays current for its whole week, so a run missed
+    on its first day still sends it (once); a stage before the latest one is never sent late."""
+    if today == due_on - timedelta(days=BEFORE_DAYS):
+        return ("before", None)
+    if today == due_on:
+        return ("due", None)
+    n = (today - due_on).days // OVERDUE_EVERY_DAYS
+    if 1 <= n <= OVERDUE_CAP:
+        return ("overdue", n)
+    return None
+
+
+def _stage_dates(due_on: date):
+    yield due_on - timedelta(days=BEFORE_DAYS), ("before", None)
+    yield due_on, ("due", None)
+    for n in range(1, OVERDUE_CAP + 1):
+        yield due_on + timedelta(days=OVERDUE_EVERY_DAYS * n), ("overdue", n)
+
+
+def next_stage_on(due_on: date, today: date, sent: set[Stage]) -> date | None:
+    """The earliest stage date at or after today whose stage has not been sent."""
+    return next((d for d, stage in _stage_dates(due_on) if d >= today and stage not in sent), None)
+
+
+def auto_footer(ln: Lending, lender_name: str) -> str:
+    link = borrower_link(ln.id, ln.borrower_link_version or 0)
+    return f"\n--\nStop these reminders: {link}\nSent by WorthWise for {lender_name}"
+
+
+@dataclass
+class _Due:
+    household_id: uuid.UUID
+    lending_id: uuid.UUID
+    user_id: uuid.UUID
+    to: str
+    lender: Lender
+    stage: str
+    overdue_number: int | None
+    due_on: date
+    today: date
+    person: str
+    owed: Decimal
+    currency: str
+    interest_rate: Decimal | None
+    footer: str
+    retry_id: uuid.UUID | None
+
+
+async def _existing(session, ln: Lending, stage: str, overdue_number: int | None) -> LendingReminder | None:
+    """The automatic email row for this stage of this due date, if one was written."""
+    return (await session.execute(select(LendingReminder).where(
+        LendingReminder.lending_id == ln.id, LendingReminder.how == "auto", LendingReminder.channel == EMAIL,
+        LendingReminder.stage == stage, func.coalesce(LendingReminder.overdue_number, 0) == (overdue_number or 0),
+        LendingReminder.for_due_on == ln.due_on,
+    ).limit(1))).scalars().first()
+
+
+async def _plan(now: datetime) -> list[_Due]:
+    from app.services.reminders import _local_now
+
+    plan: list[_Due] = []
+    async with core_db.system_session() as s:
+        loans = list((await s.execute(
+            select(Lending).join(Household, Household.id == Lending.household_id).where(
+                Lending.reminder_mode == "auto", Lending.due_on.is_not(None), Lending.stopped_at.is_(None),
+                Lending.contact_email.is_not(None), Lending.contact_email != "", Household.is_active.is_(True),
+            )
+        )).scalars())
+        owed = await owed_for(s, [ln.id for ln in loans])
+        for ln in loans:
+            if owed[ln.id] <= 0:
+                continue
+            lender = await lender_for(s, ln)
+            if lender.user_id is None:  # nobody left to send on behalf of
+                log.warning("borrower reminder skipped, no lender: lending %s", ln.id)
+                continue
+            local = _local_now(now, lender.time_zone)
+            if local.hour < SEND_FROM_HOUR:
+                continue
+            today = local.date()
+            stage = current_stage(ln.due_on, today)
+            if stage is None:
+                continue
+            row = await _existing(s, ln, *stage)
+            retry_id = None
+            if row is not None:
+                # sent is done; a failure is tried again only on the local day it happened
+                if row.status != "failed" or _local_now(row.created_at, lender.time_zone).date() < today:
+                    continue
+                retry_id = row.id
+            plan.append(_Due(
+                household_id=ln.household_id, lending_id=ln.id, user_id=lender.user_id, to=ln.contact_email, lender=lender,
+                stage=stage[0], overdue_number=stage[1], due_on=ln.due_on, today=today, person=ln.person, owed=owed[ln.id],
+                currency=ln.currency, interest_rate=ln.interest_rate, footer=auto_footer(ln, lender.name), retry_id=retry_id,
+            ))
+    return plan
+
+
+async def _claim(d: _Due, now: datetime) -> uuid.UUID | None:
+    """Write (or flip back) the row as sent before anything goes out; None when another run has it."""
+    from app.services.nominees import scoped_session
+
+    session = await scoped_session(d.household_id, d.user_id)
+    try:
+        if d.retry_id is not None:
+            done = await session.execute(
+                update(LendingReminder).where(LendingReminder.id == d.retry_id, LendingReminder.status == "failed")
+                .values(status="sent", error=None)
+            )
+            if done.rowcount != 1:
+                await session.rollback()
+                return None
+            await session.commit()
+            return d.retry_id
+        row_id = uuid.uuid4()
+        session.add(LendingReminder(
+            id=row_id, household_id=d.household_id, lending_id=d.lending_id, channel=EMAIL, how="auto", stage=d.stage,
+            overdue_number=d.overdue_number, status="sent", for_due_on=d.due_on, created_at=now,
+        ))
+        try:
+            await session.commit()
+        except IntegrityError:  # a parallel run already took this stage
+            await session.rollback()
+            return None
+        return row_id
+    finally:
+        await session.close()
+
+
+async def _mark_failed(d: _Due, row_id: uuid.UUID, exc: Exception) -> None:
+    from app.services.nominees import scoped_session
+
+    session = await scoped_session(d.household_id, d.user_id)
+    try:
+        await session.execute(update(LendingReminder).where(LendingReminder.id == row_id).values(status="failed", error=str(exc)[:300]))
+        await session.commit()
+    finally:
+        await session.close()
+
+
+async def run_lending_reminders(now: datetime | None = None) -> int:
+    """Email each borrower on automatic reminders the stage due today, once; returns how many went out."""
+    from app.services import mailer
+
+    now = now or datetime.now(UTC)
+    sent = 0
+    for d in await _plan(now):
+        try:
+            row_id = await _claim(d, now)
+            if row_id is None:
+                continue
+            try:
+                msg = render(d.person, d.owed, d.currency, d.due_on, d.today, d.lender.name, d.interest_rate, footer=d.footer)
+                mailer.send(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via WorthWise")
+            except Exception as exc:  # noqa: BLE001 - building or queueing failed; recorded, retried today only
+                log.warning("borrower reminder for lending %s failed: %s", d.lending_id, exc)
+                await _mark_failed(d, row_id, exc)
+                continue
+            sent += 1
+        except Exception:  # noqa: BLE001 - one loan must not stop the rest
+            log.exception("borrower reminder failed for lending %s", d.lending_id)
+    return sent
