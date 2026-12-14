@@ -15,13 +15,14 @@ from app.api.v1.holdings import _account
 from app.core.config import settings
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
-from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingDocument, LendingEntry
+from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingDocument, LendingEntry, LendingReminder
 from app.models.project import Project
-from app.schemas.lending import LendingDetail, LendingDocumentRead, LendingEntryIn, LendingEntryRead, LendingIn, LendingRead, LendingUpdate
+from app.schemas.lending import LendingDetail, LendingDocumentRead, LendingEntryIn, LendingEntryRead, LendingIn, LendingRead, LendingUpdate, PreparedIn, PreparedOut, ReminderRead
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
+from app.services.lending_reminders import lender_for, render
 from app.services.portfolio import money
 
 router = APIRouter(tags=["lendings"])
@@ -31,6 +32,7 @@ INTEREST_ACCOUNT = "Interest on money lent"
 WRITE_OFF_ACCOUNT = "Money lent not repaid"
 ZERO = Decimal(0)
 MAX_DOCUMENTS = 20
+MAX_HISTORY = 50
 
 
 def _today() -> date:
@@ -89,12 +91,20 @@ async def _documents(ctx: RequestContext, ln: Lending) -> list[LendingDocument]:
     return list((await ctx.db.execute(select(LendingDocument).where(LendingDocument.lending_id == ln.id).order_by(LendingDocument.created_at))).scalars())
 
 
+async def _reminders(ctx: RequestContext, ln: Lending) -> list[LendingReminder]:
+    return list((await ctx.db.execute(
+        select(LendingReminder).where(LendingReminder.lending_id == ln.id).order_by(LendingReminder.created_at.desc(), LendingReminder.id).limit(MAX_HISTORY)
+    )).scalars())
+
+
 async def _detail(ctx: RequestContext, ln: Lending) -> LendingDetail:
     entries = await _entries(ctx, ln)
     return LendingDetail(
         **_read(ln, entries, _today()).model_dump(),
         entries=[LendingEntryRead(id=e.id, on=e.on, kind=e.kind, principal=e.principal, interest=e.interest, note=e.note, transaction_id=e.transaction_id) for e in reversed(entries)],
         documents=[LendingDocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, ln)],
+        reminders=[ReminderRead(id=r.id, channel=r.channel, how=r.how, stage=r.stage, overdue_number=r.overdue_number, status=r.status, created_at=r.created_at)
+                   for r in await _reminders(ctx, ln)],
     )
 
 
@@ -294,3 +304,34 @@ async def delete_document(lending_id: uuid.UUID, doc_id: uuid.UUID, ctx: Request
     if path is not None:
         path.unlink(missing_ok=True)
     return await _detail(ctx, ln)
+
+
+# --- reminders the owner sends by hand -----------------------------------------------------------
+
+
+@router.post("/lendings/{lending_id}/reminders/prepared", response_model=PreparedOut)
+async def prepare_reminder(lending_id: uuid.UUID, payload: PreparedIn, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> PreparedOut:
+    """The wording for a reminder the owner sends from their own phone or mail. It is noted once per channel per day."""
+    ln = await _get(ctx, lending_id)
+    ctx.require_project_write(ln.project_id)
+    today = _today()
+    lent, repaid, written, _ = _totals(await _entries(ctx, ln))
+    owed = money(lent - repaid - written)
+    if owed <= 0:
+        raise _422("this loan is settled")
+    if payload.channel == "whatsapp" and not ln.contact_phone:
+        raise _422("add the borrower's mobile first")
+    lender = await lender_for(ctx.db, ln)
+    msg = render(ln.person, owed, ln.currency, ln.due_on, today, lender.name, ln.interest_rate)
+    # "per day" is judged against _today(), the same clock the rest of this module uses
+    already = any(
+        r.how == "manual" and r.channel == payload.channel and r.created_at.astimezone(UTC).date() == today
+        for r in await _reminders(ctx, ln)
+    )
+    if not already:
+        ctx.db.add(LendingReminder(
+            household_id=ctx.household_id, lending_id=ln.id, channel=payload.channel, how="manual", status="prepared",
+            stage="due" if ln.due_on is None or today <= ln.due_on else "overdue", overdue_number=None, for_due_on=ln.due_on or ln.lent_on,
+        ))
+        await ctx.db.flush()
+    return PreparedOut(subject=msg.subject, text=msg.text)

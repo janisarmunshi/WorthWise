@@ -1,7 +1,7 @@
 """Money lent: contacts, proof documents and reminders (schema and models)."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select, update
 
@@ -147,3 +147,110 @@ async def test_reading_contacts_needs_only_view(env, mails):  # noqa: F811
     assert r.json()["contact_phone"] == "+442079460958"
     r = await client.patch(f"{API}/lendings/{lid}", json={"contact_phone": "+442079460000"}, headers=view)
     assert r.status_code == 403
+
+
+# --- Task 4: the prepared message -----------------------------------------------------------------
+
+
+async def _rows(sys_sessions, lid):
+    from app.models.lending import LendingReminder
+
+    async with sys_sessions() as s:
+        return list((await s.execute(select(LendingReminder).where(LendingReminder.lending_id == uuid.UUID(lid)))).scalars())
+
+
+def _today_utc(monkeypatch):
+    from app.api.v1 import lendings as lendings_api
+
+    today = datetime.now(UTC).date()
+    monkeypatch.setattr(lendings_api, "_today", lambda: today)
+    return today
+
+
+async def test_prepared_records_one_row_per_channel_per_day(env, monkeypatch):
+    client, sys_sessions, _ = env
+    today = _today_utc(monkeypatch)
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b, contact_phone="+442079460958", due_on=str(today.replace(year=today.year + 1)))
+    url = f"{API}/lendings/{ln['id']}/reminders/prepared"
+    for _ in range(2):
+        r = await client.post(url, json={"channel": "email"}, headers=own)
+        assert r.status_code == 200, r.text
+        assert "Hello Ravi" in r.json()["text"] and "1,000.00 USD" in r.json()["text"]
+        assert r.json()["subject"].startswith("A reminder about the money from ")
+    rows = await _rows(sys_sessions, ln["id"])
+    assert [(x.channel, x.how, x.status, x.stage, x.overdue_number) for x in rows] == [("email", "manual", "prepared", "due", None)]
+    assert rows[0].for_due_on == today.replace(year=today.year + 1)
+
+    r = await client.post(url, json={"channel": "whatsapp"}, headers=own)
+    assert r.status_code == 200, r.text
+    rows = await _rows(sys_sessions, ln["id"])
+    assert sorted(x.channel for x in rows) == ["email", "whatsapp"]
+
+    got = (await client.get(f"{API}/lendings/{ln['id']}", headers=own)).json()
+    assert {x["channel"] for x in got["reminders"]} == {"email", "whatsapp"}
+    assert all(x["how"] == "manual" and x["status"] == "prepared" for x in got["reminders"])
+
+    # a later day starts a new row
+    from app.api.v1 import lendings as lendings_api
+
+    monkeypatch.setattr(lendings_api, "_today", lambda: today.replace(year=today.year + 1))
+    assert (await client.post(url, json={"channel": "email"}, headers=own)).status_code == 200
+    assert len([x for x in await _rows(sys_sessions, ln["id"]) if x.channel == "email"]) == 2
+
+
+async def test_prepared_overdue_and_no_due_date_rows(env, monkeypatch):
+    client, sys_sessions, _ = env
+    today = _today_utc(monkeypatch)
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    late = await _lend(client, own, b, due_on="2026-06-10")
+    r = await client.post(f"{API}/lendings/{late['id']}/reminders/prepared", json={"channel": "email"}, headers=own)
+    assert "was due on 10 Jun 2026 and is still outstanding" in r.json()["text"]
+    row = (await _rows(sys_sessions, late["id"]))[0]
+    assert (row.stage, row.overdue_number, row.for_due_on) == ("overdue", None, date(2026, 6, 10))
+    none = await _lend(client, own, b)
+    r = await client.post(f"{API}/lendings/{none['id']}/reminders/prepared", json={"channel": "email"}, headers=own)
+    assert "is still outstanding" in r.json()["text"]
+    row = (await _rows(sys_sessions, none["id"]))[0]
+    assert (row.stage, row.for_due_on) == ("due", date(2026, 6, 1))
+    assert today  # patched day in use
+
+
+async def test_prepared_refused_when_settled_or_no_contact(env, monkeypatch):
+    client, _, _ = env
+    _today_utc(monkeypatch)
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b)
+    url = f"{API}/lendings/{ln['id']}/reminders/prepared"
+    r = await client.post(url, json={"channel": "whatsapp"}, headers=own)
+    assert r.status_code == 422 and r.json()["detail"] == "add the borrower's mobile first"
+    r = await client.post(f"{API}/lendings/{ln['id']}/entries", json={"kind": "write_off", "on": "2026-06-02", "principal": "1000"}, headers=own)
+    assert r.status_code == 201, r.text
+    r = await client.post(url, json={"channel": "email"}, headers=own)
+    assert r.status_code == 422 and r.json()["detail"] == "this loan is settled"
+    r = await client.post(url, json={"channel": "sms"}, headers=own)
+    assert r.status_code == 422
+
+
+async def test_lender_falls_back_to_first_owner(env, monkeypatch):
+    from app.models.user import AppUser
+
+    client, sys_sessions, _ = env
+    _today_utc(monkeypatch)
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b)
+    lid = uuid.UUID(ln["id"])
+    async with sys_sessions() as s:
+        created_by = (await s.execute(select(Lending.created_by).where(Lending.id == lid))).scalar_one()
+        u = (await s.execute(select(AppUser).where(AppUser.id == created_by))).scalar_one()
+        who = u.display_name or u.email
+        await s.execute(update(Lending).where(Lending.id == lid).values(created_by=None))
+        await s.commit()
+    r = await client.post(f"{API}/lendings/{lid}/reminders/prepared", json={"channel": "email"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert r.json()["subject"] == f"A reminder about the money from {who}"
+    assert r.json()["text"].endswith(f"Thank you,\n{who}")

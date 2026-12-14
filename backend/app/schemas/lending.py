@@ -134,6 +134,26 @@ class LendingDocumentRead(BaseModel):
     created_at: datetime
 
 
+class ReminderRead(BaseModel):
+    id: uuid.UUID
+    channel: str
+    how: str
+    stage: str
+    overdue_number: int | None
+    status: str
+    created_at: datetime
+
+
+class PreparedIn(BaseModel):
+    channel: Literal["email", "whatsapp"]
+
+
+class PreparedOut(BaseModel):
+    subject: str
+    text: str
+
+
 class LendingDetail(LendingRead):
     entries: list[LendingEntryRead]
     documents: list[LendingDocumentRead] = []
+    reminders: list[ReminderRead] = []
