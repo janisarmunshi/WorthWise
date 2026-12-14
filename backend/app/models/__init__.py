@@ -16,7 +16,7 @@ from app.models.household import (
 )
 from app.models.goal import Goal
 from app.models.member_invite import MemberInviteAccess
-from app.models.nominee import Nominee
+from app.models.nominee import Nominee, NomineeProject
 from app.models.reminder import ReminderPref
 from app.models.holding import Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.lending import Lending, LendingEntry
@@ -58,6 +58,7 @@ __all__ = [
     "Vault",
     "MemberInviteAccess",
     "Nominee",
+    "NomineeProject",
     "ReminderPref",
     "HoldingDocument",
     "Lending",

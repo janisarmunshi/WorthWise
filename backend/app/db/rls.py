@@ -46,6 +46,7 @@ HOUSEHOLD_SCOPED_TABLES = [
     "goal",
     "member_invite_access",
     "nominee",
+    "nominee_project",
     "reminder_pref",
     "holding_document",
     "lending",

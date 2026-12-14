@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, get_context
-from app.models.nominee import INACTIVITY_DAYS, WAIT_DAYS, Nominee
+from app.models.nominee import INACTIVITY_DAYS, WAIT_DAYS, Nominee, NomineeProject
+from app.models.project import Project
 from app.services import nominees as svc
 
 router = APIRouter(tags=["nominees"])
@@ -46,6 +47,11 @@ class NomineeIn(BaseModel):
         return v
 
 
+class ProjectRef(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class NomineeRead(BaseModel):
     id: uuid.UUID
     email: str
@@ -55,6 +61,8 @@ class NomineeRead(BaseModel):
     requested_by: str | None
     opens_at: datetime | None
     opened_at: datetime | None
+    all_projects: bool
+    projects: list[ProjectRef]
 
 
 class NominationRead(BaseModel):
@@ -70,10 +78,19 @@ class AcceptIn(BaseModel):
     token: str = Field(min_length=10, max_length=200)
 
 
-def _read(n: Nominee) -> NomineeRead:
+async def _read(ctx: RequestContext, n: Nominee) -> NomineeRead:
+    refs = (
+        await ctx.db.execute(
+            select(Project.id, Project.name)
+            .join(NomineeProject, NomineeProject.project_id == Project.id)
+            .where(NomineeProject.nominee_id == n.id)
+            .order_by(Project.name)
+        )
+    ).all()
     return NomineeRead(
         id=n.id, email=n.email, status=n.status, wait_days=n.wait_days, inactivity_days=n.inactivity_days,
         requested_by=n.requested_by, opens_at=n.opens_at, opened_at=n.opened_at,
+        all_projects=n.all_projects, projects=[ProjectRef(id=i, name=name) for i, name in refs],
     )
 
 
@@ -97,7 +114,7 @@ async def _get(ctx: RequestContext, nominee_id: uuid.UUID) -> Nominee:
 async def list_nominees(ctx: RequestContext = Depends(get_context)) -> list[NomineeRead]:
     _owner(ctx)
     rows = (await ctx.db.execute(select(Nominee).where(Nominee.household_id == ctx.household_id).order_by(Nominee.email))).scalars()
-    return [_read(n) for n in rows]
+    return [await _read(ctx, n) for n in rows]
 
 
 @router.post("/nominees", response_model=NomineeRead, status_code=status.HTTP_201_CREATED)
@@ -119,7 +136,7 @@ async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_cont
     await ctx.db.flush()
     org = await svc.household_name(ctx.household_id)
     svc.mail_nomination(payload.email, org, ctx.user.display_name or ctx.user.email or "The owner", raw, payload.wait_days)
-    return _read(n)
+    return await _read(ctx, n)
 
 
 @router.post("/nominees/{nominee_id}/refuse", response_model=NomineeRead)
@@ -132,7 +149,7 @@ async def refuse(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_contex
     n.status, n.opens_at, n.requested_at, n.requested_by, n.opened_at = "ready", None, None, None, None
     await ctx.db.flush()
     svc.mail_refused(n.email, await svc.household_name(ctx.household_id))
-    return _read(n)
+    return await _read(ctx, n)
 
 
 @router.delete("/nominees/{nominee_id}", status_code=status.HTTP_204_NO_CONTENT)

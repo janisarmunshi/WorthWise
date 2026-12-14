@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, true
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
@@ -36,3 +36,17 @@ class Nominee(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True)
+    # true: every project; false: only the projects listed in ``projects``
+    all_projects: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    projects: Mapped[list[NomineeProject]] = relationship(lazy="selectin", cascade="all, delete-orphan")
+
+
+class NomineeProject(Base, UUIDPrimaryKeyMixin):
+    """A project a nominee may see when they do not have all projects."""
+
+    __tablename__ = "nominee_project"
+    __table_args__ = (UniqueConstraint("nominee_id", "project_id"),)
+
+    household_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("household.id", ondelete="CASCADE"), nullable=False)
+    nominee_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("nominee.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("project.id", ondelete="CASCADE"), nullable=False, index=True)

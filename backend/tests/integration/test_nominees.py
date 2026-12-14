@@ -175,3 +175,11 @@ async def test_header_for_an_organization_you_are_not_nominee_of(env, mails):
     stranger = auth(signed(f"str-{uuid.uuid4().hex[:6]}", org_id=uuid.uuid4(), org_role="owner", permissions=OWNER))
     assert (await client.get(f"{API}/projects", headers={**stranger, "X-Nominee-For": str(org)})).status_code == 403
     assert (await client.get(f"{API}/projects", headers={**stranger, "X-Nominee-For": str(uuid.uuid4())})).status_code == 403
+
+
+async def test_existing_nominee_defaults_to_all_projects(env, mails):
+    client, _, _ = env
+    org, _, own, nom_sub, nom, *_ = await _world(client)
+    nominee_id, _ = await _nominate(client, own, nom, nom_sub, mails)
+    row = next(n for n in (await client.get(f"{API}/nominees", headers=own)).json() if n["id"] == nominee_id)
+    assert row["all_projects"] is True and row["projects"] == []
