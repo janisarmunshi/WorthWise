@@ -770,6 +770,8 @@ export const wwApi = {
   myNominations: () => api.get<Nomination[]>('/nominations').then((r) => r.data),
   acceptNomination: (token: string) => api.post<Nomination>('/nominations/accept', { token }).then((r) => r.data),
   requestNomineeAccess: (id: string) => api.post<Nomination>(`/nominations/${id}/request`).then((r) => r.data),
+  myReminders: () => api.get<{ days_before: number; default: boolean }>('/me/reminders').then((r) => r.data),
+  setMyReminders: (days_before: number) => api.put<{ days_before: number; default: boolean }>('/me/reminders', { days_before }).then((r) => r.data),
   myReferral: () => api.get<{ code: string; link: string; joined: number }>('/me/referral').then((r) => r.data),
   recordReferrer: (code: string) => api.post('/me/referred-by', { code }).then(() => undefined),
   recordSignupSource: (source: string) => api.post('/me/signup-source', { source }).then(() => undefined),

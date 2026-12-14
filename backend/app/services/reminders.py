@@ -1,0 +1,174 @@
+"""Daily email digest of bills, subscriptions, salaries and loan instalments coming up.
+
+Runs from the 15-minute timer. Each person gets at most one digest a day per organization, in their own
+morning, covering what falls due within the number of days they chose (owners and admins default to 3,
+everyone else to off), and only for projects they can see.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import select
+
+from app.core import db as core_db
+from app.core.config import settings
+from app.models.enums import MemberStatus, ProjectAccessLevel
+from app.models.household import Household, HouseholdMember, MemberProjectAccess
+from app.models.loan import Loan, LoanInstallment
+from app.models.project import Project
+from app.models.recurring_entry import RecurringEntry
+from app.models.reminder import DEFAULT_FOR_MANAGERS, ReminderPref
+from app.models.user import AppUser
+from app.services import mailer
+
+SEND_FROM_HOUR = 7  # local time
+MANAGER_ROLES = {"owner", "admin"}
+
+
+@dataclass(frozen=True)
+class Due:
+    day: date
+    title: str
+    amount: Decimal | None
+    currency: str
+    project_id: uuid.UUID
+    project: str
+
+
+def _local_now(now: datetime, tz: str | None) -> datetime:
+    try:
+        return now.astimezone(ZoneInfo(tz)) if tz else now.astimezone(UTC)
+    except ZoneInfoNotFoundError:
+        return now.astimezone(UTC)
+
+
+def entry_amount(lines: list[dict]) -> Decimal | None:
+    """What a repeating entry moves: the sum of its debit lines (None when amounts are left blank)."""
+    total = Decimal("0")
+    for ln in lines or []:
+        if ln.get("direction") == "debit":
+            if ln.get("amount") in (None, ""):
+                return None
+            total += Decimal(str(ln["amount"]))
+    return total or None
+
+
+def days_for(pref: ReminderPref | None, role: str) -> int:
+    if pref is not None and pref.days_before is not None:
+        return pref.days_before
+    return DEFAULT_FOR_MANAGERS if role in MANAGER_ROLES else 0
+
+
+def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
+    subject = f"Coming up in {org}: {len(items)} item{'s' if len(items) != 1 else ''} in the next {days} day{'s' if days != 1 else ''}"
+    lines = []
+    for d in sorted(items, key=lambda x: (x.day, x.title)):
+        money = f"{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
+        lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {money}")
+    body = (
+        f"Here is what falls due in {org} over the next {days} day(s):\n\n" + "\n".join(lines)
+        + f"\n\nOpen WorthWise: {settings.frontend_base_url}\n\n"
+        "You get this because email reminders are on in your Profile. You can change how far ahead, or turn them off, there."
+    )
+    return subject, body
+
+
+async def _due_items(s, household_id: uuid.UUID, start: date, end: date, projects: dict[uuid.UUID, str]) -> list[Due]:
+    items: list[Due] = []
+    rec = (
+        await s.execute(
+            select(RecurringEntry).where(
+                RecurringEntry.household_id == household_id, RecurringEntry.active.is_(True),
+                RecurringEntry.next_due >= start, RecurringEntry.next_due <= end,
+            )
+        )
+    ).scalars()
+    for e in rec:
+        items.append(Due(e.next_due, e.name, entry_amount(e.lines), e.currency, e.project_id, projects.get(e.project_id, "")))
+    inst = (
+        await s.execute(
+            select(LoanInstallment, Loan)
+            .join(Loan, Loan.id == LoanInstallment.loan_id)
+            .where(
+                LoanInstallment.household_id == household_id, LoanInstallment.status == "scheduled",
+                Loan.active.is_(True), LoanInstallment.due_date >= start, LoanInstallment.due_date <= end,
+            )
+        )
+    ).all()
+    for i, loan in inst:
+        items.append(Due(i.due_date, f"{loan.name}, instalment {i.number}", i.principal + i.interest, loan.currency,
+                         loan.project_id, projects.get(loan.project_id, "")))
+    return items
+
+
+async def run_reminders(now: datetime | None = None) -> int:
+    """Send today's digests that are due; returns how many emails went out."""
+    from app.services.nominees import scoped_session  # same scoped-session helper
+
+    now = now or datetime.now(UTC)
+    sent = 0
+    async with core_db.system_session() as s:
+        rows = (
+            await s.execute(
+                select(HouseholdMember, AppUser, Household.name)
+                .join(AppUser, AppUser.id == HouseholdMember.user_id)
+                .join(Household, Household.id == HouseholdMember.household_id)
+                .where(HouseholdMember.status == MemberStatus.active, Household.is_active.is_(True), AppUser.email.is_not(None))
+            )
+        ).all()
+        prefs = {(p.household_id, p.user_id): p for p in (await s.execute(select(ReminderPref))).scalars()}
+        plan: list[tuple[uuid.UUID, uuid.UUID, str, str, date, list[Due], int]] = []
+        project_names: dict[uuid.UUID, dict[uuid.UUID, str]] = {}
+        for member, user, org in rows:
+            pref = prefs.get((member.household_id, user.id))
+            days = days_for(pref, member.org_role)
+            if days <= 0:
+                continue
+            local = _local_now(now, user.time_zone)
+            today = local.date()
+            if local.hour < SEND_FROM_HOUR or (pref and pref.last_sent_on and pref.last_sent_on >= today):
+                continue
+            if member.household_id not in project_names:
+                project_names[member.household_id] = {
+                    p.id: p.name for p in (await s.execute(select(Project).where(Project.household_id == member.household_id))).scalars()
+                }
+            items = await _due_items(s, member.household_id, today, today + timedelta(days=days), project_names[member.household_id])
+            if member.org_role not in MANAGER_ROLES:
+                allowed = set(
+                    (
+                        await s.execute(
+                            select(MemberProjectAccess.project_id).where(
+                                MemberProjectAccess.member_id == member.id,
+                                MemberProjectAccess.access_level != ProjectAccessLevel.none,
+                            )
+                        )
+                    ).scalars()
+                )
+                items = [i for i in items if i.project_id in allowed]
+            plan.append((member.household_id, user.id, user.email, org, today, items, days))
+
+    for household_id, user_id, email, org, today, items, days in plan:
+        if items:
+            subject, body = render(org, items, days)
+            mailer.send(email, subject, body)
+            sent += 1
+        session = await scoped_session(household_id, user_id)
+        try:
+            pref = (
+                await session.execute(
+                    select(ReminderPref).where(ReminderPref.household_id == household_id, ReminderPref.user_id == user_id)
+                )
+            ).scalar_one_or_none()
+            if pref is None:
+                pref = ReminderPref(household_id=household_id, user_id=user_id, days_before=None)
+                session.add(pref)
+            pref.last_sent_on = today
+            await session.commit()
+        finally:
+            await session.close()
+    return sent

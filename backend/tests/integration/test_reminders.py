@@ -1,0 +1,102 @@
+"""Daily email digest of what falls due: who gets it, what is in it, and how often.
+
+Opt-in via ``WW_TEST_DATABASE_URL`` (see conftest).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app.services import mailer
+from app.services.reminders import entry_amount, run_reminders
+from tests.integration.helpers import API, TEST_DB_URL, auth, set_org_currency, signed
+
+pytestmark = pytest.mark.skipif(
+    not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
+)
+
+OWNER = ["project.manage", "transaction.create", "account.manage", "report.view", "member.manage", "budget.manage", "transaction.view_shadow"]
+MORNING = datetime.now(UTC).replace(hour=8, minute=0, second=0, microsecond=0)
+
+
+@pytest.fixture
+def mails(monkeypatch):
+    sent: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(mailer, "send", lambda to, subject, body: sent.append((to, subject, body)))
+    return sent
+
+
+async def _org_with_bill(client, *, due_in: int = 2):
+    org = uuid.uuid4()
+    sub = f"rem-{uuid.uuid4().hex[:6]}"
+    own = auth(signed(sub, org_id=org, org_role="owner", permissions=OWNER))
+    await set_org_currency(client, own)
+    home = (await client.post(f"{API}/projects", json={"name": "Home"}, headers=own)).json()["id"]
+    shop = (await client.post(f"{API}/projects", json={"name": "Shop"}, headers=own)).json()["id"]
+    codes = {a["code"]: a["id"] for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    for name, project in (("Rent", home), ("Shop electricity", shop)):
+        r = await client.post(f"{API}/recurring", headers=own, json={
+            "name": name, "project_id": project, "currency": "INR", "kind": "bill", "frequency": "monthly",
+            "start_date": (MORNING.date() + timedelta(days=due_in)).isoformat(),
+            "lines": [{"account_id": codes["5100"], "direction": "debit", "amount": "1200"},
+                      {"account_id": codes["1110"], "direction": "credit", "amount": "1200"}],
+        })
+        assert r.status_code == 201, r.text
+    return org, sub, own, home, shop
+
+
+def test_entry_amount_sums_debits():
+    assert str(entry_amount([{"direction": "debit", "amount": "10"}, {"direction": "credit", "amount": "10"}])) == "10"
+    assert entry_amount([{"direction": "debit", "amount": None}]) is None
+
+
+async def test_owner_gets_one_digest_a_day(env, mails):
+    client, _, _ = env
+    _org, sub, *_ = await _org_with_bill(client)
+    await run_reminders(MORNING)
+    mine = [m for m in mails if m[0] == f"{sub}@example.com"]
+    assert len(mine) == 1
+    assert "Rent" in mine[0][2] and "Shop electricity" in mine[0][2] and "1,200.00" in mine[0][2]
+    await run_reminders(MORNING + timedelta(hours=3))
+    assert len([m for m in mails if m[0] == f"{sub}@example.com"]) == 1
+
+
+async def test_nothing_before_the_morning_or_outside_the_window(env, mails):
+    client, _, _ = env
+    _org, sub, *_ = await _org_with_bill(client, due_in=6)
+    await run_reminders(MORNING.replace(hour=5))
+    assert not [m for m in mails if m[0] == f"{sub}@example.com"]
+    await run_reminders(MORNING)  # 6 days away, default window is 3
+    assert not [m for m in mails if m[0] == f"{sub}@example.com"]
+
+
+async def test_turning_reminders_off_and_a_longer_window(env, mails):
+    client, _, _ = env
+    _org, sub, own, *_ = await _org_with_bill(client, due_in=6)
+    r = await client.put(f"{API}/me/reminders", json={"days_before": 7}, headers=own)
+    assert r.status_code == 200 and r.json() == {"days_before": 7, "default": False}
+    await run_reminders(MORNING)
+    assert len([m for m in mails if m[0] == f"{sub}@example.com"]) == 1
+    await client.put(f"{API}/me/reminders", json={"days_before": 0}, headers=own)
+    await run_reminders(MORNING + timedelta(days=1))
+    assert len([m for m in mails if m[0] == f"{sub}@example.com"]) == 1
+    assert (await client.put(f"{API}/me/reminders", json={"days_before": 5}, headers=own)).status_code == 422
+
+
+async def test_members_hear_only_about_their_projects(env, mails):
+    client, _, _ = env
+    org, _sub, own, home, _shop = await _org_with_bill(client)
+    msub = f"mem-{uuid.uuid4().hex[:6]}"
+    mem = auth(signed(msub, org_id=org, org_role="member", permissions=["transaction.create", "report.view"]))
+    assert (await client.get(f"{API}/me/reminders", headers=mem)).json() == {"days_before": 0, "default": True}
+    await client.get(f"{API}/me", headers=mem)
+    r = await client.patch(f"{API}/members/{msub}/access", headers=own,
+                           json={"project_access": [{"project_id": home, "access_level": "editor"}]})
+    assert r.status_code == 200, r.text
+    await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=mem)
+    await run_reminders(MORNING)
+    body = next(b for to, _s, b in mails if to == f"{msub}@example.com")
+    assert "Rent" in body and "Shop electricity" not in body

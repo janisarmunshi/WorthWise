@@ -123,6 +123,11 @@ async def run_forever() -> None:
             changed = await run_due()
             if changed:
                 log.info("nominee access updates: %s", changed)
+            from app.services.reminders import run_reminders
+
+            sent = await run_reminders()
+            if sent:
+                log.info("reminder emails sent: %s", sent)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001

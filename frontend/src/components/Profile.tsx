@@ -6,6 +6,7 @@ import { displayName, passwordChangeUrl } from '@/lib/profile'
 import { InviteLink } from '@/components/InviteLink'
 import { Nominees } from '@/components/Nominees'
 import { Nominations } from '@/components/Nominations'
+import { ReminderSetting } from '@/components/ReminderSetting'
 
 /** Who you are signed in as, and a way to change your password (done in authYantra, not here). */
 export function Profile() {
@@ -31,6 +32,7 @@ export function Profile() {
         </dl>
       </section>
       {flash && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3" role="status">{flash}</p>}
+      <ReminderSetting />
       <Nominations />
       {orgRole === 'owner' && !viewingAs && <Nominees />}
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Invite friends">

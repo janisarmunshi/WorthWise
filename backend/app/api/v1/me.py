@@ -130,3 +130,52 @@ async def record_referred_by(body: ReferredBy, ctx: RequestContext = Depends(get
     if user.signup_source is None:
         user.signup_source = "referral"
     await ctx.db.flush()
+
+
+class ReminderSetting(BaseModel):
+    days_before: int
+    default: bool = False
+
+
+@router.get("/me/reminders", response_model=ReminderSetting)
+async def my_reminders(ctx: RequestContext = Depends(get_context)) -> ReminderSetting:
+    """How many days ahead you get email reminders in this organization (0 = off)."""
+    from sqlalchemy import select
+
+    from app.models.reminder import ReminderPref
+    from app.services.reminders import days_for
+
+    pref = (
+        await ctx.db.execute(
+            select(ReminderPref).where(ReminderPref.household_id == ctx.household_id, ReminderPref.user_id == ctx.user.id)
+        )
+    ).scalar_one_or_none()
+    role = ctx.member.org_role if ctx.member else ""
+    return ReminderSetting(days_before=days_for(pref, role), default=pref is None or pref.days_before is None)
+
+
+class ReminderUpdate(BaseModel):
+    days_before: int
+
+
+@router.put("/me/reminders", response_model=ReminderSetting)
+async def set_my_reminders(body: ReminderUpdate, ctx: RequestContext = Depends(get_context)) -> ReminderSetting:
+    from sqlalchemy import select
+
+    from app.models.reminder import REMINDER_CHOICES, ReminderPref
+
+    if ctx.nominee or ctx.member is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only members have reminders here")
+    if body.days_before not in REMINDER_CHOICES:
+        raise HTTPException(status_code=422, detail=f"choose one of {REMINDER_CHOICES} days (0 = off)")
+    pref = (
+        await ctx.db.execute(
+            select(ReminderPref).where(ReminderPref.household_id == ctx.household_id, ReminderPref.user_id == ctx.user.id)
+        )
+    ).scalar_one_or_none()
+    if pref is None:
+        pref = ReminderPref(household_id=ctx.household_id, user_id=ctx.user.id)
+        ctx.db.add(pref)
+    pref.days_before = body.days_before
+    await ctx.db.flush()
+    return ReminderSetting(days_before=body.days_before, default=False)
