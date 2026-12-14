@@ -2,10 +2,17 @@ import { useEffect } from 'react'
 import { startLogin } from '@/lib/auth'
 import links from './content.json'
 import { FeatureGuide } from './FeatureGuide'
-import { CurrencyCard } from './CurrencyCard'
-import { AccessCard } from './AccessCard'
-import { ServerCard } from './ServerCard'
+import { Hero, slideFor, type Slide } from './Hero'
+import { QuickPick } from './QuickPick'
 import { AUDIENCES, type Audience } from './audiences'
+
+/** The general page turns over four messages; each audience page keeps its own. */
+const HOME_SLIDES: Slide[] = [
+  { headline: 'All your money, in every currency, adding up.', intro: 'Savings at home, a salary abroad, a flat somewhere else: WorthWise keeps the books and shows the total in the currency you think in.', visual: 'currency', primary: 'signup', more: { label: 'For families', href: '/families' } },
+  { headline: 'Proper books for a family business.', intro: 'Projects for each business or branch, and the right access for partners, staff and your accountant.', visual: 'access', primary: 'signup', more: { label: 'For family businesses', href: '/business' } },
+  { headline: 'Three zeros. Free for ever.', intro: 'Nothing to pay, no adverts, and your data is never sold. If WorthWise earns its place, pay what you think it is worth.', visual: 'zero', primary: 'signup' },
+  { headline: 'Your own server, kept up to date.', intro: 'WorthWise set up on your server for a small one-time fee, with every later upgrade installed at no extra cost.', visual: 'server', primary: 'selfhost', more: { label: 'About self-hosting', href: '/self-hosting' } },
+]
 
 const selfHostMail = () =>
   `mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`
@@ -13,7 +20,6 @@ const selfHostMail = () =>
 /** The public pages for people who are not signed in: the general one, or one written for an audience. */
 export function Landing({ audience = 'home' }: { audience?: Audience }) {
   const page = AUDIENCES[audience]
-  const selfHostFirst = page.primary === 'selfhost' && !!links.contact_email
   const steps = page.steps ?? STEPS
 
   // each page has its own title and description for search results and link previews
@@ -30,59 +36,33 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
 
   return (
     <div className="landing min-h-screen bg-[#EEF4F0] text-[#28322F]">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 md:px-8">
-        <a href="/" className="landing-focus landing-display rounded text-xl font-bold text-[#0E3B39]">WorthWise</a>
-        <nav className="flex items-center gap-2 sm:gap-4">
-          <a href="#how-it-works" className="landing-focus hidden rounded-md px-3 py-2 text-sm font-medium text-[#0E3B39] hover:underline sm:inline">
-            How it works
+      <header className="bg-[#0E3B39] text-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4 md:px-8">
+          <a href="/" className="landing-focus-light landing-display flex items-center gap-2 rounded text-xl font-bold">
+            <img src="/favicon.svg" alt="" className="h-7 w-7" />WorthWise
           </a>
-          <button onClick={() => void startLogin()} className="landing-focus rounded-md px-3 py-2 text-sm font-medium text-[#0E3B39] hover:underline">
-            Sign in
-          </button>
-          <button onClick={() => void startLogin({ signup: true })} className="landing-focus rounded-md bg-[#0E3B39] px-4 py-2 text-sm font-semibold text-white hover:bg-[#164f4c]">
-            Create free account
-          </button>
-        </nav>
+          <nav className="flex items-center gap-1 sm:gap-2">
+            {(['families', 'business', 'self-hosting'] as Audience[]).map((a) => (
+              <a key={a} href={AUDIENCES[a].path}
+                className={`landing-focus-light hidden rounded-md px-3 py-2 text-sm lg:inline ${audience === a ? 'bg-white/15 text-white' : 'text-white/80 hover:text-white'}`}>
+                {AUDIENCES[a].label}
+              </a>
+            ))}
+            <a href="#how-it-works" className="landing-focus-light hidden rounded-md px-3 py-2 text-sm text-white/80 hover:text-white md:inline">How it works</a>
+            <button onClick={() => void startLogin()} className="landing-focus-light rounded-md px-3 py-2 text-sm font-medium text-white hover:underline">Sign in</button>
+            <button onClick={() => void startLogin({ signup: true })} className="landing-focus-light rounded-md bg-[#E8C47C] px-4 py-2 text-sm font-semibold text-[#0E3B39] hover:bg-[#f0d293]">
+              Create free account
+            </button>
+          </nav>
+        </div>
       </header>
 
       <main>
-        <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-8 md:grid-cols-[1.1fr_1fr] md:px-8 md:pt-16">
-          <div className="max-w-xl">
-            <h1 className="landing-display text-[2.6rem] font-bold leading-[1.05] text-[#0E3B39] md:text-[3.6rem]">
-              {page.headline}
-            </h1>
-            <p className="mt-6 text-lg leading-relaxed">{page.intro}</p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              {selfHostFirst ? (
-                <>
-                  <a href={selfHostMail()} className="landing-focus rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
-                    Ask about self-hosting
-                  </a>
-                  <button onClick={() => void startLogin({ signup: true })} className="landing-focus rounded-md border border-[#0E3B39]/30 px-5 py-3 font-medium text-[#0E3B39] hover:bg-white/60">
-                    Try it free first
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button onClick={() => void startLogin({ signup: true })} className="landing-focus rounded-md bg-[#0E3B39] px-5 py-3 font-semibold text-white hover:bg-[#164f4c]">
-                    Create free account
-                  </button>
-                  <button onClick={() => void startLogin()} className="landing-focus rounded-md border border-[#0E3B39]/30 px-5 py-3 font-medium text-[#0E3B39] hover:bg-white/60">
-                    Sign in
-                  </button>
-                </>
-              )}
-            </div>
-            <p className="mt-5 text-sm text-[#5b6763]">
-              {selfHostFirst ? `Or write to ${links.contact_email}. ` : ''}Free for ever, every feature. No ads, and your data is never sold.
-            </p>
-          </div>
-
-          {page.visual === 'access' ? <AccessCard /> : page.visual === 'server' ? <ServerCard /> : <CurrencyCard />}
-        </section>
+        <Hero slides={audience === 'home' ? HOME_SLIDES : [slideFor(page)]} />
+        <QuickPick />
 
         {page.highlights && (
-          <section className="bg-white">
+          <section>
             <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
               <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">{page.highlightsTitle}</h2>
               <div className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
@@ -97,24 +77,12 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
           </section>
         )}
 
-        <section className={page.highlights ? '' : 'bg-white'}>
-          <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
-            <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">{page.highlights ? 'Everything else that is included' : 'What you can do with it'}</h2>
-            <div className="mt-12 grid gap-x-12 gap-y-10 md:grid-cols-2">
-              {FEATURES.map((f) => (
-                <div key={f.title} className="max-w-prose border-l-2 border-[#B07D22] pl-5">
-                  <h3 className="text-lg font-semibold text-[#0E3B39]">{f.title}</h3>
-                  <p className="mt-2 leading-relaxed">{f.text}</p>
-                  <p className="mt-3 text-sm text-[#5b6763]">{f.detail}</p>
-                </div>
-              ))}
-            </div>
-            <p className="mt-12 max-w-3xl leading-relaxed text-[#5b6763]">
-              Also included: receipts attached to entries, vaults for account numbers and documents, a log of who
-              changed what, a full export of your data whenever you want it, dark mode, and a layout that works on
-              your phone.
-            </p>
-          </div>
+        <section className="mx-auto max-w-6xl px-5 pt-16 md:px-8">
+          <p className="max-w-3xl leading-relaxed text-[#5b6763]">
+            Also included: receipts attached to entries, vaults for account numbers and documents, a log of who
+            changed what, nominee access for emergencies, a full export of your data whenever you want it, dark mode,
+            and a layout that works on your phone.
+          </p>
         </section>
 
         <FeatureGuide />
@@ -219,29 +187,6 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
     </div>
   )
 }
-
-const FEATURES = [
-  {
-    title: 'Track every account',
-    text: 'Record income, spending and transfers in any currency. Salaries and bills repeat on schedule, bank statements import in a few clicks, and you can tick entries off against your statement.',
-    detail: 'Cash, bank accounts, cards, wallets, loans and investments, in as many currencies as you hold.',
-  },
-  {
-    title: 'Plan ahead',
-    text: 'Budgets by category or by envelope, savings goals tied to the account that holds the money, and loans with every instalment worked out for you.',
-    detail: 'Bills coming up are on one calendar, so nothing is a surprise.',
-  },
-  {
-    title: 'See where you stand',
-    text: 'Income and expenses, balance sheet, cash flow and net worth, for one project or all of them together, in whichever currency you pick.',
-    detail: 'Investments show what they cost, what they are worth and what you gained.',
-  },
-  {
-    title: 'Share it safely',
-    text: 'Invite family, staff or an accountant. Decide who enters entries, who only looks, and who sees full amounts, project by project.',
-    detail: 'An auditor can post adjusting entries without touching cash or bank accounts.',
-  },
-]
 
 const PROMISES = [
   {

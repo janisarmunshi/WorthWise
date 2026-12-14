@@ -14,6 +14,15 @@ export function FeatureGuide() {
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const current = GUIDES.find((g) => g.id === active) ?? GUIDES[0]
   // on a phone the list scrolls sideways: keep the chosen feature in sight
+  // a card's "How it works" opens its feature here
+  useEffect(() => {
+    const pick = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (GUIDES.some((g) => g.id === id)) setActive(id)
+    }
+    window.addEventListener('ww-guide', pick)
+    return () => window.removeEventListener('ww-guide', pick)
+  }, [])
   const shown = useRef(active)
   useEffect(() => {
     if (shown.current === active) return // not on page load, only when the choice changes
@@ -185,6 +194,18 @@ const GUIDES: Guide[] = [
     tip: 'An auditor can post adjusting entries but can never touch cash or bank accounts.',
   },
   {
+    id: 'nominee',
+    title: 'Nominee access',
+    what: 'Name a trusted person who can ask for read-only access to your books and vault if something happens to you. You stay in control of when that can happen.',
+    steps: [
+      'In Profile, add your nominee’s email and choose a waiting period: 1, 7, 14 or 30 days.',
+      'They accept from the email (creating a free account if needed).',
+      'If they ask for access you are emailed; unless you refuse, it opens after the waiting period.',
+      'Optionally, access can also open after 30 to 180 days without you; a single visit cancels it.',
+    ],
+    tip: 'A nominee can read everything but change nothing, and every vault item they open is logged.',
+  },
+  {
     id: 'safety',
     title: 'Vaults, history and export',
     what: 'Keep account numbers and important details in a vault, see who changed what, and take all your data with you whenever you like.',
@@ -192,6 +213,7 @@ const GUIDES: Guide[] = [
       'Store details in a vault; they stay hidden until someone allowed opens them.',
       'Open Activity to see every change and who made it.',
       'Export your data as a spreadsheet or a full file at any time.',
+      'Share your own invite link from Profile and see how many people joined through it.',
     ],
     tip: 'Your records are kept apart from every other family in the database itself.',
   },
