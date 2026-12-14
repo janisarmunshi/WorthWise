@@ -19,12 +19,14 @@ from app.core import db as core_db
 from app.core.config import settings
 from app.models.enums import MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember, MemberProjectAccess
+from app.models.lending import Lending
 from app.models.loan import Loan, LoanInstallment
 from app.models.project import Project
 from app.models.recurring_entry import RecurringEntry
 from app.models.reminder import DEFAULT_FOR_MANAGERS, ReminderPref
 from app.models.user import AppUser
 from app.services import mailer
+from app.services.lending_reminders import fmt_date, owed_for
 
 SEND_FROM_HOUR = 7  # local time
 MANAGER_ROLES = {"owner", "admin"}
@@ -103,6 +105,24 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
     for i, loan in inst:
         items.append(Due(i.due_date, f"{loan.name}, instalment {i.number}", i.principal + i.interest, loan.currency,
                          loan.project_id, projects.get(loan.project_id, "")))
+    # money lent: due inside the window, or still unpaid and overdue by a whole number of weeks
+    lent = (
+        await s.execute(
+            select(Lending).where(Lending.household_id == household_id, Lending.due_on.is_not(None), Lending.due_on <= end)
+        )
+    ).scalars().all()
+    owed = await owed_for(s, [ln.id for ln in lent])
+    for ln in lent:
+        left = owed.get(ln.id, Decimal("0"))
+        if left <= 0:
+            continue
+        if ln.due_on >= start:
+            title = f"Money lent to {ln.person}"
+        elif (start - ln.due_on).days % 7 == 0:
+            title = f"Money lent to {ln.person}, overdue since {fmt_date(ln.due_on)}"
+        else:
+            continue
+        items.append(Due(ln.due_on, title, left, ln.currency, ln.project_id, projects.get(ln.project_id, "")))
     return items
 
 

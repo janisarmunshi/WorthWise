@@ -100,3 +100,74 @@ async def test_members_hear_only_about_their_projects(env, mails):
     await run_reminders(MORNING)
     body = next(b for to, _s, b in mails if to == f"{msub}@example.com")
     assert "Rent" in body and "Shop electricity" not in body
+
+
+async def _lend(client, own, project, cash, **body):
+    base = {"person": "Ravi", "project_id": project, "currency": "INR", "lent_on": (MORNING.date() - timedelta(days=60)).isoformat(),
+            "amount": "5000", "pay_account_id": cash}
+    r = await client.post(f"{API}/lendings", json=base | body, headers=own)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _cash(client, own):
+    return next(a["id"] for a in (await client.get(f"{API}/accounts", headers=own)).json() if a["code"] == "1110")
+
+
+def _mine(mails, sub):
+    return [m for m in mails if m[0] == f"{sub}@example.com"]
+
+
+async def test_digest_lists_money_lent_due_soon(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _lend(client, own, home, cash, due_on=(MORNING.date() + timedelta(days=2)).isoformat())
+    await run_reminders(MORNING)
+    body = _mine(mails, sub)[0][2]
+    assert "Money lent to Ravi" in body and "5,000.00 INR" in body and "overdue" not in body
+
+
+async def test_digest_lists_overdue_weekly(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    due = MORNING.date() - timedelta(days=7)
+    await _lend(client, own, home, cash, due_on=due.isoformat())
+    await run_reminders(MORNING)  # due + 7
+    body = _mine(mails, sub)[0][2]
+    assert f"Money lent to Ravi, overdue since {due.day} {due:%b} {due.year}" in body
+    mails.clear()
+    await run_reminders(MORNING + timedelta(days=1))  # due + 8
+    assert "Money lent" not in "".join(m[2] for m in _mine(mails, sub))
+
+
+async def test_settled_loan_not_listed(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    ln = await _lend(client, own, home, cash, due_on=(MORNING.date() + timedelta(days=1)).isoformat())
+    r = await client.post(f"{API}/lendings/{ln['id']}/entries", headers=own, json={
+        "kind": "repay", "on": MORNING.date().isoformat(), "principal": "5000", "pay_account_id": cash})
+    assert r.status_code == 201, r.text
+    await run_reminders(MORNING)
+    assert "Money lent" not in _mine(mails, sub)[0][2]
+
+
+async def test_member_without_project_access_does_not_see_it(env, mails):
+    client, _, _ = env
+    org, _sub, own, home, shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    due = (MORNING.date() + timedelta(days=1)).isoformat()
+    await _lend(client, own, shop, cash, person="Shopper", due_on=due)
+    await _lend(client, own, home, cash, person="Homer", due_on=due)
+    msub = f"mem-{uuid.uuid4().hex[:6]}"
+    mem = auth(signed(msub, org_id=org, org_role="member", permissions=["transaction.create", "report.view"]))
+    await client.get(f"{API}/me", headers=mem)
+    r = await client.patch(f"{API}/members/{msub}/access", headers=own,
+                           json={"project_access": [{"project_id": home, "access_level": "editor"}]})
+    assert r.status_code == 200, r.text
+    await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=mem)
+    await run_reminders(MORNING)
+    body = _mine(mails, msub)[0][2]
+    assert "Money lent to Homer" in body and "Shopper" not in body
