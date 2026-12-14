@@ -23,9 +23,13 @@ Effects (all idempotent; delivery is at-least-once and ``user.*`` may arrive onc
   needs a fresh token carrying the new role; the membership stays.
 * ``user.blocked`` / ``user.deleted {user_id}``: always revoke ``(user_id, USER_WIDE_ORG)``; for
   every household the user belongs to, also delete the member row and revoke
-  ``(user_id, household.auth_org_id)``.
+  ``(user_id, household.auth_org_id)``. ``user.deleted`` also clears the person's details on
+  ``app_user`` (the row stays, so entries they made in shared books keep pointing somewhere).
+* ``user.sessions_revoked {user_id}``: revoke ``(user_id, USER_WIDE_ORG)`` only; memberships stay
+  (the person closed their account and may keep it within the grace period).
 * ``org.deleted {org_id}``: always revoke ``(ORG_WIDE_SUB, org_id)``; if a household exists, mark
-  it inactive and revoke every member's ``(sub, org_id)``.
+  it inactive and revoke every member's ``(sub, org_id)``. With ``"erase": true`` (its only member
+  erased their account) the household and all its books are deleted instead.
 * anything else: 204, no-op.
 
 A revocation stores ``not_before = ceil(now)`` in whole seconds and only ever moves forward
@@ -60,6 +64,7 @@ from app.core.db import SessionFactory, set_rls_context, system_session
 from app.models.household import Household, HouseholdMember
 from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
+from app.services import backup
 
 logger = logging.getLogger(__name__)
 
@@ -256,25 +261,64 @@ async def _on_user_gone(data: dict[str, Any], now: datetime) -> None:
             await _revoke(session, sub, m.org_id, now)
 
 
+async def _on_sessions_revoked(data: dict[str, Any], now: datetime) -> None:
+    """The person closed their account: refuse every token they hold now. Memberships stay, so
+    keeping the account (from the emailed link) brings everything back as it was."""
+    sub = _sub(data)
+    async with SessionFactory() as session, session.begin():
+        await _revoke(session, sub, USER_WIDE_ORG, now)
+
+
+async def _on_user_deleted(data: dict[str, Any], now: datetime) -> None:
+    """Like a block, and the person's details are removed. Their entries in shared books stay; the
+    row they point at no longer names anyone (shown as a deleted user)."""
+    await _on_user_gone(data, now)
+    user_id = await _user_id(_sub(data))
+    if user_id is None:
+        return
+    async with SessionFactory() as session, session.begin():
+        await session.execute(
+            update(AppUser)
+            .where(AppUser.id == user_id)
+            .values(email=None, phone=None, display_name=None, avatar_url=None, email_verified=False)
+        )
+
+
 async def _on_org_deleted(data: dict[str, Any], now: datetime) -> None:
     org_id = _org_id(data)
     household = await lookup_household(org_id)
     subs = await _member_subs(household.id) if household is not None else []
+    erase = data.get("erase") is True
     async with SessionFactory() as session, session.begin():
         # Org-wide marker: refuses every token for the org minted before now, even when no
         # household exists yet (so the owner's live token cannot create one).
         await _revoke(session, ORG_WIDE_SUB, org_id, now)
-        if household is not None:
+        if household is not None and erase:
+            # its only member erased their account: the books go too
+            await set_rls_context(
+                session, household_id=str(household.id), user_id=str(household.owner_user_id)
+            )
+            await backup.erase(session, household.id)
+        elif household is not None:
             await _deactivate_household(session, household.id, household.owner_user_id)
         for sub in subs:
             await _revoke(session, sub, org_id, now)
+    if household is not None and erase:
+        # receipts and documents, once the rows that named them are gone
+        import shutil
+        from pathlib import Path
+
+        folder = (Path(settings.attachment_dir).resolve() / str(household.id)).resolve()
+        if folder.parent == Path(settings.attachment_dir).resolve():
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 HANDLERS = {
     "member.removed": _on_member_removed,
     "member.role_changed": _on_member_role_changed,
     "user.blocked": _on_user_gone,
-    "user.deleted": _on_user_gone,
+    "user.deleted": _on_user_deleted,
+    "user.sessions_revoked": _on_sessions_revoked,
     "org.deleted": _on_org_deleted,
 }
 

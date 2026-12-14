@@ -5,8 +5,23 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import RequestContext, get_context, require_household
+from app.api.deps import (
+    RequestContext,
+    get_bearer,
+    get_context,
+    require_fresh_sign_in,
+    require_household,
+)
 from app.schemas.user import PreferencesUpdate, UserRead
+from app.services.authyantra_client import (
+    AuthYantraClient,
+    AuthYantraError,
+    AuthYantraRefused,
+    AuthYantraUnavailable,
+    HandOverFirst,
+    get_authyantra_client,
+    request_account_deletion,
+)
 from app.services.currencies import assert_known_currency
 
 router = APIRouter(tags=["me"])
@@ -130,6 +145,39 @@ async def record_referred_by(body: ReferredBy, ctx: RequestContext = Depends(get
     if user.signup_source is None:
         user.signup_source = "referral"
     await ctx.db.flush()
+
+
+class AccountDeletion(BaseModel):
+    erase_on: str
+    grace_days: int
+
+
+@router.post("/me/delete-account", response_model=AccountDeletion)
+async def delete_my_account(
+    ctx: RequestContext = Depends(get_context),
+    bearer: str = Depends(get_bearer),
+    ay: AuthYantraClient = Depends(get_authyantra_client),
+) -> AccountDeletion:
+    """Close your account now; it is erased after the grace period unless you keep it from the email.
+
+    Needs a password confirmed in the last few minutes. Refused while you own organizations other
+    people use (409 with their names): hand them over first.
+    """
+    if ctx.nominee or ctx.acting_as:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only you can delete your account")
+    require_fresh_sign_in(ctx)
+    try:
+        data = await request_account_deletion(ay, bearer)
+    except HandOverFirst as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "hand_over_first", "organizations": exc.organizations},
+        ) from exc
+    except (AuthYantraError, AuthYantraRefused, AuthYantraUnavailable) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail="could not reach the sign-in service; try again"
+        ) from exc
+    return AccountDeletion(erase_on=str(data["erase_on"]), grace_days=int(data.get("grace_days", 7)))
 
 
 class ReminderSetting(BaseModel):

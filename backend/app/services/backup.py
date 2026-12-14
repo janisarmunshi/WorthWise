@@ -74,6 +74,28 @@ async def dump(ctx: RequestContext) -> dict:
     }
 
 
+async def erase(session, household_id: uuid.UUID) -> None:
+    """Delete an organization and all its books, for good (its owner erased their account).
+
+    The books go first, children before parents, because some links refuse a delete while rows still point
+    at them; everything else hangs off the household and goes with it. The session's row-level security
+    must already be set to this household and its owner.
+    """
+    for name in reversed(TABLES):
+        t = _table(name)
+        if name in PARENT:
+            col, parent = PARENT[name]
+            p = _table(parent)
+            await session.execute(
+                delete(t).where(t.c[col].in_(select(p.c.id).where(p.c.household_id == household_id)))
+            )
+        else:
+            await session.execute(delete(t).where(t.c.household_id == household_id))
+    result = await session.execute(delete(Household).where(Household.id == household_id))
+    if result.rowcount != 1:
+        raise RuntimeError(f"could not erase household {household_id}")
+
+
 class RestoreError(ValueError):
     pass
 

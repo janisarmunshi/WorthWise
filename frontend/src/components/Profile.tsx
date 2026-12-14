@@ -7,6 +7,7 @@ import { InviteLink } from '@/components/InviteLink'
 import { Nominees } from '@/components/Nominees'
 import { Nominations } from '@/components/Nominations'
 import { ReminderSetting } from '@/components/ReminderSetting'
+import { DeleteAccount } from '@/components/DeleteAccount'
 
 /** Who you are signed in as, and a way to change your password (done in authYantra, not here). */
 export function Profile() {
@@ -51,6 +52,7 @@ export function Profile() {
           <p className="text-sm text-rose-600" role="alert">The authYantra address is not set up, so the link is not available. Ask your administrator.</p>
         )}
       </section>
+      <DeleteAccount />
     </div>
   )
 }

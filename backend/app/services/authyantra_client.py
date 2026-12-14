@@ -31,6 +31,7 @@ class AuthYantraRefused(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.raw: object = detail  # the upstream detail as sent (may be an object)
 
 
 class AuthYantraUnavailable(Exception):
@@ -92,7 +93,9 @@ async def _send(client: AuthYantraClient, method: str, path: str, bearer: str, b
             detail = response.json().get("detail")
         except ValueError:
             detail = None
-        raise AuthYantraRefused(response.status_code, detail if isinstance(detail, str) else "refused")
+        refused = AuthYantraRefused(response.status_code, detail if isinstance(detail, str) else "refused")
+        refused.raw = detail
+        raise refused
     if response.status_code != 200:
         raise AuthYantraUnavailable(f"authYantra returned {response.status_code}")
     try:
@@ -115,6 +118,30 @@ async def role_catalogs(client: AuthYantraClient, org_id: uuid.UUID, bearer: str
     """``GET /orgs/{org_id}/role-catalogs``: the roles this org can hand out, per app."""
     data = await _send(client, "GET", f"/orgs/{org_id}/role-catalogs", bearer)
     if not isinstance(data, list):
+        raise AuthYantraUnavailable("authYantra returned an unexpected payload")
+    return data
+
+
+class HandOverFirst(Exception):
+    """The person owns organizations other people use; they must hand them over before deleting."""
+
+    def __init__(self, organizations: list[str]) -> None:
+        super().__init__("hand over organizations first")
+        self.organizations = organizations
+
+
+async def request_account_deletion(client: AuthYantraClient, bearer: str) -> dict:
+    """``POST /auth/me/deletion`` as the caller: closes the account now, erases it after the grace period."""
+    try:
+        data = await _send(client, "POST", "/auth/me/deletion", bearer)
+    except AuthYantraRefused as exc:
+        raw = getattr(exc, "raw", None)
+        if exc.status_code == 409 and isinstance(raw, dict):
+            orgs = raw.get("organizations")
+            names = [str(o) for o in orgs] if isinstance(orgs, list) else []
+            raise HandOverFirst(names) from exc
+        raise
+    if not isinstance(data, dict) or "erase_on" not in data:
         raise AuthYantraUnavailable("authYantra returned an unexpected payload")
     return data
 
