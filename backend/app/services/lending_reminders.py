@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core import db as core_db
@@ -167,6 +167,7 @@ BEFORE_DAYS = 3
 OVERDUE_EVERY_DAYS = 7
 OVERDUE_CAP = 6
 EMAIL = "email"
+WHATSAPP = "whatsapp"
 
 Stage = tuple[str, int | None]
 
@@ -222,15 +223,27 @@ class _Due:
     interest_rate: Decimal | None
     footer: str
     retry_id: uuid.UUID | None
+    channel: str = EMAIL
 
 
-async def _existing(session, ln: Lending, stage: str, overdue_number: int | None) -> LendingReminder | None:
-    """The automatic email row for this stage of this due date, if one was written."""
+async def _existing(session, ln: Lending, stage: str, overdue_number: int | None, channel: str = EMAIL) -> LendingReminder | None:
+    """The automatic row for this channel, stage and due date, if one was written."""
     return (await session.execute(select(LendingReminder).where(
-        LendingReminder.lending_id == ln.id, LendingReminder.how == "auto", LendingReminder.channel == EMAIL,
+        LendingReminder.lending_id == ln.id, LendingReminder.how == "auto", LendingReminder.channel == channel,
         LendingReminder.stage == stage, func.coalesce(LendingReminder.overdue_number, 0) == (overdue_number or 0),
         LendingReminder.for_due_on == ln.due_on,
     ).limit(1))).scalars().first()
+
+
+def _whatsapp_ok(ln: Lending) -> bool:
+    """WhatsApp only with the switch on, a number and the borrower's agreement."""
+    return bool(settings.whatsapp_enabled and ln.contact_phone and ln.whatsapp_consent_at is not None)
+
+
+def _whatsapp_candidate() -> list:
+    if not settings.whatsapp_enabled:
+        return []
+    return [and_(Lending.contact_phone.is_not(None), Lending.contact_phone != "", Lending.whatsapp_consent_at.is_not(None))]
 
 
 async def _plan(now: datetime) -> list[_Due]:
@@ -241,7 +254,8 @@ async def _plan(now: datetime) -> list[_Due]:
         loans = list((await s.execute(
             select(Lending).join(Household, Household.id == Lending.household_id).where(
                 Lending.reminder_mode == "auto", Lending.due_on.is_not(None), Lending.stopped_at.is_(None),
-                Lending.contact_email.is_not(None), Lending.contact_email != "", Household.is_active.is_(True),
+                or_(and_(Lending.contact_email.is_not(None), Lending.contact_email != ""), *_whatsapp_candidate()),
+                Household.is_active.is_(True),
             )
         )).scalars())
         owed = await owed_for(s, [ln.id for ln in loans])
@@ -259,18 +273,25 @@ async def _plan(now: datetime) -> list[_Due]:
             stage = current_stage(ln.due_on, today)
             if stage is None:
                 continue
-            row = await _existing(s, ln, *stage)
-            retry_id = None
-            if row is not None:
-                # sent is done; a failure is tried again only on the local day it happened
-                if row.status != "failed" or _local_now(row.created_at, lender.time_zone).date() < today:
-                    continue
-                retry_id = row.id
-            plan.append(_Due(
-                household_id=ln.household_id, lending_id=ln.id, user_id=lender.user_id, to=ln.contact_email, lender=lender,
-                stage=stage[0], overdue_number=stage[1], due_on=ln.due_on, today=today, person=ln.person, owed=owed[ln.id],
-                currency=ln.currency, interest_rate=ln.interest_rate, footer=auto_footer(ln, lender.name), retry_id=retry_id,
-            ))
+            targets = []
+            if ln.contact_email:
+                targets.append((EMAIL, ln.contact_email))
+            if _whatsapp_ok(ln):
+                targets.append((WHATSAPP, ln.contact_phone))
+            for channel, to in targets:
+                row = await _existing(s, ln, *stage, channel)
+                retry_id = None
+                if row is not None:
+                    # sent is done; a failure is tried again only on the local day it happened
+                    if row.status != "failed" or _local_now(row.created_at, lender.time_zone).date() < today:
+                        continue
+                    retry_id = row.id
+                plan.append(_Due(
+                    household_id=ln.household_id, lending_id=ln.id, user_id=lender.user_id, to=to, lender=lender,
+                    stage=stage[0], overdue_number=stage[1], due_on=ln.due_on, today=today, person=ln.person, owed=owed[ln.id],
+                    currency=ln.currency, interest_rate=ln.interest_rate, footer=auto_footer(ln, lender.name), retry_id=retry_id,
+                    channel=channel,
+                ))
     return plan
 
 
@@ -287,8 +308,11 @@ def _is_stage_taken(exc: IntegrityError) -> bool:
 async def _still_wanted(session, d: _Due) -> bool:
     """Re-read the loan inside the claim, locked, so a stop or switch-off that landed after the plan wins."""
     ln = (await session.execute(select(Lending).where(Lending.id == d.lending_id).with_for_update())).scalar_one_or_none()
-    return (ln is not None and ln.stopped_at is None and ln.reminder_mode == "auto"
-            and bool(ln.contact_email) and ln.contact_email == d.to and ln.due_on == d.due_on)
+    if ln is None or ln.stopped_at is not None or ln.reminder_mode != "auto" or ln.due_on != d.due_on:
+        return False
+    if d.channel == WHATSAPP:
+        return _whatsapp_ok(ln) and ln.contact_phone == d.to
+    return bool(ln.contact_email) and ln.contact_email == d.to
 
 
 async def _claim(d: _Due, now: datetime) -> uuid.UUID | None:
@@ -312,7 +336,7 @@ async def _claim(d: _Due, now: datetime) -> uuid.UUID | None:
             return d.retry_id
         row_id = uuid.uuid4()
         session.add(LendingReminder(
-            id=row_id, household_id=d.household_id, lending_id=d.lending_id, channel=EMAIL, how="auto", stage=d.stage,
+            id=row_id, household_id=d.household_id, lending_id=d.lending_id, channel=d.channel, how="auto", stage=d.stage,
             overdue_number=d.overdue_number, status="sent", for_due_on=d.due_on, created_at=now,
         ))
         try:
@@ -339,8 +363,9 @@ async def _mark_failed(d: _Due, row_id: uuid.UUID, exc: Exception) -> None:
 
 
 async def run_lending_reminders(now: datetime | None = None) -> int:
-    """Email each borrower on automatic reminders the stage due today, once; returns how many went out."""
-    from app.services import mailer
+    """Email (and, when switched on and agreed, WhatsApp) each borrower on automatic reminders the stage due today,
+    once per channel; returns how many went out."""
+    from app.services import mailer, whatsapp
 
     now = now or datetime.now(UTC)
     sent = 0
@@ -350,10 +375,13 @@ async def run_lending_reminders(now: datetime | None = None) -> int:
             if row_id is None:
                 continue
             try:
-                msg = render(d.person, d.owed, d.currency, d.due_on, d.today, d.lender.name, d.interest_rate, footer=d.footer)
-                await mailer.deliver(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via WorthWise")
+                if d.channel == WHATSAPP:
+                    await whatsapp.send_template(d.to, [d.person, fmt_money(d.owed, d.currency), fmt_date(d.due_on), d.lender.name])
+                else:
+                    msg = render(d.person, d.owed, d.currency, d.due_on, d.today, d.lender.name, d.interest_rate, footer=d.footer)
+                    await mailer.deliver(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via WorthWise")
             except Exception as exc:  # noqa: BLE001 - rendering, building or sending failed; recorded, retried today only
-                log.warning("borrower reminder for lending %s failed: %s", d.lending_id, exc)
+                log.warning("borrower %s reminder for lending %s failed: %s", d.channel, d.lending_id, exc)
                 await _mark_failed(d, row_id, exc)
                 continue
             sent += 1

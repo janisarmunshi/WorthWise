@@ -255,3 +255,167 @@ async def test_lender_without_a_zone_uses_utc(env, mails):
     assert await lr.run_lending_reminders(utc(8, 59)) == 0
     assert await lr.run_lending_reminders(utc(9, 0)) == 1
     assert _stages(await _rows(sys_sessions, ln["id"])) == [("due", None, DUE, "sent")]
+
+
+# --- the automatic WhatsApp sender (behind settings.whatsapp_enabled) -------------------------
+
+from app.core.config import settings  # noqa: E402
+from app.services import whatsapp  # noqa: E402
+
+PHONE = "+442079460958"
+
+
+@pytest.fixture
+def wa_calls(monkeypatch):
+    calls: list[tuple[str, list[str]]] = []
+
+    async def send_template(to, params):
+        calls.append((to, params))
+
+    monkeypatch.setattr(whatsapp, "send_template", send_template)
+    return calls
+
+
+async def _set(sys_sessions, lid: str, **values):
+    async with sys_sessions() as s:
+        await s.execute(update(Lending).where(Lending.id == uuid.UUID(lid)).values(**values))
+        await s.commit()
+
+
+async def _wa_loan(client, sys_sessions, consent=True, phone=PHONE, **kw):
+    own, b, ln, email = await _auto_loan(client, sys_sessions, **kw)
+    await _set(sys_sessions, ln["id"], contact_phone=phone, whatsapp_consent_at=datetime.now(UTC) if consent else None)
+    return own, b, ln, email
+
+
+def _by_channel(rows):
+    return sorted((r.channel, r.stage, r.status) for r in rows)
+
+
+async def test_no_whatsapp_while_switched_off(env, mails, wa_calls, monkeypatch):
+    client, sys_sessions, _ = env
+    monkeypatch.setattr(settings, "whatsapp_enabled", False)
+    _, _, ln, _ = await _wa_loan(client, sys_sessions)
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1  # the email only
+    assert wa_calls == [] and len(mails) == 1
+    assert [r.channel for r in await _rows(sys_sessions, ln["id"])] == ["email"]
+    # a loan with no email but an agreed WhatsApp is no candidate while the switch is off
+    await _set(sys_sessions, ln["id"], contact_email=None)
+    assert await lr.run_lending_reminders(at(DUE + timedelta(days=7), 9, 30)) == 0
+    assert wa_calls == []
+
+
+async def test_whatsapp_when_on_and_agreed(env, mails, wa_calls, monkeypatch):
+    client, sys_sessions, _ = env
+    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _, _, ln, _ = await _wa_loan(client, sys_sessions)
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 2
+    assert len(mails) == 1 and len(wa_calls) == 1
+    to, params = wa_calls[0]
+    assert to == "+442079460958"  # the sender strips the plus itself
+    assert params[0] == "Ravi" and params[1] == "1,000.00 USD" and params[2] == "20 Dec 2026"
+    assert params[3] == mails[0]["from_name"].removesuffix(" via WorthWise") and len(params) == 4
+    assert _by_channel(await _rows(sys_sessions, ln["id"])) == [("email", "due", "sent"), ("whatsapp", "due", "sent")]
+    assert await lr.run_lending_reminders(at(DUE, 18)) == 0  # once per stage and channel
+    assert len(wa_calls) == 1 and len(mails) == 1
+
+
+async def test_whatsapp_only_loan_is_a_candidate(env, mails, wa_calls, monkeypatch):
+    client, sys_sessions, _ = env
+    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _, _, ln, _ = await _wa_loan(client, sys_sessions)
+    await _set(sys_sessions, ln["id"], contact_email=None)
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1
+    assert mails == [] and len(wa_calls) == 1
+    assert _by_channel(await _rows(sys_sessions, ln["id"])) == [("whatsapp", "due", "sent")]
+
+
+async def test_whatsapp_needs_consent(env, mails, wa_calls, monkeypatch):
+    client, sys_sessions, _ = env
+    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _, _, no_consent, _ = await _wa_loan(client, sys_sessions, consent=False)
+    _, _, no_phone, _ = await _wa_loan(client, sys_sessions, phone=None)
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 2  # two emails, no WhatsApp
+    assert wa_calls == [] and len(mails) == 2
+    await _set(sys_sessions, no_consent["id"], contact_email=None)
+    await _set(sys_sessions, no_phone["id"], contact_email=None)
+    assert await lr.run_lending_reminders(at(DUE + timedelta(days=7), 9, 30)) == 0
+    assert wa_calls == []
+
+
+async def test_whatsapp_failure_is_recorded_and_email_still_goes(env, mails, monkeypatch):
+    client, sys_sessions, _ = env
+    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    monkeypatch.setattr(settings, "whatsapp_token", "SECRET-TOKEN")
+    _, _, ln, _ = await _wa_loan(client, sys_sessions)
+
+    async def broken(to, params):
+        raise RuntimeError("graph said no " + "x" * 400)
+
+    monkeypatch.setattr(whatsapp, "send_template", broken)
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1
+    assert len(mails) == 1
+    rows = await _rows(sys_sessions, ln["id"])
+    assert _by_channel(rows) == [("email", "due", "sent"), ("whatsapp", "due", "failed")]
+    wa = next(r for r in rows if r.channel == "whatsapp")
+    assert wa.error.startswith("graph said no") and len(wa.error) == 300 and "SECRET-TOKEN" not in wa.error
+
+    # retried the same local day, in place, without a second email
+    calls: list = []
+
+    async def ok(to, params):
+        calls.append(to)
+
+    monkeypatch.setattr(whatsapp, "send_template", ok)
+    assert await lr.run_lending_reminders(at(DUE, 13)) == 1
+    assert len(calls) == 1 and len(mails) == 1
+    assert _by_channel(await _rows(sys_sessions, ln["id"])) == [("email", "due", "sent"), ("whatsapp", "due", "sent")]
+
+
+async def test_whatsapp_dropped_between_plan_and_claim_sends_nothing(env, mails, wa_calls, monkeypatch):
+    client, sys_sessions, _ = env
+    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _, _, ln, _ = await _wa_loan(client, sys_sessions)
+    real_plan = lr._plan
+
+    async def plan_then_withdraw(now):
+        plan = await real_plan(now)
+        assert sorted(d.channel for d in plan) == ["email", "whatsapp"]
+        await _set(sys_sessions, ln["id"], whatsapp_consent_at=None)
+        return plan
+
+    monkeypatch.setattr(lr, "_plan", plan_then_withdraw)
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1
+    assert wa_calls == [] and len(mails) == 1
+    assert _by_channel(await _rows(sys_sessions, ln["id"])) == [("email", "due", "sent")]
+
+
+async def test_send_template_request_body(monkeypatch):
+    import httpx
+
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers["authorization"]
+        seen["body"] = __import__("json").loads(request.content)
+        return httpx.Response(200, json={"messages": [{"id": "x"}]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(whatsapp.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(settings, "whatsapp_token", "tok")
+    monkeypatch.setattr(settings, "whatsapp_phone_number_id", "12345")
+    monkeypatch.setattr(settings, "whatsapp_template", "money_reminder")
+    await whatsapp.send_template("+442079460958", ["Ravi", "1,000.00 USD", "20 Dec 2026", "Asha"])
+    assert seen["url"] == "https://graph.facebook.com/v20.0/12345/messages" and seen["auth"] == "Bearer tok"
+    assert seen["body"] == {
+        "messaging_product": "whatsapp", "to": "442079460958", "type": "template",
+        "template": {"name": "money_reminder", "language": {"code": "en"}, "components": [
+            {"type": "body", "parameters": [{"type": "text", "text": p} for p in ["Ravi", "1,000.00 USD", "20 Dec 2026", "Asha"]]}]},
+    }
+
+    monkeypatch.setattr(whatsapp.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(401, json={"error": "bad"})), **kw))
+    with pytest.raises(httpx.HTTPStatusError) as ei:
+        await whatsapp.send_template("+442079460958", ["a", "b", "c", "d"])
+    assert "tok" not in str(ei.value)
