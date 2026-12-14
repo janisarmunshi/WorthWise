@@ -1,13 +1,23 @@
 """Loans: EMI and amortisation, posting each installment as principal plus interest, prepayment."""
 
+import uuid
 from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 
 from app.api.v1 import loans as loans_api
 from app.services.loans import build_schedule, emi_for, prepaid_schedule
-from tests.integration.helpers import API, accounts_by_code, book, make_account, make_org
+from tests.integration.helpers import (
+    API,
+    accounts_by_code,
+    auth,
+    book,
+    make_account,
+    make_org,
+    signed,
+)
 
 D = Decimal
 
@@ -73,6 +83,42 @@ async def test_a_new_loan_records_the_money_and_builds_the_schedule(env, monkeyp
     assert [t["description"] for t in txns] == ["Loan received: Car loan"]
     again = await client.get(f"{API}/loans", headers=own)
     assert again.json()[0]["id"] == loan["id"]
+
+
+async def test_viewers_read_loans_only_where_they_see_full_amounts(env, monkeypatch):
+    client, sysdb, _ = env
+    monkeypatch.setattr(loans_api, "_today", lambda: date(2026, 12, 6))
+    own, org = await make_org(client, currency="USD")
+    b = await book(client, own)
+    codes = await accounts_by_code(client, own)
+    loan_acc = await make_account(client, own, "Car loan", parent_account_id=codes["2200"]["id"])
+    interest = await make_account(client, own, "Car loan interest", parent_account_id=codes["5700"]["id"])
+    loan = (await client.post(f"{API}/loans", json=_body(b, loan_acc, interest), headers=own)).json()
+    sub = f"loan-viewer-{uuid.uuid4().hex[:6]}"
+    viewer = auth(signed(sub, org_id=org, org_role="viewer", permissions=["report.view", "transaction.view_shadow"]))
+    assert (await client.get(f"{API}/loans", headers=viewer)).json() == []  # no project yet
+
+    async def member_sql(sql):
+        async with sysdb() as s:
+            await s.execute(text(sql), {"p": b["project"], "s": sub})
+            await s.commit()
+
+    # the project, but not its full amounts: the loan still does not exist for them
+    await member_sql(
+        "INSERT INTO member_project_access (id, member_id, project_id, access_level) "
+        "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'viewer' FROM household_member m "
+        "JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = :s"
+    )
+    assert (await client.get(f"{API}/loans/{loan['id']}", headers=viewer)).status_code == 404
+    assert (await client.get(f"{API}/loans", headers=viewer)).json() == []
+    # with full amounts allowed they read it, and still cannot change it
+    await member_sql(
+        "UPDATE household_member SET can_view_shadow = true "
+        "WHERE user_id = (SELECT id FROM app_user WHERE auth_subject = :s)"
+    )
+    assert (await client.get(f"{API}/loans/{loan['id']}", headers=viewer)).status_code == 200
+    assert [x["id"] for x in (await client.get(f"{API}/loans", headers=viewer)).json()] == [loan["id"]]
+    assert (await client.delete(f"{API}/loans/{loan['id']}", headers=viewer)).status_code == 403
 
 
 async def test_due_installments_post_as_principal_and_interest(env, monkeypatch):

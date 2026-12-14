@@ -9,7 +9,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import delete, func, select
 
-from app.api.deps import RequestContext, require_permission
+from app.api.deps import RequestContext, require_any_permission, require_permission
 from app.models.account import Account
 from app.models.enums import AccountType, TransactionStatus
 from app.models.loan import Loan, LoanInstallment
@@ -30,6 +30,7 @@ from app.services.recurrence import first_index_after
 from app.services.txn_lifecycle import assert_account_currencies
 
 router = APIRouter(tags=["loans"])
+VIEW = require_any_permission("transaction.create", "report.view")
 
 
 def _today() -> date:
@@ -44,9 +45,16 @@ async def _get(ctx: RequestContext, loan_id: uuid.UUID) -> Loan:
     loan = (
         await ctx.db.execute(select(Loan).where(Loan.id == loan_id, Loan.household_id == ctx.household_id))
     ).scalar_one_or_none()
-    if loan is None or not ctx.can_access_project(loan.project_id):
+    if loan is None or not _visible(ctx, loan):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="loan not found")
     return loan
+
+
+def _visible(ctx: RequestContext, loan: Loan) -> bool:
+    """Someone who only views sees a loan where they also see the project's full amounts."""
+    if not ctx.can_access_project(loan.project_id):
+        return False
+    return ctx.has_permission("transaction.create") or ctx.sees_full_amounts(loan.project_id)
 
 
 async def _installments(ctx: RequestContext, loan: Loan) -> list[LoanInstallment]:
@@ -95,13 +103,13 @@ async def _check_accounts(ctx: RequestContext, p: LoanIn, currency: str) -> None
 
 
 @router.get("/loans", response_model=list[LoanRead])
-async def list_loans(ctx: RequestContext = Depends(require_permission("transaction.create"))) -> list[LoanRead]:
+async def list_loans(ctx: RequestContext = Depends(VIEW)) -> list[LoanRead]:
     loans = (
         await ctx.db.execute(select(Loan).where(Loan.household_id == ctx.household_id).order_by(Loan.name))
     ).scalars().all()
     out = []
     for loan in loans:
-        if ctx.can_access_project(loan.project_id):
+        if _visible(ctx, loan):
             out.append(_summary(loan, await _installments(ctx, loan)))
     return out
 
@@ -183,7 +191,7 @@ async def _detail(ctx: RequestContext, loan: Loan) -> LoanDetail:
 
 
 @router.get("/loans/{loan_id}", response_model=LoanDetail)
-async def get_loan(loan_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> LoanDetail:
+async def get_loan(loan_id: uuid.UUID, ctx: RequestContext = Depends(VIEW)) -> LoanDetail:
     return await _detail(ctx, await _get(ctx, loan_id))
 
 

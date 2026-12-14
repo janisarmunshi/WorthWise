@@ -364,13 +364,13 @@ async def test_project_nominee_cannot_read_other_projects(env, mails):
     fresh = _fresh(w["nom_sub"], w["org"])
     for name, expected in (("India", 200), ("UAE", 404)):
         items = w[name]
-        for url in (f"/transactions/{items['txn']}", f"/holdings/{items['holding']}", f"/lendings/{items['lending']}"):
+        for url in (f"/transactions/{items['txn']}", f"/holdings/{items['holding']}", f"/loans/{items['loan']}",
+                    f"/lendings/{items['lending']}"):
             assert (await client.get(f"{API}{url}", headers=view)).status_code == expected, (name, url)
         reveal = await client.post(f"{API}/vaults/{items['vault']}/reveal", headers=fresh)
         assert reveal.status_code == expected, (name, reveal.text)
     assert (await client.post(f"{API}/vaults/{w['India']['vault']}/reveal", headers=fresh)).json()["value"] == "secret-India"
-    # loans need transaction.create, which no nominee holds
-    assert (await client.get(f"{API}/loans/{w['UAE']['loan']}", headers=view)).status_code == 403
+    assert _ids(await client.get(f"{API}/loans", headers=view)) == {w["India"]["loan"]}
 
 
 async def test_org_wide_items_only_for_all_projects_nominees(env, mails):
@@ -392,6 +392,7 @@ async def test_org_wide_items_only_for_all_projects_nominees(env, mails):
     assert _ids(await client.get(f"{API}/vaults", headers=all_view)) == everything
     assert w["org_instrument"] in _ids(await client.get(f"{API}/instruments", headers=all_view))
     assert w["org_budget"] in _ids(await client.get(f"{API}/budgets", headers=all_view))
+    assert _ids(await client.get(f"{API}/loans", headers=all_view)) == {w["India"]["loan"], w["UAE"]["loan"]}
     reveal = await client.post(f"{API}/vaults/{w['org_vault']}/reveal", headers=_fresh(all_sub, w["org"]))
     assert reveal.status_code == 200 and reveal.json()["value"] == "secret-org"
 
