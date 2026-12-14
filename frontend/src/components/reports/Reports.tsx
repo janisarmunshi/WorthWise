@@ -8,6 +8,7 @@ import { useReportFilters } from '@/lib/reportStore'
 import { CategoryBars, FlowDiagram, IncomeExpenseChart, MonthlyTrend, NetWorthChart } from './Charts'
 import { DrillDown } from './DrillDown'
 import { ExchangeRates } from './ExchangeRates'
+import { Revaluation } from './Revaluation'
 import { FilterBar } from './FilterBar'
 import { MissingRates } from './MissingRates'
 import { ReportTable } from './ReportTable'
@@ -22,6 +23,7 @@ const VIEWS = [
   { key: 'income', label: 'Income', report: 'analysis', balances: false },
   { key: 'flow', label: 'Where it went', report: 'profit-loss', balances: false },
   { key: 'trial-balance', label: 'Trial balance', report: 'trial-balance', balances: true },
+  { key: 'revaluation', label: 'Currency gains', report: null, balances: true },
   { key: 'rates', label: 'Exchange rates', report: null, balances: false },
 ] as const
 
@@ -111,7 +113,9 @@ export function Reports() {
         ))}
       </div>
 
-      {view.report === null ? (
+      {view.key === 'revaluation' ? (
+        <Revaluation currency={myCurrency} projectIds={selected} onOpenRates={openRates} />
+      ) : view.report === null ? (
         <ExchangeRates />
       ) : (
         <>

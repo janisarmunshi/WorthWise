@@ -147,3 +147,29 @@ class FxDifferenceRow(BaseModel):
 class FxDifferenceReport(ReportMeta):
     rows: list[FxDifferenceRow] = []
     total: Decimal | None = None
+
+
+class RevaluationRow(BaseModel):
+    account_id: uuid.UUID
+    code: str
+    name: str
+    type: str
+    currency: str
+    # the balance in its own currency
+    balance: Decimal
+    # in the reporting currency: at the rates of the days entries were made, and at the report date's rate
+    booked: Decimal | None
+    rate: Decimal | None
+    worth_now: Decimal | None
+    # unrealised exchange gain (positive) or loss (negative); None when a rate is missing
+    gain: Decimal | None
+
+
+class RevaluationReport(BaseModel):
+    currency: str
+    date_to: date
+    rows: list[RevaluationRow]
+    gain_on_assets: Decimal
+    gain_on_liabilities: Decimal
+    total_gain: Decimal
+    missing_rates: list[MissingRate]

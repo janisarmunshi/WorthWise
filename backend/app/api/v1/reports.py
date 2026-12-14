@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
@@ -17,6 +18,8 @@ from app.api.deps import RequestContext, require_household
 from app.models.currency import Currency
 from app.models.enums import AccountType
 from app.schemas.report import (
+    RevaluationReport,
+    RevaluationRow,
     AnalysisReport,
     CalendarReport,
     EntriesReport,
@@ -24,7 +27,7 @@ from app.schemas.report import (
     NetWorthReport,
     ReportResponse,
 )
-from app.services.reporting import analysis, drilldown, export, statements
+from app.services.reporting import analysis, drilldown, export, revaluation, statements
 from app.services.reporting.columns import month_end
 from app.services.reporting.context import ReportContext, ReportParams, build_context
 
@@ -122,6 +125,30 @@ async def balance_sheet_report(
 ):
     rc = await _context(ctx, params, "balance sheet")
     return await _deliver(rc, await statements.balance_sheet(rc), fmt)
+
+
+@router.get("/reports/revaluation", response_model=RevaluationReport)
+async def revaluation_report(
+    date_to: date = Query(...),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    project_ids: list[uuid.UUID] | None = Query(default=None),
+    ctx: RequestContext = Depends(require_household),
+) -> RevaluationReport:
+    """Foreign-currency balances at the rates they were booked at and at the rate on ``date_to``:
+    the unrealised exchange gain or loss on each. Shown only; nothing is posted."""
+    params = ReportParams(
+        date_to=date_to, date_from=None, project_ids=project_ids,
+        currency_view="other" if currency else "mine", currency=currency, compare="none", columns="total",
+        depth=None, show_zero=False, primary_only=False,
+    )
+    rc = await _context(ctx, params, "revaluation")
+    target, rows = await revaluation.revaluation(rc)
+    gains = lambda kind: sum((r.gain for r in rows if r.type == kind and r.gain is not None), Decimal(0))  # noqa: E731
+    return RevaluationReport(
+        currency=target, date_to=date_to, rows=[RevaluationRow(**r.__dict__) for r in rows],
+        gain_on_assets=gains("asset"), gain_on_liabilities=gains("liability"),
+        total_gain=gains("asset") + gains("liability"), missing_rates=rc.missing(),
+    )
 
 
 @router.get("/reports/cash-flow-statement", response_model=ReportResponse)
