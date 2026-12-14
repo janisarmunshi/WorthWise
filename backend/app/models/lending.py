@@ -9,10 +9,10 @@ from the entries.
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, ForeignKey, Numeric, String, Text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, Numeric, SmallInteger, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,6 +40,14 @@ class Lending(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     interest_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 3), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[uuid.UUID | None] = _fk("app_user", ondelete="SET NULL", nullable=True)
+    # the borrower's contact (phone as E.164) and how they are reminded
+    contact_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    contact_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    reminder_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="manual", server_default="manual")
+    # bumping this invalidates every borrower link issued for the loan
+    borrower_link_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    whatsapp_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class LendingEntry(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -53,3 +61,41 @@ class LendingEntry(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     interest: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False, default=0)
     note: Mapped[str | None] = mapped_column(String(300), nullable=True)
     transaction_id: Mapped[uuid.UUID | None] = _fk("transaction", ondelete="SET NULL", nullable=True)
+
+
+class LendingDocument(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A file kept with a loan as proof: a signed note, a transfer receipt, a photo."""
+
+    __tablename__ = "lending_document"
+
+    household_id: Mapped[uuid.UUID] = _fk("household", ondelete="CASCADE")
+    lending_id: Mapped[uuid.UUID] = _fk("lending", ondelete="CASCADE")
+    storage_key: Mapped[str] = mapped_column(String(300), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_by: Mapped[uuid.UUID | None] = _fk("app_user", ondelete="SET NULL", nullable=True)
+
+
+class LendingReminder(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """One reminder sent (or tried) for a loan: the history, and the guard against sending twice."""
+
+    __tablename__ = "lending_reminder"
+    __table_args__ = (
+        Index(
+            "uq_lending_reminder_auto_stage",
+            "lending_id", "channel", "stage", text("coalesce(overdue_number, 0)"), "for_due_on",
+            unique=True,
+            postgresql_where=text("how = 'auto'"),
+        ),
+    )
+
+    household_id: Mapped[uuid.UUID] = _fk("household", ondelete="CASCADE")
+    lending_id: Mapped[uuid.UUID] = _fk("lending", ondelete="CASCADE")
+    channel: Mapped[str] = mapped_column(String(10), nullable=False)
+    how: Mapped[str] = mapped_column(String(10), nullable=False)
+    stage: Mapped[str] = mapped_column(String(10), nullable=False)
+    overdue_number: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    for_due_on: Mapped[date] = mapped_column(Date, nullable=False)

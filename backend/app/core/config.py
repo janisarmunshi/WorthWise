@@ -84,6 +84,12 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_use_ssl: bool = True
 
+    # --- WhatsApp Cloud API (lending reminders). Off unless enabled; no token, nothing is sent. ---
+    whatsapp_enabled: bool = False
+    whatsapp_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_template: str = ""
+
     # --- Encryption ---
     master_key: str = ""  # base64-encoded 32-byte KEK; required outside tests
 
