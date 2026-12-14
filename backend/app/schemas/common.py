@@ -16,3 +16,12 @@ class Page[T](BaseModel):
 
     items: list[T]
     next_cursor: str | None = None
+
+
+def normalize_email(v: str) -> str:
+    """Trim, lowercase and sanity-check an email address (shared by nominees and money lent)."""
+    v = v.strip().lower()
+    local, _, domain = v.partition("@")
+    if not local or "." not in domain or " " in v:
+        raise ValueError("enter a valid email address")
+    return v

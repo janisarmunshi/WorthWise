@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-import re
-
 from pydantic import BaseModel, Field, field_validator
 
-PHONE_RE = re.compile(r"^\+\d{8,15}$")
+from app.schemas.common import normalize_email as _normalize_email
+
+PHONE_RE = re.compile(r"^\+[0-9]{8,15}$")
 
 
 def normalize_phone(v: str | None) -> str | None:
@@ -26,16 +27,11 @@ def normalize_phone(v: str | None) -> str | None:
     return v
 
 
-def normalize_email(v: str | None) -> str | None:
-    if v is None:
+def normalize_contact_email(v: str | None) -> str | None:
+    """The shared email rule; empty means no email."""
+    if v is None or not v.strip():
         return None
-    v = v.strip().lower()
-    if not v:
-        return None
-    local, _, domain = v.partition("@")
-    if not local or "." not in domain or " " in v or len(v) > 320:
-        raise ValueError("enter a valid email address")
-    return v
+    return _normalize_email(v)
 
 
 class _Contacts(BaseModel):
@@ -47,7 +43,7 @@ class _Contacts(BaseModel):
     @field_validator("contact_email", check_fields=False)
     @classmethod
     def _email(cls, v: str | None) -> str | None:
-        return normalize_email(v)
+        return normalize_contact_email(v)
 
     @field_validator("reminder_mode", check_fields=False)
     @classmethod

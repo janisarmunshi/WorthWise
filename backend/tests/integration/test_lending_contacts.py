@@ -1,13 +1,16 @@
 """Money lent: contacts, proof documents and reminders (schema and models)."""
 
 import uuid
+from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.db.rls import HOUSEHOLD_SCOPED_TABLES
 from app.models.lending import Lending
 from tests.integration.helpers import API, book, make_org
+from tests.integration.test_lendings import _lend
+from tests.integration.test_nominees import _open_nominee, _project_world, mails  # noqa: F401
 
 
 async def test_new_columns_default_for_existing_loans(env):
@@ -36,12 +39,8 @@ async def test_new_columns_default_for_existing_loans(env):
 
 
 # --- Task 2: contacts and reminder method ---------------------------------------------------------
-from datetime import UTC, datetime  # noqa: E402
 
-from sqlalchemy import update  # noqa: E402
 
-from tests.integration.test_lendings import _lend  # noqa: E402
-from tests.integration.test_nominees import _open_nominee, _project_world, mails  # noqa: E402,F401
 
 AUTO_TEXT = "automatic reminders need a due date and the borrower's email"
 
@@ -74,6 +73,17 @@ async def test_phone_without_country_code_is_refused(env):
     assert "country code" in r.text
     r = await client.post(f"{API}/lendings", json=_body(b, contact_phone="+12345"), headers=own)
     assert r.status_code == 422
+    r = await client.post(f"{API}/lendings", json=_body(b, contact_phone="+\u0664\u0664\u0662\u0660\u0667\u0669\u0664\u0666\u0660\u0669\u0665\u0668"), headers=own)
+    assert r.status_code == 422
+
+
+async def test_invalid_email_is_refused(env):
+    client, _, _ = env
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    r = await client.post(f"{API}/lendings", json=_body(b, contact_email="ravi@example"), headers=own)
+    assert r.status_code == 422
+    assert "valid email" in r.text
 
 
 async def test_auto_needs_due_date_and_email(env):

@@ -14,6 +14,7 @@ from app.api.deps import RequestContext, get_context
 from app.models.audit_log import AuditLog
 from app.models.nominee import INACTIVITY_DAYS, WAIT_DAYS, Nominee, NomineeProject
 from app.models.project import Project
+from app.schemas.common import normalize_email
 from app.services import nominees as svc
 
 router = APIRouter(tags=["nominees"])
@@ -34,11 +35,7 @@ class NomineeIn(BaseModel):
     @field_validator("email")
     @classmethod
     def _email(cls, v: str) -> str:
-        v = v.strip().lower()
-        local, _, domain = v.partition("@")
-        if not local or "." not in domain or " " in v:
-            raise ValueError("enter a valid email address")
-        return v
+        return normalize_email(v)
 
     @field_validator("wait_days")
     @classmethod
