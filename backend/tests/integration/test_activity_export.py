@@ -43,9 +43,10 @@ async def test_export_holds_the_books_and_never_the_secrets(env):
     r = await client.get(f"{API}/export/data", headers=own)
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
     data = json.loads(r.text)
-    assert data["household"]["base_currency"] == "USD" and len(data["transactions"]) == 1
-    assert len(data["transactions"][0]["lines"]) == 2 and len(data["accounts"]) >= 20
-    assert "hunter2" not in r.text and "wrapped_dek" not in r.text and "vault" not in data
+    assert data["format"] == "worthwise-backup-2" and data["household"]["base_currency"] == "USD"
+    assert len(data["tables"]["transaction"]) == 1 and len(data["tables"]["transaction_line"]) == 2
+    assert len(data["tables"]["account"]) >= 20
+    assert "hunter2" not in r.text and "wrapped_dek" not in r.text and "vault" not in data["tables"]
 
 
 async def test_csv_has_a_row_per_line_and_defuses_formulas(env):

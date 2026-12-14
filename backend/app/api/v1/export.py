@@ -11,21 +11,15 @@ import io
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import RequestContext, require_household
 from app.models.account import Account
-from app.models.currency import ExchangeRate
-from app.models.household import Household
-from app.models.loan import Loan, LoanInstallment
-from app.models.payee import Payee
 from app.models.project import Project
-from app.models.recurring_entry import RecurringEntry
 from app.models.transaction import Transaction
-from app.models.transaction_template import TransactionTemplate
 from app.services.csv_safe import safe_text
 
 router = APIRouter(tags=["export"])
@@ -57,32 +51,50 @@ async def _all(ctx: RequestContext, model: Any, *where: Any):
 
 @router.get("/export/data")
 async def export_json(ctx: RequestContext = Depends(require_household)) -> Response:
-    _gate(ctx)
-    household = (await ctx.db.execute(select(Household).where(Household.id == ctx.household_id))).scalar_one()
-    txns = (
-        await ctx.db.execute(
-            select(Transaction).options(selectinload(Transaction.lines)).where(Transaction.household_id == ctx.household_id).order_by(Transaction.date, Transaction.created_at)
-        )
-    ).scalars().all()
-    rates = (await ctx.db.execute(select(ExchangeRate).where(ExchangeRate.household_id == ctx.household_id))).scalars().all()
-    installments = await _all(ctx, LoanInstallment)
-    body = {
-        "exported_at": datetime.now(UTC).isoformat(),
-        "format": "worthwise-export-1",
-        "household": {"name": household.name, "base_currency": household.base_currency, "fiscal_year_start_month": household.fiscal_year_start_month, "lock_date": _plain(household.lock_date)},
-        "projects": [_row(p) for p in await _all(ctx, Project)],
-        "accounts": [_row(a) for a in await _all(ctx, Account)],
-        "payees": [_row(p) for p in await _all(ctx, Payee)],
-        "exchange_rates": [_row(r) for r in rates],
-        "transactions": [{**_row(t), "lines": [_row(ln) for ln in t.lines]} for t in txns],
-        "templates": [_row(t) for t in await _all(ctx, TransactionTemplate)],
-        "recurring_entries": [_row(r) for r in await _all(ctx, RecurringEntry)],
-        "loans": [{**_row(loan), "installments": [_row(i) for i in installments if i.loan_id == loan.id]} for loan in await _all(ctx, Loan)],
-    }
+    """A full backup of the books (everything except vault secrets), restorable into a new organization."""
     import json
 
-    name = f"worthwise-{datetime.now(UTC):%Y%m%d}.json"
+    from app.services.backup import dump
+
+    _gate(ctx)
+    body = await dump(ctx)
+    name = f"worthwise-backup-{datetime.now(UTC):%Y%m%d}.json"
     return Response(json.dumps(body, indent=1), media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+MAX_BACKUP_BYTES = 50 * 1024 * 1024
+
+
+@router.post("/restore")
+async def restore_backup(file: UploadFile = File(...), ctx: RequestContext = Depends(require_household)) -> dict:
+    """Restore a backup file into this organization, which must be new and empty (owners only)."""
+    import json
+
+    from app.services.backup import RestoreError, restore
+
+    if ctx.nominee or ctx.member is None or ctx.member.org_role != "owner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only the owner can restore a backup")
+    raw = await file.read(MAX_BACKUP_BYTES + 1)
+    if len(raw) > MAX_BACKUP_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="the backup file is too large")
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="this is not a WorthWise backup file") from exc
+    try:
+        counts = await restore(ctx, data)
+    except RestoreError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"restored": counts}
+
+
+@router.get("/restore/possible")
+async def restore_possible(ctx: RequestContext = Depends(require_household)) -> dict:
+    """Whether this organization can take a restore: new and empty, and you are its owner."""
+    from app.services.backup import is_empty
+
+    owner = ctx.member is not None and ctx.member.org_role == "owner" and not ctx.nominee
+    return {"possible": owner and await is_empty(ctx)}
 
 
 @router.get("/export/transactions.csv")

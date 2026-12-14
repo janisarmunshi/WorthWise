@@ -844,6 +844,12 @@ export const wwApi = {
   listActivity: (params: { action?: string; limit?: number; offset?: number }) =>
     api.get<ActivityRow[]>('/activity', { params }).then((r) => r.data),
   /** Fetches the export with the auth header; returns an object URL. */
+  restorePossible: () => api.get<{ possible: boolean }>('/restore/possible').then((r) => r.data),
+  restoreBackup: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post<{ restored: Record<string, number> }>('/restore', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
+  },
   downloadExport: (kind: 'data' | 'transactions.csv') =>
     api.get<Blob>(`/export/${kind}`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data)),
   reportEntries: (params: object) =>

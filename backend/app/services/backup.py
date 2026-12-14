@@ -1,0 +1,192 @@
+"""A full backup of one organization's books as a JSON file, and restoring it into a new, empty organization.
+
+The backup holds every table of the books, so it is generic: rows are copied table by table in dependency
+order. Restoring gives every row a new id and points every link (including ids inside JSON such as the
+lines of a repeating entry) at the new rows. People are not part of a backup: rows that named who
+entered something are credited to the person restoring. Vault secrets are never included; they are
+encrypted with the original organization's own key.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import Date, DateTime, Enum, Numeric, delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
+
+import app.models  # noqa: F401  (register every table)
+from app.api.deps import RequestContext
+from app.db.base import Base
+from app.models.household import Household
+
+FORMAT = "worthwise-backup-2"
+# in the order they can be restored (each table only links to tables above it, or to itself)
+TABLES = [
+    "project", "account", "rule", "payee", "exchange_rate", "instrument", "budget", "category_budget",
+    "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
+    "transaction", "transaction_line", "holding_trade", "loan_installment", "account_project_visibility",
+]
+# tables without a household_id column, reached through a parent table
+PARENT = {"transaction_line": ("transaction_id", "transaction"), "account_project_visibility": ("account_id", "account")}
+PEOPLE = "app_user"
+
+
+def _table(name: str):
+    return Base.metadata.tables[name]
+
+
+def _plain(v: Any) -> Any:
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if v is None or isinstance(v, (str, int, float, bool)):
+        return v
+    if hasattr(v, "value") and not isinstance(v, (Decimal,)):  # enum
+        return v.value
+    return str(v)
+
+
+async def dump(ctx: RequestContext) -> dict:
+    hh = (await ctx.db.execute(select(Household).where(Household.id == ctx.household_id))).scalar_one()
+    tables: dict[str, list[dict]] = {}
+    ids: dict[str, set] = {}
+    for name in TABLES:
+        t = _table(name)
+        if name in PARENT:
+            col, parent = PARENT[name]
+            stmt = select(t).where(t.c[col].in_(ids.get(parent, set()) or {uuid.uuid4()}))
+        else:
+            stmt = select(t).where(t.c.household_id == ctx.household_id)
+        rows = [dict(r._mapping) for r in (await ctx.db.execute(stmt))]
+        if "id" in t.c:
+            ids[name] = {r["id"] for r in rows}
+        tables[name] = [{k: _plain(v) for k, v in r.items()} for r in rows]
+    return {
+        "format": FORMAT,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "household": {"name": hh.name, "base_currency": hh.base_currency,
+                      "fiscal_year_start_month": hh.fiscal_year_start_month, "lock_date": _plain(hh.lock_date)},
+        "tables": tables,
+    }
+
+
+class RestoreError(ValueError):
+    pass
+
+
+def _convert(col, value: Any) -> Any:
+    if value is None:
+        return None
+    typ = col.type
+    if isinstance(typ, PGUUID):
+        return uuid.UUID(str(value))
+    if isinstance(typ, Enum) and typ.enum_class is not None:
+        return typ.enum_class(value)
+    if isinstance(typ, DateTime):
+        return datetime.fromisoformat(value) if isinstance(value, str) else value
+    if isinstance(typ, Date):
+        return date.fromisoformat(value) if isinstance(value, str) else value
+    if isinstance(typ, Numeric):
+        return Decimal(str(value))
+    return value
+
+
+def _remap_json(value: Any, idmap: dict[str, str]) -> Any:
+    """Ids inside JSON (e.g. the account of each line of a repeating entry) point at the new rows."""
+    if isinstance(value, dict):
+        return {k: _remap_json(v, idmap) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_remap_json(v, idmap) for v in value]
+    if isinstance(value, str) and value in idmap:
+        return idmap[value]
+    return value
+
+
+async def is_empty(ctx: RequestContext) -> bool:
+    for name in ("project", "transaction", "recurring_entry", "loan", "holding", "budget", "goal"):
+        t = _table(name)
+        n = (await ctx.db.execute(select(func.count()).select_from(t).where(t.c.household_id == ctx.household_id))).scalar_one()
+        if n:
+            return False
+    return True
+
+
+async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
+    if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
+        raise RestoreError("this is not a WorthWise backup file")
+    if not await is_empty(ctx):
+        raise RestoreError("restore only works into a new, empty organization")
+
+    # the chart of accounts a new organization starts with is replaced by the backup's
+    vis = _table("account_project_visibility")
+    acc = _table("account")
+    own_accounts = select(acc.c.id).where(acc.c.household_id == ctx.household_id)
+    await ctx.db.execute(delete(vis).where(vis.c.account_id.in_(own_accounts)))
+    await ctx.db.execute(delete(acc).where(acc.c.household_id == ctx.household_id))
+
+    idmap: dict[str, str] = {}  # old id (text) -> new id (text), across all tables
+    tables_of: dict[str, set[str]] = {}
+    for name in TABLES:
+        for row in data["tables"].get(name, []) or []:
+            if "id" in row and row["id"]:
+                idmap[str(row["id"])] = str(uuid.uuid4())
+                tables_of.setdefault(name, set()).add(str(row["id"]))
+
+    counts: dict[str, int] = {}
+    deferred: list[tuple[Any, str, str, str]] = []  # (table, column, new row id, new target id)
+    for name in TABLES:
+        t = _table(name)
+        rows_out = []
+        for row in data["tables"].get(name, []) or []:
+            new: dict[str, Any] = {}
+            skip = False
+            for col in t.columns:
+                if col.name not in row:
+                    continue
+                v = row[col.name]
+                if col.name == "id":
+                    v = idmap[str(v)]
+                elif col.name == "household_id":
+                    v = str(ctx.household_id)
+                elif col.foreign_keys:
+                    target = next(iter(col.foreign_keys)).column.table.name
+                    if target == PEOPLE:
+                        v = str(ctx.user.id) if v is not None else None
+                    elif v is not None:
+                        mapped = idmap.get(str(v)) if str(v) in tables_of.get(target, set()) else None
+                        if mapped is None:
+                            if not col.nullable:
+                                skip = True
+                                break
+                            v = None
+                        elif target == name:  # link to the same table: filled in once every row exists
+                            deferred.append((t, col.name, idmap[str(row["id"])], mapped))
+                            v = None
+                        else:
+                            v = mapped
+                elif col.type.__class__.__name__ in ("JSON", "JSONB"):
+                    v = _remap_json(v, idmap)
+                new[col.name] = _convert(col, v)
+            if not skip:
+                rows_out.append(new)
+        if rows_out:
+            await ctx.db.execute(insert(t), rows_out)
+        counts[name] = len(rows_out)
+
+    for t, col, row_id, target in deferred:
+        await ctx.db.execute(update(t).where(t.c.id == uuid.UUID(row_id)).values({col: uuid.UUID(target)}))
+
+    h = data.get("household") or {}
+    hh = (await ctx.db.execute(select(Household).where(Household.id == ctx.household_id))).scalar_one()
+    if h.get("base_currency"):
+        hh.base_currency = h["base_currency"]
+    if h.get("fiscal_year_start_month"):
+        hh.fiscal_year_start_month = int(h["fiscal_year_start_month"])
+    if h.get("lock_date"):
+        hh.lock_date = date.fromisoformat(h["lock_date"])
+    await ctx.db.flush()
+    return counts

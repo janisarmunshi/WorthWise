@@ -4,6 +4,7 @@ import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 import { actionLabel, describe, groupByDay } from '@/lib/activity'
 import { goToTab } from '@/lib/nav'
+import { RestoreBackup } from '@/components/RestoreBackup'
 import { useTxnNav } from '@/lib/store'
 
 const PAGE = 50
@@ -69,14 +70,15 @@ export function Activity() {
       {canExport && (
         <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Your data">
           <h2 className="font-semibold">Your data</h2>
-          <p className="text-xs text-slate-500">Everything in your books, to keep or to move elsewhere. Vault secrets are never included.</p>
+          <p className="text-xs text-slate-500">A full backup of your books, to keep safe or to restore into a new organization. Vault secrets are never included.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm hover:bg-slate-50" onClick={() => void download('data', 'worthwise-data.json')}>Download everything (JSON)</button>
+            <button type="button" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm hover:bg-slate-50" onClick={() => void download('data', `worthwise-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Download full backup</button>
             <button type="button" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm hover:bg-slate-50" onClick={() => void download('transactions.csv', 'worthwise-transactions.csv')}>Download transactions (CSV)</button>
           </div>
           {error && <p className="text-xs text-rose-600" role="alert">{error}</p>}
         </section>
       )}
+      <RestoreBackup />
     </div>
   )
 }
