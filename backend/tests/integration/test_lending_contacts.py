@@ -1,14 +1,14 @@
 """Money lent: contacts, proof documents and reminders (schema and models)."""
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.db.rls import HOUSEHOLD_SCOPED_TABLES
 from app.models.lending import Lending
-from tests.integration.helpers import API, book, make_org
+from tests.integration.helpers import API, auth, book, dev, make_org
 from tests.integration.test_lendings import _lend
 from tests.integration.test_nominees import _open_nominee, _project_world, mails  # noqa: F401
 
@@ -172,7 +172,7 @@ async def test_prepared_records_one_row_per_channel_per_day(env, monkeypatch):
     today = _today_utc(monkeypatch)
     own, _ = await make_org(client, currency="USD")
     b = await book(client, own)
-    ln = await _lend(client, own, b, contact_phone="+442079460958", due_on=str(today.replace(year=today.year + 1)))
+    ln = await _lend(client, own, b, contact_phone="+442079460958", contact_email="ravi@example.com", due_on=str(today.replace(year=today.year + 1)))
     url = f"{API}/lendings/{ln['id']}/reminders/prepared"
     for _ in range(2):
         r = await client.post(url, json={"channel": "email"}, headers=own)
@@ -192,10 +192,13 @@ async def test_prepared_records_one_row_per_channel_per_day(env, monkeypatch):
     assert {x["channel"] for x in got["reminders"]} == {"email", "whatsapp"}
     assert all(x["how"] == "manual" and x["status"] == "prepared" for x in got["reminders"])
 
-    # a later day starts a new row
-    from app.api.v1 import lendings as lendings_api
+    # a later day records again: back-date the stored email row by a day
+    from app.models.lending import LendingReminder
 
-    monkeypatch.setattr(lendings_api, "_today", lambda: today.replace(year=today.year + 1))
+    async with sys_sessions() as s2:
+        await s2.execute(update(LendingReminder).where(LendingReminder.lending_id == uuid.UUID(ln["id"]), LendingReminder.channel == "email")
+                         .values(created_at=datetime.now(UTC) - timedelta(days=1)))
+        await s2.commit()
     assert (await client.post(url, json={"channel": "email"}, headers=own)).status_code == 200
     assert len([x for x in await _rows(sys_sessions, ln["id"]) if x.channel == "email"]) == 2
 
@@ -205,12 +208,12 @@ async def test_prepared_overdue_and_no_due_date_rows(env, monkeypatch):
     today = _today_utc(monkeypatch)
     own, _ = await make_org(client, currency="USD")
     b = await book(client, own)
-    late = await _lend(client, own, b, due_on="2026-06-10")
+    late = await _lend(client, own, b, due_on="2026-06-10", contact_email="ravi@example.com")
     r = await client.post(f"{API}/lendings/{late['id']}/reminders/prepared", json={"channel": "email"}, headers=own)
     assert "was due on 10 Jun 2026 and is still outstanding" in r.json()["text"]
     row = (await _rows(sys_sessions, late["id"]))[0]
     assert (row.stage, row.overdue_number, row.for_due_on) == ("overdue", None, date(2026, 6, 10))
-    none = await _lend(client, own, b)
+    none = await _lend(client, own, b, contact_email="ravi@example.com")
     r = await client.post(f"{API}/lendings/{none['id']}/reminders/prepared", json={"channel": "email"}, headers=own)
     assert "is still outstanding" in r.json()["text"]
     row = (await _rows(sys_sessions, none["id"]))[0]
@@ -227,6 +230,9 @@ async def test_prepared_refused_when_settled_or_no_contact(env, monkeypatch):
     url = f"{API}/lendings/{ln['id']}/reminders/prepared"
     r = await client.post(url, json={"channel": "whatsapp"}, headers=own)
     assert r.status_code == 422 and r.json()["detail"] == "add the borrower's mobile first"
+    r = await client.post(url, json={"channel": "email"}, headers=own)
+    assert r.status_code == 422 and r.json()["detail"] == "add the borrower's email first"
+    await client.patch(f"{API}/lendings/{ln['id']}", json={"contact_email": "ravi@example.com"}, headers=own)
     r = await client.post(f"{API}/lendings/{ln['id']}/entries", json={"kind": "write_off", "on": "2026-06-02", "principal": "1000"}, headers=own)
     assert r.status_code == 201, r.text
     r = await client.post(url, json={"channel": "email"}, headers=own)
@@ -240,14 +246,19 @@ async def test_lender_falls_back_to_first_owner(env, monkeypatch):
 
     client, sys_sessions, _ = env
     _today_utc(monkeypatch)
-    own, _ = await make_org(client, currency="USD")
+    own, org = await make_org(client, currency="USD")
     b = await book(client, own)
-    ln = await _lend(client, own, b)
+    async with sys_sessions() as s:
+        first = (await s.execute(select(AppUser).where(AppUser.email.like(f"{own['Authorization'].split(':')[1]}@%")))).scalar_one()
+        who = first.display_name or first.email
+    # a second owner (joins later) creates the loan, so the creator is not the first owner
+    second = auth(dev(f"second-{org.hex[:6]}", org, "owner"))
+    assert (await client.get(f"{API}/me", headers=second)).status_code == 200
+    ln = await _lend(client, second, b, contact_email="ravi@example.com")
     lid = uuid.UUID(ln["id"])
     async with sys_sessions() as s:
         created_by = (await s.execute(select(Lending.created_by).where(Lending.id == lid))).scalar_one()
-        u = (await s.execute(select(AppUser).where(AppUser.id == created_by))).scalar_one()
-        who = u.display_name or u.email
+        assert created_by != first.id
         await s.execute(update(Lending).where(Lending.id == lid).values(created_by=None))
         await s.commit()
     r = await client.post(f"{API}/lendings/{lid}/reminders/prepared", json={"channel": "email"}, headers=own)

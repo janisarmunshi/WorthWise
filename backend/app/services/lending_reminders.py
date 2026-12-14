@@ -56,8 +56,11 @@ def fmt_money(amount: Decimal, currency: str) -> str:
     return f"{Decimal(amount):,.2f} {currency}"
 
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def fmt_date(d: date) -> str:
-    return f"{d.day} {d:%b %Y}"
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
 
 
 def render(person: str, owed: Decimal, currency: str, due_on: date | None, today: date, lender: str,

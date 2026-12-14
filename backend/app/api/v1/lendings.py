@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.deps import RequestContext, require_any_permission, require_permission
 from app.api.v1.holdings import _account
@@ -311,7 +311,7 @@ async def delete_document(lending_id: uuid.UUID, doc_id: uuid.UUID, ctx: Request
 
 @router.post("/lendings/{lending_id}/reminders/prepared", response_model=PreparedOut)
 async def prepare_reminder(lending_id: uuid.UUID, payload: PreparedIn, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> PreparedOut:
-    """The wording for a reminder the owner sends from their own phone or mail. It is noted once per channel per day."""
+    """The wording for a reminder the owner sends from their own phone or mail. It is noted once per channel per day (UTC)."""
     ln = await _get(ctx, lending_id)
     ctx.require_project_write(ln.project_id)
     today = _today()
@@ -321,13 +321,15 @@ async def prepare_reminder(lending_id: uuid.UUID, payload: PreparedIn, ctx: Requ
         raise _422("this loan is settled")
     if payload.channel == "whatsapp" and not ln.contact_phone:
         raise _422("add the borrower's mobile first")
+    if payload.channel == "email" and not ln.contact_email:
+        raise _422("add the borrower's email first")
     lender = await lender_for(ctx.db, ln)
     msg = render(ln.person, owed, ln.currency, ln.due_on, today, lender.name, ln.interest_rate)
-    # "per day" is judged against _today(), the same clock the rest of this module uses
-    already = any(
-        r.how == "manual" and r.channel == payload.channel and r.created_at.astimezone(UTC).date() == today
-        for r in await _reminders(ctx, ln)
-    )
+    # one clock on both sides: the database's current UTC date against the row's UTC date
+    already = (await ctx.db.execute(select(LendingReminder.id).where(
+        LendingReminder.lending_id == ln.id, LendingReminder.how == "manual", LendingReminder.channel == payload.channel,
+        func.date(func.timezone("UTC", LendingReminder.created_at)) == func.date(func.timezone("UTC", func.now())),
+    ).limit(1))).first() is not None
     if not already:
         ctx.db.add(LendingReminder(
             household_id=ctx.household_id, lending_id=ln.id, channel=payload.channel, how="manual", status="prepared",
