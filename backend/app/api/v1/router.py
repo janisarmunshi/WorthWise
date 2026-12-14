@@ -15,6 +15,7 @@ from app.api.v1 import (
     fx,
     goals,
     holdings,
+    lendings,
     households,
     imports,
     instruments,
@@ -50,6 +51,7 @@ api_router.include_router(templates.router)
 api_router.include_router(recurring.router)
 api_router.include_router(loans.router)
 api_router.include_router(holdings.router)
+api_router.include_router(lendings.router)
 api_router.include_router(goals.router)
 api_router.include_router(activity.router)
 api_router.include_router(export.router)

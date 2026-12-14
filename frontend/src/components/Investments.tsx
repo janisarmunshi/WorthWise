@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
-import { wwApi, type HoldingKind } from '@/lib/api'
+import { wwApi, type HoldingDetail, type HoldingKind, type PriceSource } from '@/lib/api'
+import { PerformanceChart } from '@/components/reports/Charts'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { CurrencySelect } from '@/components/CurrencySelect'
@@ -27,7 +28,7 @@ export function Investments() {
   const [currency, setCurrency] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const refresh = () => { for (const key of ['holdings', 'holding', 'portfolio', 'gains', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
+  const refresh = () => { for (const key of ['holdings', 'holding', 'portfolio', 'portfolio-history', 'gains', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
   const fail = (e: unknown) => setError(errorText(e, 'That did not work.'))
   const create = useMutation({
     mutationFn: () => wwApi.createHolding({ name: name.trim(), kind, project_id: projectId, currency: currency || projects.data?.find((p) => p.id === projectId)?.base_currency || '' }),
@@ -71,6 +72,8 @@ export function Investments() {
         </section>
       )}
 
+      {p && <Performance />}
+
       {adding && (
         <section className={`${card} space-y-2`} aria-label="New holding">
           <div className="grid gap-2 sm:grid-cols-2">
@@ -95,7 +98,7 @@ export function Investments() {
             <button type="button" className="w-full text-left" aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? null : h.id)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span><span className="font-medium">{h.name}</span> <span className="text-xs text-slate-500">{kindLabel(h.kind)} · {Number(h.units)} units</span></span>
-                <span className="font-mono">{h.market_value ? formatMoney(h.market_value, h.currency) : <span className="text-xs text-slate-500">no price yet</span>}</span>
+                <span className="font-mono">{h.market_value ? <>{formatMoney(h.market_value, h.currency)}{h.estimated && <span className="ml-1 text-xs font-sans text-slate-500">estimated</span>}</> : <span className="text-xs text-slate-500">no price yet</span>}</span>
               </div>
               <p className="text-xs text-slate-500">
                 cost {formatMoney(h.cost, h.currency)}{h.unrealised !== null && <> · <span className={gainClass(h.unrealised)}>{formatMoney(h.unrealised, h.currency)} unrealised</span></>} · realised <span className={gainClass(h.realised)}>{formatMoney(h.realised, h.currency)}</span> · return {percentText(h.xirr)}
@@ -144,8 +147,10 @@ function HoldingPanel({ id, currency, onChanged, onError }: { id: string; curren
         <input aria-label="Price date" type="date" value={priceDate} onChange={(e) => setPriceDate(e.target.value)} className={field} />
         <input aria-label="Price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={d.price ?? 'price'} className={`${field} w-32 text-right`} />
         <button type="button" className={primary} disabled={!px || Number(px) <= 0 || act.isPending} onClick={() => act.mutate(() => wwApi.addPrice(id, { as_of: priceDate, price: px! }))}>Save price</button>
-        {d.price_date && <span className="text-xs text-slate-500">latest {d.price} on {d.price_date}</span>}
+        {d.price_date && <span className="text-xs text-slate-500">{d.estimated ? `estimated ${Number(d.price).toFixed(2)} today, from ${d.depreciation_rate}% a year` : `latest ${d.price} on ${d.price_date}${d.prices[0]?.source === 'feed' ? ' (fetched)' : ''}`}</span>}
       </div>
+      <HoldingSettingsForm d={d} onSaved={onChanged} onError={onError} />
+      <Documents d={d} onChanged={onChanged} onError={onError} />
       <table className="w-full text-xs">
         <thead><tr className="text-left text-slate-400"><th className="p-1">Date</th><th className="p-1">What</th><th className="p-1 text-right">Units</th><th className="p-1 text-right">Amount</th><th className="p-1 text-right">Gain</th></tr></thead>
         <tbody>
@@ -194,5 +199,134 @@ function Gains() {
         </>
       )}
     </section>
+  )
+}
+
+/** Month by month value against cost, and against what the same money would have earned at a fixed rate. */
+function Performance() {
+  const k = useOrgKey()
+  const [months, setMonths] = useState(24)
+  const [rate, setRate] = useState('7')
+  const r = normalizeAmount(rate) ?? '0'
+  const q = useQuery({ queryKey: k('portfolio-history', months, r), queryFn: () => wwApi.portfolioHistory({ months, benchmark_rate: r }) })
+  const h = q.data
+  if (!h || h.points.length < 2) return null
+  const last = h.points[h.points.length - 1]
+  const ahead = Number(last.value) - Number(last.benchmark)
+  return (
+    <section className={`${card} space-y-2`} aria-label="Performance">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">How it has done</h3>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <select aria-label="Period" value={months} onChange={(e) => setMonths(Number(e.target.value))} className={`${field} bg-white`}>
+            {[12, 24, 36, 60, 120].map((m) => <option key={m} value={m}>last {m / 12 === 1 ? 'year' : `${m / 12} years`}</option>)}
+          </select>
+          <label className="flex items-center gap-1">compare with <input aria-label="Benchmark rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className={`${field} w-14 text-right`} />% a year</label>
+        </div>
+      </div>
+      <PerformanceChart points={h.points} currency={h.currency} rate={r} />
+      <p className="text-xs text-slate-600">
+        {ahead >= 0 ? 'Ahead of' : 'Behind'} {r}% a year by <span className={gainClass(String(ahead))}>{formatMoney(Math.abs(ahead).toFixed(2), h.currency)}</span>. The dashed line is what the same money, put in and taken out on the same days, would be worth at that rate, such as a deposit or inflation.
+      </p>
+      {h.points.some((x) => !x.all_priced) && <p className="text-xs text-amber-700" role="status">Some months count a holding at what it cost, because it had no price yet.</p>}
+      {h.missing_rates.length > 0 && <p className="text-xs text-amber-700" role="status">Left out for want of an exchange rate: {h.missing_rates.join(', ')}.</p>}
+      <details className="text-xs"><summary className="cursor-pointer text-slate-500">Figures</summary>
+        <table className="w-full mt-1">
+          <thead><tr className="text-left text-slate-400"><th className="p-1">Month end</th><th className="p-1 text-right">Value</th><th className="p-1 text-right">Cost</th><th className="p-1 text-right">At {r}%</th></tr></thead>
+          <tbody>{h.points.map((x) => <tr key={x.on} className="border-t border-slate-50"><td className="p-1">{x.on}</td><td className="p-1 text-right font-mono">{formatMoney(x.value, h.currency)}</td><td className="p-1 text-right font-mono">{formatMoney(x.cost, h.currency)}</td><td className="p-1 text-right font-mono">{formatMoney(x.benchmark, h.currency)}</td></tr>)}</tbody>
+        </table>
+      </details>
+    </section>
+  )
+}
+
+const SOURCES: Record<PriceSource, { label: string; kinds: HoldingKind[]; code: string }> = {
+  amfi: { label: 'Mutual fund NAV from AMFI', kinds: ['mutual_fund'], code: 'AMFI scheme code, e.g. 120716' },
+  coingecko: { label: 'Coin price from CoinGecko', kinds: ['crypto'], code: 'CoinGecko coin id, e.g. bitcoin' },
+}
+const KEEP_KINDS: HoldingKind[] = ['vehicle', 'property', 'gold', 'other']
+
+function HoldingSettingsForm({ d, onSaved, onError }: { d: HoldingDetail; onSaved: () => void; onError: (e: unknown) => void }) {
+  const sources = (Object.keys(SOURCES) as PriceSource[]).filter((s) => SOURCES[s].kinds.includes(d.kind))
+  const [source, setSource] = useState<PriceSource | ''>(d.price_source ?? '')
+  const [code, setCode] = useState(d.symbol ?? '')
+  const [rate, setRate] = useState(d.depreciation_rate ? String(Number(d.depreciation_rate)) : '')
+  const [nominee, setNominee] = useState(d.nominee_name ?? '')
+  const [notes, setNotes] = useState(d.notes ?? '')
+  const save = useMutation({
+    mutationFn: () => wwApi.updateHolding(d.id, {
+      price_source: source || null, symbol: code.trim() || null, depreciation_rate: normalizeAmount(rate) || null,
+      nominee_name: nominee.trim() || null, notes: notes.trim() || null,
+    }),
+    onSuccess: onSaved, onError,
+  })
+  return (
+    <details className="border-t border-slate-100 pt-2" open={!!(d.nominee_name || d.price_source || d.depreciation_rate)}>
+      <summary className="cursor-pointer text-xs text-slate-600">Prices, value and who receives it</summary>
+      <div className="grid gap-2 sm:grid-cols-2 mt-2">
+        {sources.length > 0 && (
+          <label className="text-xs text-slate-600 space-y-1">Automatic daily price
+            <select value={source} onChange={(e) => setSource(e.target.value as PriceSource | '')} className={`${field} bg-white w-full`}>
+              <option value="">Off: I enter prices</option>{sources.map((s) => <option key={s} value={s}>{SOURCES[s].label}</option>)}
+            </select>
+          </label>
+        )}
+        {(source || d.symbol) && (
+          <label className="text-xs text-slate-600 space-y-1">Code to look up
+            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={source ? SOURCES[source].code : 'code'} className={`${field} w-full`} />
+          </label>
+        )}
+        {KEEP_KINDS.includes(d.kind) && (
+          <label className="text-xs text-slate-600 space-y-1">Loses value each year (optional)
+            <span className="flex items-center gap-1"><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="e.g. 15" className={`${field} w-20 text-right`} />%
+              <span className="text-slate-400">estimated from the last valuation until you enter a new one</span></span>
+          </label>
+        )}
+        <label className="text-xs text-slate-600 space-y-1">Who should receive this
+          <input value={nominee} onChange={(e) => setNominee(e.target.value)} placeholder="e.g. Asha, my daughter" className={`${field} w-full`} />
+          <span className="block text-slate-400">A note for the people you leave. It is not a will or a legal nomination.</span>
+        </label>
+        <label className="text-xs text-slate-600 space-y-1 sm:col-span-2">Notes
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Where the papers are, folio number, who to call" className={`${field} w-full`} />
+        </label>
+      </div>
+      <div className="flex justify-end mt-2"><button type="button" className={primary} disabled={save.isPending} onClick={() => save.mutate()}>Save details</button></div>
+      {save.isSuccess && <p className="text-xs text-emerald-700 text-right" role="status">Saved</p>}
+    </details>
+  )
+}
+
+function Documents({ d, onChanged, onError }: { d: HoldingDetail; onChanged: () => void; onError: (e: unknown) => void }) {
+  const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged, onError })
+  const open = async (docId: string) => {
+    try {
+      const url = await wwApi.holdingDocumentUrl(d.id, docId)
+      window.open(url, '_blank', 'noopener')
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (e) { onError(e) }
+  }
+  return (
+    <div className="border-t border-slate-100 pt-2 space-y-1" aria-label="Documents">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-slate-600">Documents: deeds, certificates, policies (PDF, JPEG or PNG)</span>
+        <label className="text-xs text-emerald-700 cursor-pointer hover:underline">
+          Add a document
+          <input type="file" accept="application/pdf,image/jpeg,image/png" className="sr-only"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) act.mutate(() => wwApi.addHoldingDocument(d.id, f)) }} />
+        </label>
+      </div>
+      {d.documents.length === 0 ? <p className="text-xs text-slate-400">None yet.</p> : (
+        <ul className="text-xs space-y-0.5">
+          {d.documents.map((doc) => (
+            <li key={doc.id} className="flex items-center justify-between gap-2">
+              <button type="button" className="text-left text-emerald-700 hover:underline truncate" onClick={() => void open(doc.id)}>{doc.name}</button>
+              <span className="flex items-center gap-2 text-slate-400">{Math.max(1, Math.round(doc.size / 1024))} KB
+                <button type="button" className="text-rose-600" aria-label={`Remove ${doc.name}`} onClick={() => { if (window.confirm(`Remove "${doc.name}"?`)) act.mutate(() => wwApi.deleteHoldingDocument(d.id, doc.id)) }}>Remove</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

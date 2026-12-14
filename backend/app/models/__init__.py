@@ -18,7 +18,8 @@ from app.models.goal import Goal
 from app.models.member_invite import MemberInviteAccess
 from app.models.nominee import Nominee
 from app.models.reminder import ReminderPref
-from app.models.holding import Holding, HoldingPrice, HoldingTrade
+from app.models.holding import Holding, HoldingDocument, HoldingPrice, HoldingTrade
+from app.models.lending import Lending, LendingEntry
 from app.models.instrument import Instrument
 from app.models.loan import Loan, LoanInstallment
 from app.models.payee import Payee
@@ -58,4 +59,7 @@ __all__ = [
     "MemberInviteAccess",
     "Nominee",
     "ReminderPref",
+    "HoldingDocument",
+    "Lending",
+    "LendingEntry",
 ]

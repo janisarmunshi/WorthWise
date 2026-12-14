@@ -424,6 +424,57 @@ export interface Holding {
   realised: string
   income: string
   xirr: number | null
+  estimated: boolean
+  depreciation_rate: string | null
+  nominee_name: string | null
+  price_source: PriceSource | null
+}
+export type PriceSource = 'amfi' | 'coingecko'
+export interface RevaluationReport {
+  currency: string
+  date_to: string
+  rows: { account_id: string; code: string; name: string; type: 'asset' | 'liability'; currency: string; balance: string; booked: string | null; rate: string | null; worth_now: string | null; gain: string | null }[]
+  gain_on_assets: string
+  gain_on_liabilities: string
+  total_gain: string
+  missing_rates: MissingRate[]
+}
+export interface HoldingSettings {
+  notes?: string | null
+  symbol?: string | null
+  depreciation_rate?: string | null
+  nominee_name?: string | null
+  price_source?: PriceSource | null
+}
+export interface HoldingDocument { id: string; name: string; content_type: string; size: number; created_at: string }
+export interface PortfolioHistory {
+  currency: string
+  benchmark_rate: string
+  points: { on: string; value: string; cost: string; benchmark: string; all_priced: boolean }[]
+  missing_rates: string[]
+}
+export type LendingEntryKind = 'lend' | 'repay' | 'write_off'
+export interface Lending {
+  id: string
+  person: string
+  project_id: string
+  account_id: string
+  currency: string
+  lent_on: string
+  due_on: string | null
+  interest_rate: string | null
+  notes: string | null
+  lent: string
+  repaid: string
+  written_off: string
+  interest_received: string
+  outstanding: string
+  closed: boolean
+  overdue: boolean
+  last_activity: string
+}
+export interface LendingDetail extends Lending {
+  entries: { id: string; on: string; kind: LendingEntryKind; principal: string; interest: string; note: string | null; transaction_id: string | null }[]
 }
 export interface HoldingTrade {
   id: string
@@ -437,7 +488,8 @@ export interface HoldingTrade {
 }
 export interface HoldingDetail extends Holding {
   trades: HoldingTrade[]
-  prices: { id: string; as_of: string; price: string }[]
+  prices: { id: string; as_of: string; price: string; source: string | null }[]
+  documents: HoldingDocument[]
 }
 export interface Portfolio {
   currency: string
@@ -929,12 +981,31 @@ export const wwApi = {
   deleteAttachment: (id: string) => api.delete(`/transactions/${id}/attachment`).then(() => undefined),
   listHoldings: () => api.get<Holding[]>('/holdings').then((r) => r.data),
   getHolding: (id: string) => api.get<HoldingDetail>(`/holdings/${id}`).then((r) => r.data),
-  createHolding: (body: { name: string; kind: HoldingKind; project_id: string; currency: string; symbol?: string | null }) =>
+  createHolding: (body: { name: string; kind: HoldingKind; project_id: string; currency: string; symbol?: string | null } & HoldingSettings) =>
     api.post<Holding>('/holdings', body).then((r) => r.data),
   addTrade: (id: string, body: { kind: string; on: string; units?: string; amount?: string; pay_account_id?: string | null; note?: string | null }) =>
     api.post<HoldingDetail>(`/holdings/${id}/trades`, body).then((r) => r.data),
   addPrice: (id: string, body: { as_of: string; price: string }) => api.post<HoldingDetail>(`/holdings/${id}/prices`, body).then((r) => r.data),
   deleteHolding: (id: string) => api.delete(`/holdings/${id}`).then(() => undefined),
+  updateHolding: (id: string, body: HoldingSettings) => api.patch<HoldingDetail>(`/holdings/${id}`, body).then((r) => r.data),
+  addHoldingDocument: (id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post<HoldingDetail>(`/holdings/${id}/documents`, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
+  },
+  holdingDocumentUrl: (id: string, docId: string) =>
+    api.get<Blob>(`/holdings/${id}/documents/${docId}`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data)),
+  deleteHoldingDocument: (id: string, docId: string) => api.delete<HoldingDetail>(`/holdings/${id}/documents/${docId}`).then((r) => r.data),
+  revaluation: (params: { date_to: string; currency?: string; project_ids?: string[] }) =>
+    api.get<RevaluationReport>('/reports/revaluation', { params, paramsSerializer: { indexes: null } }).then((r) => r.data),
+  portfolioHistory: (params: { months?: number; benchmark_rate?: string }) => api.get<PortfolioHistory>('/portfolio/history', { params }).then((r) => r.data),
+  listLendings: () => api.get<Lending[]>('/lendings').then((r) => r.data),
+  getLending: (id: string) => api.get<LendingDetail>(`/lendings/${id}`).then((r) => r.data),
+  createLending: (body: { person: string; project_id: string; currency: string; lent_on: string; amount: string; pay_account_id: string; due_on?: string | null; interest_rate?: string | null; notes?: string | null }) =>
+    api.post<LendingDetail>('/lendings', body).then((r) => r.data),
+  updateLending: (id: string, body: { due_on?: string | null; interest_rate?: string | null; notes?: string | null }) => api.patch<LendingDetail>(`/lendings/${id}`, body).then((r) => r.data),
+  addLendingEntry: (id: string, body: { kind: LendingEntryKind; on: string; principal: string; interest?: string; pay_account_id?: string | null; note?: string | null }) =>
+    api.post<LendingDetail>(`/lendings/${id}/entries`, body).then((r) => r.data),
   portfolio: () => api.get<Portfolio>('/portfolio').then((r) => r.data),
   gains: (params: { date_from?: string; date_to?: string; long_term_days?: number }) => api.get<GainsReport>('/portfolio/gains', { params }).then((r) => r.data),
   listGoals: () => api.get<Goal[]>('/goals').then((r) => r.data),

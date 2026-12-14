@@ -6,31 +6,41 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 
-from app.api.deps import RequestContext, require_permission
+from app.services import attachments as att
+
+from app.api.deps import RequestContext, require_any_permission, require_permission
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
-from app.models.holding import Holding, HoldingPrice, HoldingTrade
+from app.models.holding import Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.project import Project
 from app.schemas.holding import (
-    GainRow, GainsReport, HoldingDetail, HoldingIn, HoldingRead, KindShare, Portfolio, PriceIn,
-    PriceRead, TradeIn, TradeRead,
+    DocumentRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
+    Portfolio, PortfolioHistory, PriceIn, PriceRead, TradeIn, TradeRead,
 )
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency, household_currency
-from app.services.portfolio import State, Trade, TradeError, apply, market_value, money, replay, xirr
+from app.services.portfolio import (
+    State, Trade, TradeError, apply, benchmark_value, depreciated, market_value, money, month_ends, replay, xirr,
+)
 from app.services.rates import load_rate_book
 
 router = APIRouter(tags=["holdings"])
+# reading the portfolio: anyone who may enter, or view reports (viewers, nominees)
+VIEW = require_any_permission("transaction.create", "report.view")
 
 # where each kind's ledger account goes: investments, or fixed assets for things you keep
 PARENT = {
     "stock": "1200", "mutual_fund": "1200", "bond": "1200", "crypto": "1200", "fixed_deposit": "1200",
     "retirement": "1200", "gold": "1400", "property": "1400", "vehicle": "1400", "other": "1400",
 }
+# which kinds of holding each automatic price source can price
+SOURCE_KINDS = {"amfi": ("mutual_fund",), "coingecko": ("crypto",)}
+MAX_DOCUMENTS = 20
 GAINS_ACCOUNT = "Realised gains and losses"
 INCOME_ACCOUNT = "Dividends and interest"
 
@@ -39,13 +49,20 @@ def _today() -> date:
     return date.today()
 
 
+def _visible(ctx: RequestContext, h: Holding) -> bool:
+    """Someone who only views sees a holding where they also see the project's full amounts."""
+    if not ctx.can_access_project(h.project_id):
+        return False
+    return ctx.has_permission("transaction.create") or ctx.sees_full_amounts(h.project_id)
+
+
 def _422(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
 
 
 async def _get(ctx: RequestContext, holding_id: uuid.UUID) -> Holding:
     h = (await ctx.db.execute(select(Holding).where(Holding.id == holding_id, Holding.household_id == ctx.household_id))).scalar_one_or_none()
-    if h is None or not ctx.can_access_project(h.project_id):
+    if h is None or not _visible(ctx, h):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="holding not found")
     return h
 
@@ -58,6 +75,20 @@ async def _prices(ctx: RequestContext, holding: Holding) -> list[HoldingPrice]:
     return list((await ctx.db.execute(select(HoldingPrice).where(HoldingPrice.holding_id == holding.id).order_by(HoldingPrice.as_of.desc(), HoldingPrice.created_at.desc()))).scalars())
 
 
+async def _documents(ctx: RequestContext, holding: Holding) -> list[HoldingDocument]:
+    return list((await ctx.db.execute(select(HoldingDocument).where(HoldingDocument.holding_id == holding.id).order_by(HoldingDocument.created_at))).scalars())
+
+
+def _check_source(h: Holding) -> None:
+    """An automatic price needs a code to look up, and a source that knows that kind of holding."""
+    if h.price_source is None:
+        return
+    if not h.symbol:
+        raise _422("enter the code to look prices up by (the scheme code, or the coin's id)")
+    if h.kind not in SOURCE_KINDS[h.price_source]:
+        raise _422(f"{h.price_source} prices are for {', '.join(SOURCE_KINDS[h.price_source])} holdings")
+
+
 def _state(trades: list[HoldingTrade]) -> State:
     return replay([Trade(t.on, t.kind, Decimal(t.units), Decimal(t.amount)) for t in trades])
 
@@ -65,7 +96,19 @@ def _state(trades: list[HoldingTrade]) -> State:
 def _summary(h: Holding, trades: list[HoldingTrade], prices: list[HoldingPrice], as_of: date) -> HoldingRead:
     state = _state([t for t in trades if t.on <= as_of])
     latest = next((p for p in prices if p.as_of <= as_of), None)
-    value = market_value(state.units, Decimal(latest.price)) if latest else None
+    price = Decimal(latest.price) if latest else None
+    price_date = latest.as_of if latest else None
+    estimated = False
+    if h.depreciation_rate and state.units > 0:
+        # from the last valuation, or from what it cost when there is none yet
+        if latest is None:
+            first_buy = next((t.on for t in trades if t.kind == "buy" and t.on <= as_of), None)
+            if first_buy is not None:
+                price, price_date = state.cost / state.units, first_buy
+        if price is not None and price_date is not None and price_date < as_of:
+            price = depreciated(price, price_date, as_of, Decimal(h.depreciation_rate))
+            price_date, estimated = as_of, True
+    value = market_value(state.units, price)
     flows = list(state.flows)
     if value is not None and state.units > 0:
         flows.append((as_of, value))
@@ -73,7 +116,8 @@ def _summary(h: Holding, trades: list[HoldingTrade], prices: list[HoldingPrice],
     return HoldingRead(
         id=h.id, name=h.name, kind=h.kind, project_id=h.project_id, account_id=h.account_id, currency=h.currency,
         symbol=h.symbol, notes=h.notes, units=state.units, cost=state.cost,
-        price=Decimal(latest.price) if latest else None, price_date=latest.as_of if latest else None,
+        price=price, price_date=price_date, estimated=estimated,
+        depreciation_rate=h.depreciation_rate, nominee_name=h.nominee_name, price_source=h.price_source,
         market_value=value, unrealised=money(value - state.cost) if value is not None else None,
         realised=money(state.realised_gain), income=money(state.income), xirr=rate,
     )
@@ -103,18 +147,20 @@ async def create_holding(payload: HoldingIn, ctx: RequestContext = Depends(requi
     ctx.require_project_write(project.id)
     currency = await assert_known_currency(ctx.db, payload.currency)
     account = await _account(ctx, payload.name, PARENT[payload.kind], AccountType.asset, NormalBalance.debit, currency=currency)
-    h = Holding(household_id=ctx.household_id, project_id=project.id, account_id=account.id, name=payload.name, kind=payload.kind, currency=currency, symbol=payload.symbol, notes=payload.notes, created_by=ctx.user.id)
+    h = Holding(household_id=ctx.household_id, project_id=project.id, account_id=account.id, name=payload.name, kind=payload.kind, currency=currency, symbol=payload.symbol, notes=payload.notes, created_by=ctx.user.id,
+                depreciation_rate=payload.depreciation_rate, nominee_name=payload.nominee_name, price_source=payload.price_source)
+    _check_source(h)
     ctx.db.add(h)
     await ctx.db.flush()
     return _summary(h, [], [], _today())
 
 
 @router.get("/holdings", response_model=list[HoldingRead])
-async def list_holdings(as_of: date | None = None, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> list[HoldingRead]:
+async def list_holdings(as_of: date | None = None, ctx: RequestContext = Depends(VIEW)) -> list[HoldingRead]:
     when = as_of or _today()
     out = []
     for h in (await ctx.db.execute(select(Holding).where(Holding.household_id == ctx.household_id).order_by(Holding.name))).scalars():
-        if ctx.can_access_project(h.project_id):
+        if _visible(ctx, h):
             out.append(_summary(h, await _trades(ctx, h), await _prices(ctx, h), when))
     return out
 
@@ -131,12 +177,13 @@ async def _detail(ctx: RequestContext, h: Holding) -> HoldingDetail:
     return HoldingDetail(
         **base.model_dump(),
         trades=[TradeRead(id=t.id, on=t.on, kind=t.kind, units=t.units, amount=t.amount, note=t.note, transaction_id=t.transaction_id, gain=gains.get(t.id)) for t in reversed(trades)],
-        prices=[PriceRead(id=p.id, as_of=p.as_of, price=p.price) for p in prices],
+        prices=[PriceRead(id=p.id, as_of=p.as_of, price=p.price, source=p.source) for p in prices],
+        documents=[DocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, h)],
     )
 
 
 @router.get("/holdings/{holding_id}", response_model=HoldingDetail)
-async def get_holding(holding_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
+async def get_holding(holding_id: uuid.UUID, ctx: RequestContext = Depends(VIEW)) -> HoldingDetail:
     return await _detail(ctx, await _get(ctx, holding_id))
 
 
@@ -218,8 +265,118 @@ async def delete_holding(holding_id: uuid.UUID, ctx: RequestContext = Depends(re
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.patch("/holdings/{holding_id}", response_model=HoldingDetail)
+async def update_holding(holding_id: uuid.UUID, payload: HoldingUpdate, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
+    """Change a holding's notes, code, automatic prices, depreciation or who should receive it."""
+    h = await _get(ctx, holding_id)
+    ctx.require_project_write(h.project_id)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(h, field, value)
+    _check_source(h)
+    await ctx.db.flush()
+    return await _detail(ctx, h)
+
+
+# --- documents kept with a holding --------------------------------------------------------------
+
+
+@router.post("/holdings/{holding_id}/documents", response_model=HoldingDetail, status_code=status.HTTP_201_CREATED)
+async def add_document(holding_id: uuid.UUID, file: UploadFile, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
+    h = await _get(ctx, holding_id)
+    ctx.require_project_write(h.project_id)
+    if len(await _documents(ctx, h)) >= MAX_DOCUMENTS:
+        raise _422(f"a holding keeps up to {MAX_DOCUMENTS} documents; remove one first")
+    key, ctype, size = await att.store_upload(ctx.household_id, file)
+    ctx.db.add(HoldingDocument(household_id=ctx.household_id, holding_id=h.id, storage_key=key, name=att.sanitize_filename(file.filename),
+                               content_type=ctype, size=size, created_by=ctx.user.id))
+    await ctx.db.flush()
+    return await _detail(ctx, h)
+
+
+async def _document(ctx: RequestContext, holding_id: uuid.UUID, doc_id: uuid.UUID) -> tuple[Holding, HoldingDocument]:
+    h = await _get(ctx, holding_id)
+    d = (await ctx.db.execute(select(HoldingDocument).where(HoldingDocument.id == doc_id, HoldingDocument.holding_id == h.id))).scalar_one_or_none()
+    if d is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="document not found")
+    return h, d
+
+
+@router.get("/holdings/{holding_id}/documents/{doc_id}")
+async def get_document(holding_id: uuid.UUID, doc_id: uuid.UUID, ctx: RequestContext = Depends(VIEW)) -> FileResponse:
+    _, d = await _document(ctx, holding_id, doc_id)
+    path = att.resolve(d.storage_key)
+    if path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="document file missing")
+    return FileResponse(path, media_type=d.content_type, headers={
+        "Content-Disposition": att.content_disposition(d.name), "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
+    })
+
+
+@router.delete("/holdings/{holding_id}/documents/{doc_id}", response_model=HoldingDetail)
+async def delete_document(holding_id: uuid.UUID, doc_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
+    h, d = await _document(ctx, holding_id, doc_id)
+    ctx.require_project_write(h.project_id)
+    path = att.resolve(d.storage_key)
+    await ctx.db.delete(d)
+    await ctx.db.flush()
+    if path is not None:
+        path.unlink(missing_ok=True)
+    return await _detail(ctx, h)
+
+
+# --- the whole portfolio ------------------------------------------------------------------------
+
+
+@router.get("/portfolio/history", response_model=PortfolioHistory)
+async def portfolio_history(
+    months: int = Query(default=24, ge=1, le=240),
+    benchmark_rate: Decimal = Query(default=Decimal(7), ge=-50, le=100),
+    ctx: RequestContext = Depends(VIEW),
+) -> PortfolioHistory:
+    """Month by month: what everything was worth, what it cost, and what the same money would be
+    worth had it earned ``benchmark_rate`` percent a year instead."""
+    today = _today()
+    target = await household_currency(ctx.db, ctx.household_id)
+    book = await load_rate_book(ctx.db, ctx.household_id)
+    loaded = []
+    for h in (await ctx.db.execute(select(Holding).where(Holding.household_id == ctx.household_id))).scalars():
+        if _visible(ctx, h):
+            loaded.append((h, await _trades(ctx, h), await _prices(ctx, h)))
+    first = min((t.on for _, trades, _ in loaded for t in trades), default=None)
+    if first is None:
+        return PortfolioHistory(currency=target, benchmark_rate=benchmark_rate, points=[], missing_rates=[])
+    y, m = today.year, today.month - (months - 1)
+    while m <= 0:
+        y, m = y - 1, m + 12
+    start = max(first, date(y, m, 1))
+    points: list[HistoryPoint] = []
+    missing: set[str] = set()
+    for when in month_ends(start, today):
+        value = cost = Decimal(0)
+        flows: list[tuple[date, Decimal]] = []
+        priced = True
+        for h, trades, prices in loaded:
+            s = _summary(h, trades, prices, when)
+            if s.units <= 0 and s.realised == 0 and s.income == 0:
+                continue
+            rate = Decimal(1) if h.currency == target else book.lookup(h.currency, target, when)
+            if rate is None:
+                missing.add(f"{h.currency} to {target}")
+                continue
+            if s.units > 0:
+                if s.market_value is None:
+                    priced = False
+                    value += money(s.cost * rate)  # unpriced: counted at what it cost
+                else:
+                    value += money(s.market_value * rate)
+                cost += money(s.cost * rate)
+            flows += [(d, money(a * rate)) for d, a in _state([t for t in trades if t.on <= when]).flows]
+        points.append(HistoryPoint(on=when, value=money(value), cost=money(cost), benchmark=benchmark_value(flows, when, benchmark_rate), all_priced=priced))
+    return PortfolioHistory(currency=target, benchmark_rate=benchmark_rate, points=points, missing_rates=sorted(missing))
+
+
 @router.get("/portfolio", response_model=Portfolio)
-async def portfolio(as_of: date | None = None, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> Portfolio:
+async def portfolio(as_of: date | None = None, ctx: RequestContext = Depends(VIEW)) -> Portfolio:
     """Everything you hold, in the organisation's currency (holdings in others use the rates you keep)."""
     when = as_of or _today()
     target = await household_currency(ctx.db, ctx.household_id)
@@ -230,7 +387,7 @@ async def portfolio(as_of: date | None = None, ctx: RequestContext = Depends(req
     missing: set[str] = set()
     flows: list[tuple[date, Decimal]] = []
     for h in (await ctx.db.execute(select(Holding).where(Holding.household_id == ctx.household_id))).scalars():
-        if not ctx.can_access_project(h.project_id):
+        if not _visible(ctx, h):
             continue
         trades, prices = await _trades(ctx, h), await _prices(ctx, h)
         s = _summary(h, trades, prices, when)
@@ -267,13 +424,13 @@ async def portfolio(as_of: date | None = None, ctx: RequestContext = Depends(req
 @router.get("/portfolio/gains", response_model=GainsReport)
 async def gains(
     date_from: date | None = None, date_to: date | None = None, long_term_days: int = Query(default=365, ge=1, le=3650),
-    ctx: RequestContext = Depends(require_permission("transaction.create")),
+    ctx: RequestContext = Depends(VIEW),
 ) -> GainsReport:
     """Realised gains and losses on sales in the period, split into short and long term by how long the units were held."""
     end = date_to or _today()
     rows: list[GainRow] = []
     for h in (await ctx.db.execute(select(Holding).where(Holding.household_id == ctx.household_id).order_by(Holding.name))).scalars():
-        if not ctx.can_access_project(h.project_id):
+        if not _visible(ctx, h):
             continue
         for r in _state(await _trades(ctx, h)).realised:
             if (date_from and r.sold < date_from) or r.sold > end:

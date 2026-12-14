@@ -47,6 +47,9 @@ HOUSEHOLD_SCOPED_TABLES = [
     "member_invite_access",
     "nominee",
     "reminder_pref",
+    "holding_document",
+    "lending",
+    "lending_entry",
 ]
 
 # Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.

@@ -27,8 +27,10 @@ FORMAT = "worthwise-backup-2"
 TABLES = [
     "project", "account", "rule", "payee", "exchange_rate", "instrument", "budget", "category_budget",
     "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
-    "transaction", "transaction_line", "holding_trade", "loan_installment", "account_project_visibility",
+    "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "lending_entry",
+    "account_project_visibility",
 ]
+# holding_document is left out: a backup file carries no files
 # tables without a household_id column, reached through a parent table
 PARENT = {"transaction_line": ("transaction_id", "transaction"), "account_project_visibility": ("account_id", "account")}
 PEOPLE = "app_user"

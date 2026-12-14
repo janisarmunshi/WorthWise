@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -13,6 +13,7 @@ Kind = Literal[
     "stock", "mutual_fund", "bond", "crypto", "fixed_deposit", "retirement", "gold", "property", "vehicle", "other"
 ]
 TradeKind = Literal["buy", "sell", "dividend", "bonus"]
+PriceSource = Literal["amfi", "coingecko"]
 
 
 class HoldingIn(BaseModel):
@@ -22,6 +23,19 @@ class HoldingIn(BaseModel):
     currency: str = Field(min_length=3, max_length=3)
     symbol: str | None = Field(default=None, max_length=40)
     notes: str | None = Field(default=None, max_length=1000)
+    depreciation_rate: Decimal | None = Field(default=None, gt=0, le=100, max_digits=6, decimal_places=3)
+    nominee_name: str | None = Field(default=None, max_length=200)
+    price_source: PriceSource | None = None
+
+
+class HoldingUpdate(BaseModel):
+    """Only the fields sent change; send null to clear one."""
+
+    notes: str | None = Field(default=None, max_length=1000)
+    symbol: str | None = Field(default=None, max_length=40)
+    depreciation_rate: Decimal | None = Field(default=None, gt=0, le=100, max_digits=6, decimal_places=3)
+    nominee_name: str | None = Field(default=None, max_length=200)
+    price_source: PriceSource | None = None
 
 
 class TradeIn(BaseModel):
@@ -56,6 +70,15 @@ class PriceRead(BaseModel):
     id: uuid.UUID
     as_of: date
     price: Decimal
+    source: str | None = None
+
+
+class DocumentRead(BaseModel):
+    id: uuid.UUID
+    name: str
+    content_type: str
+    size: int
+    created_at: datetime
 
 
 class HoldingRead(BaseModel):
@@ -76,11 +99,34 @@ class HoldingRead(BaseModel):
     realised: Decimal
     income: Decimal
     xirr: float | None
+    # the price is worked out from the depreciation rate, not entered or fetched
+    estimated: bool = False
+    depreciation_rate: Decimal | None = None
+    nominee_name: str | None = None
+    price_source: str | None = None
 
 
 class HoldingDetail(HoldingRead):
     trades: list[TradeRead]
     prices: list[PriceRead]
+    documents: list[DocumentRead] = []
+
+
+class HistoryPoint(BaseModel):
+    on: date
+    value: Decimal
+    cost: Decimal
+    # what the same money would be worth at the benchmark rate
+    benchmark: Decimal
+    # false when some holding had no price yet and was counted at cost
+    all_priced: bool
+
+
+class PortfolioHistory(BaseModel):
+    currency: str
+    benchmark_rate: Decimal
+    points: list[HistoryPoint]
+    missing_rates: list[str]
 
 
 class KindShare(BaseModel):

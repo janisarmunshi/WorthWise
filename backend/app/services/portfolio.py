@@ -157,3 +157,41 @@ def xirr(flows: list[tuple[date, Decimal]], *, guess: float = 0.1) -> float | No
 
 def market_value(units: Decimal, price: Decimal | None) -> Decimal | None:
     return None if price is None else money(units * price)
+
+
+def depreciated(price: Decimal, since: date, on: date, rate_percent: Decimal) -> Decimal:
+    """What something worth ``price`` on ``since`` is estimated to be worth on ``on``, losing
+    ``rate_percent`` of its value each year (reducing balance)."""
+    days = (on - since).days
+    if days <= 0 or rate_percent <= 0:
+        return price
+    keep = 1.0 - float(rate_percent) / 100.0
+    if keep <= 0:
+        return ZERO
+    return Decimal(str(float(price) * keep ** (days / 365.25))).quantize(UNIT, rounding=ROUND_HALF_UP)
+
+
+def benchmark_value(flows: list[tuple[date, Decimal]], on: date, rate_percent: Decimal) -> Decimal:
+    """What the same money would be worth on ``on`` had it earned ``rate_percent`` a year.
+
+    ``flows`` are from your pocket's side, as in ``State.flows``: a purchase is negative (money put
+    in), a sale or a dividend positive (money taken out). Only flows up to ``on`` count.
+    """
+    growth = 1.0 + float(rate_percent) / 100.0
+    total = 0.0
+    for d, a in flows:
+        if d <= on:
+            total += -float(a) * growth ** ((on - d).days / 365.25)
+    return money(Decimal(str(total)))
+
+
+def month_ends(start: date, end: date) -> list[date]:
+    """The last day of each month from ``start``'s month to ``end``'s, with ``end`` itself last."""
+    out: list[date] = []
+    y, m = start.year, start.month
+    while (y, m) < (end.year, end.month):
+        ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+        out.append(date(ny, nm, 1).fromordinal(date(ny, nm, 1).toordinal() - 1))
+        y, m = ny, nm
+    out.append(end)
+    return out

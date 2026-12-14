@@ -12,7 +12,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Date, ForeignKey, Numeric, String, Text
+from sqlalchemy import Date, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,6 +34,26 @@ class Holding(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     symbol: Mapped[str | None] = mapped_column(String(40), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = _fk("app_user", ondelete="SET NULL", nullable=True)
+    # percent a year the thing loses (reducing balance); its value is estimated from the last valuation
+    depreciation_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 3), nullable=True)
+    # who should receive this asset: a note for the people you leave, not a legal instruction
+    nominee_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # where daily prices come from automatically ("amfi", "coingecko"), using ``symbol`` as the code
+    price_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+
+class HoldingDocument(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A file kept with a holding: a deed, a certificate, an insurance policy."""
+
+    __tablename__ = "holding_document"
+
+    household_id: Mapped[uuid.UUID] = _fk("household", ondelete="CASCADE")
+    holding_id: Mapped[uuid.UUID] = _fk("holding", ondelete="CASCADE")
+    storage_key: Mapped[str] = mapped_column(String(300), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by: Mapped[uuid.UUID | None] = _fk("app_user", ondelete="SET NULL", nullable=True)
 
 
@@ -58,3 +78,5 @@ class HoldingPrice(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     as_of: Mapped[date] = mapped_column(Date, nullable=False)
     # the price of one unit (for a property or a valuable, of the whole thing held as one unit)
     price: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    # "feed" when fetched automatically; empty when someone entered it
+    source: Mapped[str | None] = mapped_column(String(20), nullable=True)

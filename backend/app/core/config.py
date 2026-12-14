@@ -41,6 +41,14 @@ class Settings(BaseSettings):
     rate_feed_enabled: bool = False
     rate_feed_url: str = "https://open.er-api.com/v6/latest/USD"
 
+    # --- Price feed for holdings ---
+    # Once a day, prices for holdings set to fetch them automatically: mutual fund NAVs from AMFI's public
+    # file and coin prices from CoinGecko. Only the codes are sent (all organisations' codes together),
+    # never who holds what.
+    price_feed_enabled: bool = True
+    amfi_nav_url: str = "https://www.amfiindia.com/spages/NAVAll.txt"
+    coingecko_url: str = "https://api.coingecko.com/api/v3/simple/price"
+
     # --- Redis ---
     redis_url: str = "redis://localhost:6379/0"
 

@@ -113,6 +113,12 @@ async def run_forever() -> None:
                 added = await refresh_rates()
                 if added:
                     log.info("exchange rates fetched: %s", added)
+            if settings.price_feed_enabled:
+                from app.services import price_feed
+
+                priced = await price_feed.run_daily()
+                if priced:
+                    log.info("holding prices fetched: %s", priced)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001

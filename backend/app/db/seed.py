@@ -13,6 +13,8 @@ C = NormalBalance.credit
 
 # The currency the daily rate feed quotes everything against (see app.services.rate_feed).
 FEED_BASE = "USD"
+# AMFI publishes mutual fund prices (NAVs) in this currency only
+AMFI_CURRENCY = "INR"
 
 # The equity account every opening entry is posted against; seeded system-locked.
 OPENING_CODE = "3100"

@@ -8,6 +8,7 @@ import { CurrencySelect } from '@/components/CurrencySelect'
 import { errorText } from '@/components/TransactionForm'
 import { loanBody, loanProblem, repaidPercent, type LoanForm } from '@/lib/loans'
 import { normalizeAmount } from '@/lib/txnForm'
+import { MoneyLent } from '@/components/MoneyLent'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -131,6 +132,7 @@ export function Loans() {
           </li>
         ))}
       </ul>
+      <MoneyLent />
     </div>
   )
 }

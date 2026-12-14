@@ -78,6 +78,26 @@ export function NetWorthChart({ series, currency, assets, liabilities, onDrill }
   )
 }
 
+/** Portfolio value month by month, against what was put in and a fixed-rate benchmark. */
+export function PerformanceChart({ points, currency, rate }: { points: { on: string; value: string; cost: string; benchmark: string }[]; currency: string; rate: string }) {
+  const c = useChartColors()
+  const data = points.map((p) => ({ date: p.on, value: Number(p.value), cost: Number(p.cost), benchmark: Number(p.benchmark) }))
+  return (
+    <Frame title={`Value over time (${currency})`} height={240}>
+      <LineChart data={data} margin={{ left: 8, right: 8, top: 8 }}>
+        <CartesianGrid stroke={c.grid} vertical={false} />
+        <XAxis dataKey="date" tick={c.axis} minTickGap={32} />
+        <YAxis tick={c.axis} tickFormatter={tick} width={56} />
+        <Tooltip formatter={tip(currency)} {...c.tooltip} />
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Line name="Value" dataKey="value" stroke={BLUE} strokeWidth={2} dot={false} />
+        <Line name="Cost of what you hold" dataKey="cost" stroke={c.link} strokeWidth={2} dot={false} />
+        <Line name={`At ${rate}% a year`} dataKey="benchmark" stroke={ORANGE} strokeWidth={2} strokeDasharray="6 3" dot={false} />
+      </LineChart>
+    </Frame>
+  )
+}
+
 const rowOf = (report: ReportData, key: string) => report.rows.find((r) => r.key === key)
 
 /** Income against expenses per month, with the net as a line (income and expenses by month). */
