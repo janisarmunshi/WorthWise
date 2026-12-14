@@ -11,11 +11,15 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, get_context
+from app.models.audit_log import AuditLog
 from app.models.nominee import INACTIVITY_DAYS, WAIT_DAYS, Nominee, NomineeProject
 from app.models.project import Project
 from app.services import nominees as svc
 
 router = APIRouter(tags=["nominees"])
+
+# more projects than any organization has; keeps one request from naming an unbounded list
+MAX_PROJECTS = 500
 
 
 class NomineeIn(BaseModel):
@@ -23,7 +27,7 @@ class NomineeIn(BaseModel):
     wait_days: int = 7
     inactivity_days: int | None = None
     all_projects: bool = True
-    project_ids: list[uuid.UUID] = []
+    project_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_PROJECTS)
     # false: no email now; the nominee hears only once the owner has been away for ``inactivity_days``
     notify_now: bool = True
 
@@ -53,12 +57,14 @@ class NomineeIn(BaseModel):
 
 class NomineeUpdate(BaseModel):
     all_projects: bool
-    project_ids: list[uuid.UUID] = []
+    project_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_PROJECTS)
 
 
 class ProjectRef(BaseModel):
     id: uuid.UUID
     name: str
+    # still chosen, but archived: listed so the owner can see and untick it
+    archived: bool
 
 
 class NomineeRead(BaseModel):
@@ -91,20 +97,49 @@ class AcceptIn(BaseModel):
     token: str = Field(min_length=10, max_length=200)
 
 
-async def _read(ctx: RequestContext, n: Nominee) -> NomineeRead:
-    refs = (
+async def _project_refs(ctx: RequestContext, nominee_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[ProjectRef]]:
+    """The chosen projects of several nominees in one query, by nominee, in name order."""
+    out: dict[uuid.UUID, list[ProjectRef]] = {i: [] for i in nominee_ids}
+    if not nominee_ids:
+        return out
+    rows = (
         await ctx.db.execute(
-            select(Project.id, Project.name)
-            .join(NomineeProject, NomineeProject.project_id == Project.id)
-            .where(NomineeProject.nominee_id == n.id, Project.deleted_at.is_(None))
-            .order_by(Project.name)
+            select(NomineeProject.nominee_id, Project.id, Project.name, Project.is_archived)
+            .join(Project, NomineeProject.project_id == Project.id)
+            .where(NomineeProject.nominee_id.in_(nominee_ids), Project.deleted_at.is_(None))
+            .order_by(Project.name, Project.id)
         )
     ).all()
+    for nominee_id, pid, name, archived in rows:
+        out[nominee_id].append(ProjectRef(id=pid, name=name, archived=archived))
+    return out
+
+
+def _to_read(n: Nominee, refs: list[ProjectRef]) -> NomineeRead:
     return NomineeRead(
         id=n.id, email=n.email, status=n.status, wait_days=n.wait_days, inactivity_days=n.inactivity_days,
         requested_by=n.requested_by, opens_at=n.opens_at, opened_at=n.opened_at,
-        all_projects=n.all_projects, projects=[ProjectRef(id=i, name=name) for i, name in refs],
-        notified=n.notified_at is not None,
+        all_projects=n.all_projects, projects=refs, notified=n.notified_at is not None,
+    )
+
+
+async def _read(ctx: RequestContext, n: Nominee) -> NomineeRead:
+    return _to_read(n, (await _project_refs(ctx, [n.id]))[n.id])
+
+
+def _scope(read: NomineeRead) -> str:
+    return svc.scope_label(read.all_projects, [p.name for p in read.projects])
+
+
+def _log(ctx: RequestContext, action: str, read: NomineeRead) -> None:
+    """One audit row per change an owner makes to a nominee; Activity shows these to owners only."""
+    req = ctx.request
+    ctx.db.add(
+        AuditLog(
+            household_id=ctx.household_id, actor_sub=ctx.user.auth_subject, action=action,
+            method=(req.method if req is not None else "INTERNAL")[:10], path=(req.url.path if req is not None else "")[:500],
+            details={"email": read.email, "scope": _scope(read)},
+        )
     )
 
 
@@ -153,8 +188,9 @@ async def _get(ctx: RequestContext, nominee_id: uuid.UUID) -> Nominee:
 @router.get("/nominees", response_model=list[NomineeRead])
 async def list_nominees(ctx: RequestContext = Depends(get_context)) -> list[NomineeRead]:
     _owner(ctx)
-    rows = (await ctx.db.execute(select(Nominee).where(Nominee.household_id == ctx.household_id).order_by(Nominee.email))).scalars()
-    return [await _read(ctx, n) for n in rows]
+    rows = (await ctx.db.execute(select(Nominee).where(Nominee.household_id == ctx.household_id).order_by(Nominee.email))).scalars().all()
+    refs = await _project_refs(ctx, [n.id for n in rows])
+    return [_to_read(n, refs[n.id]) for n in rows]
 
 
 @router.post("/nominees", response_model=NomineeRead, status_code=status.HTTP_201_CREATED)
@@ -182,14 +218,15 @@ async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_cont
     await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
     if payload.notify_now:
         await _tell(ctx, n, raw)
-    return await _read(ctx, n)
+    read = await _read(ctx, n)
+    _log(ctx, "nominee.add", read)
+    return read
 
 
 async def _tell(ctx: RequestContext, n: Nominee, raw: str) -> None:
     """Email the nominee their accept link now."""
     org = await svc.household_name(ctx.household_id)
-    read = await _read(ctx, n)
-    scope = svc.scope_label(read.all_projects, [p.name for p in read.projects])
+    scope = _scope(await _read(ctx, n))
     svc.mail_nomination(n.email, org, ctx.user.display_name or ctx.user.email or "The owner", raw, n.wait_days, scope)
     n.notified_at = datetime.now(UTC)
     await ctx.db.flush()
@@ -204,16 +241,26 @@ async def notify(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_contex
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this nominee has already been told")
     raw, n.token_hash = svc.new_token()
     await _tell(ctx, n, raw)
-    return await _read(ctx, n)
+    read = await _read(ctx, n)
+    _log(ctx, "nominee.notify", read)
+    return read
 
 
 @router.patch("/nominees/{nominee_id}", response_model=NomineeRead)
 async def update_projects(nominee_id: uuid.UUID, payload: NomineeUpdate, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
-    """Change which projects a nominee may see; it applies from the next request."""
+    """Change which projects a nominee may see; it applies from the next request. A nominee who has
+    been told hears about the change; one the owner has not told yet hears nothing."""
     _owner(ctx)
     n = await _get(ctx, nominee_id)
+    before = _scope(await _read(ctx, n))
     await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
-    return await _read(ctx, n)
+    read = await _read(ctx, n)
+    after = _scope(read)
+    if after != before:
+        _log(ctx, "nominee.projects", read)
+        if n.notified_at is not None:
+            svc.mail_projects_changed(n.email, await svc.household_name(ctx.household_id), after)
+    return read
 
 
 @router.post("/nominees/{nominee_id}/refuse", response_model=NomineeRead)
@@ -226,13 +273,16 @@ async def refuse(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_contex
     n.status, n.opens_at, n.requested_at, n.requested_by, n.opened_at = "ready", None, None, None, None
     await ctx.db.flush()
     svc.mail_refused(n.email, await svc.household_name(ctx.household_id))
-    return await _read(ctx, n)
+    read = await _read(ctx, n)
+    _log(ctx, "nominee.refuse", read)
+    return read
 
 
 @router.delete("/nominees/{nominee_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> Response:
     _owner(ctx)
     n = await _get(ctx, nominee_id)
+    _log(ctx, "nominee.remove", await _read(ctx, n))
     await ctx.db.delete(n)
     await ctx.db.flush()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

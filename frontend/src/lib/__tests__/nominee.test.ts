@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepNomineeToken, nomineeStatus, ownerStatus, scopeText, takeNomineeToken } from '@/lib/nominee'
+import { keepNomineeToken, nomineeStatus, ownerStatus, pickerProjects, projectLabel, scopeText, takeNomineeToken } from '@/lib/nominee'
 import { NOMINEE_PERMISSIONS } from '@/lib/store'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
@@ -29,5 +29,20 @@ describe('nominee', () => {
   it('gives a nominee read permissions only', () => {
     expect(NOMINEE_PERMISSIONS).not.toContain('transaction.create')
     expect(NOMINEE_PERMISSIONS).toContain('vault.read')
+  })
+})
+
+describe('project picker for a nominee', () => {
+  const live = [{ id: 'a', name: 'Home' }, { id: 'b', name: 'Shop' }]
+  it('adds chosen projects that are archived, labelled, after the live ones', () => {
+    const chosen = [{ id: 'b', name: 'Shop', archived: false }, { id: 'c', name: 'Old flat', archived: true }]
+    expect(pickerProjects(live, chosen)).toEqual([{ id: 'a', name: 'Home' }, { id: 'b', name: 'Shop' }, { id: 'c', name: 'Old flat (archived)' }])
+  })
+  it('lists only live projects when nothing archived is chosen', () => {
+    expect(pickerProjects(live, [])).toEqual(live)
+  })
+  it('labels an archived project in the nominee list', () => {
+    expect(projectLabel({ name: 'Old flat', archived: true })).toBe('Old flat (archived)')
+    expect(projectLabel({ name: 'Home', archived: false })).toBe('Home')
   })
 })

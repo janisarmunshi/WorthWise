@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { wwApi } from '@/lib/api'
-import { INACTIVITY_CHOICES, WAIT_CHOICES, ownerStatus, scopeText } from '@/lib/nominee'
+import { INACTIVITY_CHOICES, WAIT_CHOICES, ownerStatus, pickerProjects, projectLabel, scopeText } from '@/lib/nominee'
 import { useOrgKey } from '@/lib/store'
 
 function detail(err: unknown): string {
@@ -101,13 +101,13 @@ export function Nominees() {
               <div>
                 <div className="text-sm font-medium">{n.email}</div>
                 <div className="text-xs text-slate-500">{ownerStatus(n)}</div>
-                <div className="text-xs text-slate-500">{scopeText(n.all_projects, n.projects.map((p) => p.name))}</div>
+                <div className="text-xs text-slate-500">{scopeText(n.all_projects, n.projects.map(projectLabel))}</div>
                 <div className="text-xs text-slate-400">
                   Waits {n.wait_days} day{n.wait_days === 1 ? '' : 's'}{n.inactivity_days ? `; opens after ${n.inactivity_days} days without you` : ''}
                 </div>
                 {editing?.id === n.id && (
                   <div className="mt-2 space-y-2">
-                    <ScopePicker name={`scope-${n.id}`} scope={editing.scope} projects={projects}
+                    <ScopePicker name={`scope-${n.id}`} scope={editing.scope} projects={pickerProjects(projects, n.projects)}
                       onChange={(s) => setEditing({ id: n.id, scope: s })} />
                     <div className="flex gap-2">
                       <button type="button" disabled={(!editing.scope.all && editing.scope.ids.length === 0) || save.isPending} onClick={() => save.mutate()}

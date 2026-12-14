@@ -15,6 +15,8 @@ describe('activity', () => {
     expect(describeRow({ action: 'txn.void', details: { reason: 'typo' } })).toBe('reason: typo')
     expect(describeRow({ action: 'vault.reveal', details: { name: 'Bank login' } })).toBe('Bank login')
     expect(describeRow({ action: 'txn.create', details: null })).toBe('')
+    expect(actionLabel('nominee.projects')).toBe("Changed a nominee's projects")
+    expect(describeRow({ action: 'nominee.projects', details: { email: 'a@example.com', scope: 'UAE' } })).toBe('a@example.com · UAE')
   })
   it('groups rows by day, newest first as given', () => {
     const got = groupByDay([row('2026-12-06T10:00:00Z'), row('2026-12-06T09:00:00Z'), row('2026-12-05T20:00:00Z')])

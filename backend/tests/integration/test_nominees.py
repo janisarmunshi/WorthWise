@@ -250,7 +250,7 @@ async def test_owner_names_a_nominee_for_chosen_projects(env, mails):
     india = (await _two_projects(client, own))["India"]
     email = f"{nom_sub}@example.com"
     r = await client.post(f"{API}/nominees", json={"email": email, "all_projects": False, "project_ids": [india]}, headers=own)
-    assert r.status_code == 201 and r.json()["projects"] == [{"id": india, "name": "India"}]
+    assert r.status_code == 201 and r.json()["projects"] == [{"id": india, "name": "India", "archived": False}]
     assert r.json()["all_projects"] is False
     body = next(b for to, _s, b in mails if to == email)
     assert "for India of" in body and "all projects" not in body
@@ -286,7 +286,7 @@ async def test_owner_changes_projects_and_emails_name_them(env, mails):
     body = {"all_projects": False, "project_ids": [ids["UAE"]]}
     assert (await client.patch(f"{API}/nominees/{nominee_id}", json=body, headers=editor)).status_code == 403
     r = await client.patch(f"{API}/nominees/{nominee_id}", json=body, headers=own)
-    assert r.status_code == 200 and r.json()["projects"] == [{"id": ids["UAE"], "name": "UAE"}]
+    assert r.status_code == 200 and r.json()["projects"] == [{"id": ids["UAE"], "name": "UAE", "archived": False}]
     assert (await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": False, "project_ids": []}, headers=own)).status_code == 422
     r = await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": True, "project_ids": []}, headers=own)
     assert r.json()["all_projects"] is True and r.json()["projects"] == []
@@ -551,3 +551,61 @@ async def test_deleted_projects_do_not_widen_access(env, mails):
     mails.clear()
     assert (await client.post(f"{API}/nominations/{nominee_id}/request", headers=w["nom"])).status_code == 200
     assert any("read-only access to no projects of" in b for _to, _s, b in mails), mails
+
+
+async def test_changing_projects_tells_a_told_nominee_and_is_logged(env, mails):
+    client, _, _ = env
+    org, owner_sub, own, nom_sub, nom, *_ = await _world(client)
+    ids = await _two_projects(client, own)
+    nominee_id, _ = await _nominate(client, own, nom, nom_sub, mails, all_projects=False, project_ids=[ids["India"]])
+    email = f"{nom_sub}@example.com"
+    before = len(mails)
+    same = await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": False, "project_ids": [ids["India"]]}, headers=own)
+    assert same.status_code == 200 and len(mails) == before  # nothing changed, nothing sent
+    r = await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": False, "project_ids": [ids["UAE"]]}, headers=own)
+    assert r.status_code == 200
+    told = [(s, b) for to, s, b in mails[before:] if to == email]
+    assert len(told) == 1 and "changed" in told[0][0] and "UAE" in told[0][1] and "India" not in told[0][1]
+
+    log = (await client.get(f"{API}/activity", headers=own)).json()
+    actions = [row["action"] for row in log]
+    assert "nominee.add" in actions and actions.count("nominee.projects") == 1
+    row = next(x for x in log if x["action"] == "nominee.projects")
+    assert row["details"] == {"email": email, "scope": "UAE"}
+    # nominee changes are the owner's business: an admin's activity list leaves them out
+    admin = auth(signed(f"adm-{uuid.uuid4().hex[:6]}", org_id=org, org_role="admin", permissions=OWNER))
+    assert not any(x["action"].startswith("nominee.") for x in (await client.get(f"{API}/activity", headers=admin)).json())
+
+
+async def test_changing_projects_of_an_untold_nominee_sends_nothing(env, mails):
+    client, _, _ = env
+    org, _, own, nom_sub, nom, *_ = await _world(client)
+    ids = await _two_projects(client, own)
+    email = f"{nom_sub}@example.com"
+    r = await client.post(f"{API}/nominees", headers=own, json={
+        "email": email, "inactivity_days": 30, "notify_now": False, "all_projects": False, "project_ids": [ids["India"]]})
+    assert r.status_code == 201
+    await client.patch(f"{API}/nominees/{r.json()['id']}", json={"all_projects": True}, headers=own)
+    assert not any(to == email for to, _s, _b in mails)
+
+
+async def test_archived_chosen_projects_stay_listed(env, mails):
+    client, _, _ = env
+    org, _, own, nom_sub, nom, *_ = await _world(client)
+    ids = await _two_projects(client, own)
+    nominee_id, _ = await _nominate(client, own, nom, nom_sub, mails, all_projects=False, project_ids=[ids["India"], ids["UAE"]])
+    assert (await client.post(f"{API}/projects/{ids['UAE']}/archive", headers=own)).status_code == 200
+    listed = next(n for n in (await client.get(f"{API}/nominees", headers=own)).json() if n["id"] == nominee_id)
+    assert listed["projects"] == [{"id": ids["India"], "name": "India", "archived": False},
+                                  {"id": ids["UAE"], "name": "UAE", "archived": True}]
+    # and it can be unticked
+    r = await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": False, "project_ids": [ids["India"]]}, headers=own)
+    assert [p["name"] for p in r.json()["projects"]] == ["India"]
+
+
+async def test_project_list_has_a_limit(env, mails):
+    client, _, _ = env
+    org, _, own, *_ = await _world(client)
+    many = [str(uuid.uuid4()) for _ in range(501)]
+    r = await client.post(f"{API}/nominees", json={"email": "z@example.com", "all_projects": False, "project_ids": many}, headers=own)
+    assert r.status_code == 422

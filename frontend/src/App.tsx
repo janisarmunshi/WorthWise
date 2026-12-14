@@ -78,7 +78,7 @@ export default function App() {
   useApplyTheme()
   const themeMode = useTheme((s) => s.mode)
   const setThemeMode = useTheme((s) => s.set)
-  const { claims, orgId, permissions, setClaims, productAdmin } = useSession()
+  const { claims, orgId, permissions, setClaims, productAdmin, viewingAs } = useSession()
   const [tab, setTabState] = useState<TabKey>(() => (tabFromPath(window.location.pathname, TABS.map((t) => t.key)) as TabKey | null) ?? 'dashboard')
   const [menuOpen, setMenuOpen] = useState(false)
   const setTab = (key: TabKey) => {
@@ -202,7 +202,8 @@ export default function App() {
     return <Landing audience={audienceFromPath(window.location.pathname)} />
   }
 
-  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions) && (t.key !== 'signups' || productAdmin))
+  const limitedNominee = viewingAs != null && viewingAs.allProjects === false
+  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions, { limitedNominee }) && (t.key !== 'signups' || productAdmin))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
   const Active = current?.Component ?? Dashboard
   // entry needs room for the line columns beside the list

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useOrgKey } from '@/lib/store'
+import { useOrgKey, useSession } from '@/lib/store'
+import { recordAccess } from '@/lib/permissions'
 import { wwApi, type LendingEntryKind } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
@@ -20,6 +21,7 @@ export function MoneyLent() {
   const list = useQuery({ queryKey: k('lendings'), queryFn: wwApi.listLendings })
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
+  const { canRecord } = recordAccess(useSession((s) => s.permissions))
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -49,7 +51,7 @@ export function MoneyLent() {
           <h2 className="font-semibold">Money you lent</h2>
           <p className="text-xs text-slate-500">To family, friends or anyone else. Lending and repayments post to your books, and what is still owed shows under Receivables.</p>
         </div>
-        {!adding && <button type="button" className={primary} onClick={() => { setAdding(true); setError(null) }}>Record money lent</button>}
+        {canRecord && !adding && <button type="button" className={primary} onClick={() => { setAdding(true); setError(null) }}>Record money lent</button>}
       </div>
       {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
       {open_.length > 0 && (
@@ -57,7 +59,7 @@ export function MoneyLent() {
           {open_.some((r) => r.overdue) && <span className="text-rose-700"> · {open_.filter((r) => r.overdue).length} overdue</span>}</p>
       )}
 
-      {adding && (
+      {canRecord && adding && (
         <div className={`${card} space-y-2`} aria-label="New money lent">
           <div className="grid gap-2 sm:grid-cols-2 [&>*]:min-w-0">
             <input aria-label="Lent to" value={f.person} onChange={(e) => set({ person: e.target.value })} placeholder="Who you lent to" className={field} />
@@ -83,7 +85,7 @@ export function MoneyLent() {
         </div>
       )}
 
-      {list.isSuccess && rows.length === 0 && !adding && <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-4">No money lent recorded. Choose <b>Record money lent</b> when you lend to someone, so you both remember.</p>}
+      {list.isSuccess && rows.length === 0 && !adding && <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-4">{canRecord ? <>No money lent recorded. Choose <b>Record money lent</b> when you lend to someone, so you both remember.</> : 'No money lent recorded.'}</p>}
       <ul className="space-y-2">
         {rows.map((r) => (
           <li key={r.id} className={`${card} ${r.closed ? 'opacity-70' : ''}`}>
@@ -99,7 +101,7 @@ export function MoneyLent() {
                 {r.due_on && !r.closed && <> · {r.overdue ? <span className="text-rose-700 font-medium">overdue since {r.due_on}</span> : <>due {r.due_on}</>}</>}
               </p>
             </button>
-            {open === r.id && <LendingPanel id={r.id} pay={pay} onChanged={refresh} onError={fail} />}
+            {open === r.id && <LendingPanel id={r.id} pay={pay} canRecord={canRecord} onChanged={refresh} onError={fail} />}
           </li>
         ))}
       </ul>
@@ -107,7 +109,7 @@ export function MoneyLent() {
   )
 }
 
-function LendingPanel({ id, pay, onChanged, onError }: { id: string; pay: { id: string; code: string; name: string }[]; onChanged: () => void; onError: (e: unknown) => void }) {
+function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; pay: { id: string; code: string; name: string }[]; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
   const k = useOrgKey()
   const detail = useQuery({ queryKey: k('lending', id), queryFn: () => wwApi.getLending(id) })
   const [kind, setKind] = useState<LendingEntryKind>('repay')
@@ -123,7 +125,7 @@ function LendingPanel({ id, pay, onChanged, onError }: { id: string; pay: { id: 
   const ready = Number(p) + Number(i) > 0 && (kind === 'write_off' || !!account)
   return (
     <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
+      {canRecord && <div className="flex flex-wrap items-center gap-2">
         <select aria-label="What happened" value={kind} onChange={(e) => setKind(e.target.value as LendingEntryKind)} className={`${field} bg-white`}>
           <option value="repay">They repaid</option><option value="lend">I lent more</option><option value="write_off">It will not come back</option>
         </select>
@@ -137,8 +139,8 @@ function LendingPanel({ id, pay, onChanged, onError }: { id: string; pay: { id: 
         )}
         <button type="button" className={primary} disabled={!ready || act.isPending}
           onClick={() => act.mutate(() => wwApi.addLendingEntry(id, { kind, on, principal: p, interest: i, pay_account_id: kind === 'write_off' ? null : account }))}>Record</button>
-      </div>
-      {kind === 'write_off' && <p className="text-xs text-slate-500">Writing off moves what will not be repaid to an expense, so your books stop counting it as owed.</p>}
+      </div>}
+      {canRecord && kind === 'write_off' && <p className="text-xs text-slate-500">Writing off moves what will not be repaid to an expense, so your books stop counting it as owed.</p>}
       {(d.interest_rate || d.notes) && <p className="text-xs text-slate-500">{d.interest_rate && <>Agreed interest {Number(d.interest_rate)}% a year. </>}{d.notes}</p>}
       <table className="w-full text-xs">
         <thead><tr className="text-left text-slate-400"><th className="p-1">Date</th><th className="p-1">What</th><th className="p-1 text-right">Amount</th><th className="p-1 text-right">Interest</th></tr></thead>

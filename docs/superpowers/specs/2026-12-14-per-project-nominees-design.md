@@ -13,8 +13,9 @@ only the projects they were named for (product roadmap 7.3).
 
 - The owner names a nominee for **all projects** or for **chosen projects**.
 - After handover, a project nominee sees only their projects: entries, balances, reports,
-  holdings with their documents, loans, money lent, budgets, templates and vault items, with full
-  amounts, read-only.
+  holdings with their documents, loans, money lent, budgets and vault items, with full
+  amounts, read-only. (Templates are tools for entering entries, which needs `transaction.create`;
+  no nominee has it, so no nominee sees templates. Decided 2026-12-14.)
 - Vault items are released only to open nominees of the item's project (or all-projects nominees).
 
 ## Non-goals
@@ -64,7 +65,8 @@ Encryption: A (server guards) chosen over B (keys held only by people). See non-
 - `can_view_shadow(project)` and `sees_full_amounts(project)` are true for a project nominee on
   their projects only; `sees_full_amounts(None)` (all projects) is false for them.
 - New `ctx.sees_org_wide` property: false for a project nominee, true for everyone else. Lists
-  that show items without a project (vault, instruments, budgets, templates) also require it for
+  that show items without a project (vault, instruments, budgets; templates too, for members, since
+  nominees never reach them) also require it for
   those items, and a single-item read or vault reveal of an organization-wide item is 404 for them.
 - Soft-deleted projects are never counted as accessible.
 

@@ -1060,7 +1060,7 @@ export interface NomineeRow {
   id: string; email: string; status: 'invited' | 'ready' | 'requested' | 'open'
   wait_days: number; inactivity_days: number | null; requested_by: string | null
   opens_at: string | null; opened_at: string | null
-  all_projects: boolean; projects: { id: string; name: string }[]
+  all_projects: boolean; projects: { id: string; name: string; archived: boolean }[]
   /** false while the owner has chosen not to tell them */
   notified: boolean
 }

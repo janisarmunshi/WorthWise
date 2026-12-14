@@ -39,6 +39,18 @@ export function scopeText(allProjects: boolean, names: string[]): string {
   return names.length ? names.join(', ') : 'No projects'
 }
 
+/** A nominee's project, marked when it has been archived since it was chosen. */
+export const projectLabel = (p: { name: string; archived: boolean }): string => (p.archived ? `${p.name} (archived)` : p.name)
+
+/** Projects to offer when choosing a nominee's projects: the live ones, then archived ones still chosen,
+ *  so the owner can see and untick them. */
+export function pickerProjects(
+  live: { id: string; name: string }[], chosen: { id: string; name: string; archived: boolean }[],
+): { id: string; name: string }[] {
+  const have = new Set(live.map((p) => p.id))
+  return [...live, ...chosen.filter((p) => p.archived && !have.has(p.id)).map((p) => ({ id: p.id, name: projectLabel(p) }))]
+}
+
 const TOKEN_KEY = 'ww-nominee-token'
 
 /** The token from a nominee email link, kept across sign-in. */

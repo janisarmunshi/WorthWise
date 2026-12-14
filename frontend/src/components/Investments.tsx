@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useOrgKey } from '@/lib/store'
+import { useOrgKey, useSession } from '@/lib/store'
+import { recordAccess } from '@/lib/permissions'
 import { wwApi, type HoldingDetail, type HoldingKind, type PriceSource } from '@/lib/api'
 import { PerformanceChart } from '@/components/reports/Charts'
 import { formatMoney } from '@/lib/money'
@@ -20,6 +21,7 @@ export function Investments() {
   const holdings = useQuery({ queryKey: k('holdings'), queryFn: wwApi.listHoldings })
   const pf = useQuery({ queryKey: k('portfolio'), queryFn: wwApi.portfolio })
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
+  const { canRecord } = recordAccess(useSession((s) => s.permissions))
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -45,7 +47,7 @@ export function Investments() {
           <h2 className="font-semibold">Investments and assets</h2>
           <p className="text-xs text-slate-500">Shares, funds, deposits, gold, property and more. Buying and selling post to your books; values come from the prices you enter.</p>
         </div>
-        {!adding && <button type="button" className={primary} onClick={() => { setAdding(true); setError(null) }}>Add a holding</button>}
+        {canRecord && !adding && <button type="button" className={primary} onClick={() => { setAdding(true); setError(null) }}>Add a holding</button>}
       </div>
       {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
 
@@ -74,7 +76,7 @@ export function Investments() {
 
       {p && <Performance />}
 
-      {adding && (
+      {canRecord && adding && (
         <section className={`${card} space-y-2`} aria-label="New holding">
           <div className="grid gap-2 sm:grid-cols-2">
             <input aria-label="Holding name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Infosys or Gold coins" className={field} />
@@ -91,7 +93,7 @@ export function Investments() {
         </section>
       )}
 
-      {holdings.isSuccess && (holdings.data ?? []).length === 0 && !adding && <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-4">Nothing here yet. Choose <b>Add a holding</b>, then record what you bought.</p>}
+      {holdings.isSuccess && (holdings.data ?? []).length === 0 && !adding && <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-4">{canRecord ? <>Nothing here yet. Choose <b>Add a holding</b>, then record what you bought.</> : 'No holdings.'}</p>}
       <ul className="space-y-2">
         {(holdings.data ?? []).map((h) => (
           <li key={h.id} className={card}>
@@ -104,7 +106,7 @@ export function Investments() {
                 cost {formatMoney(h.cost, h.currency)}{h.unrealised !== null && <> · <span className={gainClass(h.unrealised)}>{formatMoney(h.unrealised, h.currency)} unrealised</span></>} · realised <span className={gainClass(h.realised)}>{formatMoney(h.realised, h.currency)}</span> · return {percentText(h.xirr)}
               </p>
             </button>
-            {open === h.id && <HoldingPanel id={h.id} currency={h.currency} onChanged={refresh} onError={fail} />}
+            {open === h.id && <HoldingPanel id={h.id} currency={h.currency} canRecord={canRecord} onChanged={refresh} onError={fail} />}
           </li>
         ))}
       </ul>
@@ -113,7 +115,7 @@ export function Investments() {
   )
 }
 
-function HoldingPanel({ id, currency, onChanged, onError }: { id: string; currency: string; onChanged: () => void; onError: (e: unknown) => void }) {
+function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: string; currency: string; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
   const k = useOrgKey()
   const detail = useQuery({ queryKey: k('holding', id), queryFn: () => wwApi.getHolding(id) })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
@@ -129,6 +131,7 @@ function HoldingPanel({ id, currency, onChanged, onError }: { id: string; curren
   const px = normalizeAmount(price)
   return (
     <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
+      {canRecord ? <>
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Kind of trade" value={t.kind} onChange={(e) => set({ kind: e.target.value as TradeForm['kind'] })} className={`${field} bg-white`}>{Object.entries(TRADE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <input aria-label="Trade date" type="date" value={t.on} onChange={(e) => set({ on: e.target.value })} className={field} />
@@ -150,7 +153,8 @@ function HoldingPanel({ id, currency, onChanged, onError }: { id: string; curren
         {d.price_date && <span className="text-xs text-slate-500">{d.estimated ? `estimated ${Number(d.price).toFixed(2)} today, from ${d.depreciation_rate}% a year` : `latest ${d.price} on ${d.price_date}${d.prices[0]?.source === 'feed' ? ' (fetched)' : ''}`}</span>}
       </div>
       <HoldingSettingsForm d={d} onSaved={onChanged} onError={onError} />
-      <Documents d={d} onChanged={onChanged} onError={onError} />
+      </> : <HoldingFacts d={d} />}
+      <Documents d={d} canRecord={canRecord} onChanged={onChanged} onError={onError} />
       <table className="w-full text-xs">
         <thead><tr className="text-left text-slate-400"><th className="p-1">Date</th><th className="p-1">What</th><th className="p-1 text-right">Units</th><th className="p-1 text-right">Amount</th><th className="p-1 text-right">Gain</th></tr></thead>
         <tbody>
@@ -160,7 +164,7 @@ function HoldingPanel({ id, currency, onChanged, onError }: { id: string; curren
           ))}
         </tbody>
       </table>
-      {d.trades.length === 0 && <button type="button" className="text-xs text-rose-600" onClick={() => { if (window.confirm(`Remove "${d.name}"?`)) act.mutate(() => wwApi.deleteHolding(id)) }}>Remove this holding</button>}
+      {canRecord && d.trades.length === 0 && <button type="button" className="text-xs text-rose-600" onClick={() => { if (window.confirm(`Remove "${d.name}"?`)) act.mutate(() => wwApi.deleteHolding(id)) }}>Remove this holding</button>}
     </div>
   )
 }
@@ -296,7 +300,21 @@ function HoldingSettingsForm({ d, onSaved, onError }: { d: HoldingDetail; onSave
   )
 }
 
-function Documents({ d, onChanged, onError }: { d: HoldingDetail; onChanged: () => void; onError: (e: unknown) => void }) {
+/** What a holding's details say, for people who can read but not change it (a nominee, a viewer). */
+function HoldingFacts({ d }: { d: HoldingDetail }) {
+  const facts: [string, string][] = []
+  if (d.price_date) facts.push(['Latest price', d.estimated ? `estimated ${Number(d.price).toFixed(2)} today, from ${d.depreciation_rate}% a year` : `${d.price} on ${d.price_date}`])
+  if (d.nominee_name) facts.push(['Who should receive this', d.nominee_name])
+  if (d.notes) facts.push(['Notes', d.notes])
+  if (!facts.length) return null
+  return (
+    <dl className="grid gap-x-3 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
+      {facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="whitespace-pre-wrap">{v}</dd></div>)}
+    </dl>
+  )
+}
+
+function Documents({ d, canRecord, onChanged, onError }: { d: HoldingDetail; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged, onError })
   const open = async (docId: string) => {
     try {
@@ -309,11 +327,11 @@ function Documents({ d, onChanged, onError }: { d: HoldingDetail; onChanged: () 
     <div className="border-t border-slate-100 pt-2 space-y-1" aria-label="Documents">
       <div className="flex items-center justify-between">
         <span className="text-xs text-slate-600">Documents: deeds, certificates, policies (PDF, JPEG or PNG)</span>
-        <label className="text-xs text-emerald-700 cursor-pointer hover:underline">
+        {canRecord && <label className="text-xs text-emerald-700 cursor-pointer hover:underline">
           Add a document
           <input type="file" accept="application/pdf,image/jpeg,image/png" className="sr-only"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) act.mutate(() => wwApi.addHoldingDocument(d.id, f)) }} />
-        </label>
+        </label>}
       </div>
       {d.documents.length === 0 ? <p className="text-xs text-slate-400">None yet.</p> : (
         <ul className="text-xs space-y-0.5">
@@ -321,7 +339,7 @@ function Documents({ d, onChanged, onError }: { d: HoldingDetail; onChanged: () 
             <li key={doc.id} className="flex items-center justify-between gap-2">
               <button type="button" className="text-left text-emerald-700 hover:underline truncate" onClick={() => void open(doc.id)}>{doc.name}</button>
               <span className="flex items-center gap-2 text-slate-400">{Math.max(1, Math.round(doc.size / 1024))} KB
-                <button type="button" className="text-rose-600" aria-label={`Remove ${doc.name}`} onClick={() => { if (window.confirm(`Remove "${doc.name}"?`)) act.mutate(() => wwApi.deleteHoldingDocument(d.id, doc.id)) }}>Remove</button>
+                {canRecord && <button type="button" className="text-rose-600" aria-label={`Remove ${doc.name}`} onClick={() => { if (window.confirm(`Remove "${doc.name}"?`)) act.mutate(() => wwApi.deleteHoldingDocument(d.id, doc.id)) }}>Remove</button>}
               </span>
             </li>
           ))}

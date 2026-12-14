@@ -12,7 +12,7 @@ export interface OrgIdentity {
 export const NO_ORG: OrgIdentity = { orgId: null, orgRole: null, permissions: [], productAdmin: false }
 
 /** An organization being read as its nominee (read-only), and the person's own identity to return to. */
-export interface NomineeView { orgId: string; name: string }
+export interface NomineeView { orgId: string; name: string; allProjects?: boolean }
 export const NOMINEE_PERMISSIONS = ['report.view', 'vault.read', 'transaction.view_shadow']
 
 interface SessionState extends OrgIdentity {

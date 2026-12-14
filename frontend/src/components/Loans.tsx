@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useOrgKey } from '@/lib/store'
+import { useOrgKey, useSession } from '@/lib/store'
+import { recordAccess } from '@/lib/permissions'
 import { wwApi, type LoanDetail } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
@@ -20,6 +21,7 @@ export function Loans() {
   const loans = useQuery({ queryKey: k('loans'), queryFn: wwApi.listLoans })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
+  const { canRecord } = recordAccess(useSession((s) => s.permissions))
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const [form, setForm] = useState<LoanForm>(BLANK)
@@ -63,11 +65,11 @@ export function Loans() {
           <h2 className="font-semibold">Loans</h2>
           <p className="text-xs text-slate-500">Loans you are repaying. Each installment is posted on its date as principal plus interest.</p>
         </div>
-        {!adding && <button type="button" className={primary} onClick={() => { setAdding(true); setError(null) }}>Add a loan</button>}
+        {canRecord && !adding && <button type="button" className={primary} onClick={() => { setAdding(true); setError(null) }}>Add a loan</button>}
       </div>
       {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
 
-      {adding && (
+      {canRecord && adding && (
         <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="New loan">
           <div className="grid gap-2 sm:grid-cols-2">
             <input aria-label="Loan name" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="Name, e.g. Car loan" className={field} />
@@ -110,7 +112,7 @@ export function Loans() {
       )}
 
       {loans.isSuccess && rows.length === 0 && !adding && (
-        <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-4">No loans yet. Choose <b>Add a loan</b> to set up its schedule.</p>
+        <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-4">{canRecord ? <>No loans yet. Choose <b>Add a loan</b> to set up its schedule.</> : 'No loans.'}</p>
       )}
       <ul className="space-y-2">
         {rows.map((l) => (
@@ -128,7 +130,7 @@ export function Loans() {
                 {l.paid_installments} paid, {l.remaining_installments} to go{l.next_due ? ` · next ${l.next_due}` : ' · paid off'} · interest still to pay {formatMoney(l.total_interest_left, l.currency)}
               </p>
             </button>
-            {open === l.id && <LoanPanel id={l.id} onChanged={refresh} onError={fail} />}
+            {open === l.id && <LoanPanel id={l.id} canRecord={canRecord} onChanged={refresh} onError={fail} />}
           </li>
         ))}
       </ul>
@@ -137,7 +139,7 @@ export function Loans() {
   )
 }
 
-function LoanPanel({ id, onChanged, onError }: { id: string; onChanged: () => void; onError: (e: unknown) => void }) {
+function LoanPanel({ id, canRecord, onChanged, onError }: { id: string; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
   const k = useOrgKey()
   const detail = useQuery({ queryKey: k('loan', id), queryFn: () => wwApi.getLoan(id) })
   const [amount, setAmount] = useState('')
@@ -150,7 +152,7 @@ function LoanPanel({ id, onChanged, onError }: { id: string; onChanged: () => vo
   const amt = normalizeAmount(amount)
   return (
     <div className="mt-3 border-t border-slate-100 pt-3 space-y-3">
-      {d.remaining_installments > 0 && (
+      {canRecord && d.remaining_installments > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-xs text-slate-600">Pay some principal early</span>
           <input aria-label="Prepayment amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="amount" className={`${field} w-32 text-right`} />
@@ -180,7 +182,7 @@ function LoanPanel({ id, onChanged, onError }: { id: string; onChanged: () => vo
           </tbody>
         </table>
       </div>
-      <button type="button" className="text-xs text-rose-600 hover:text-rose-800" onClick={() => { if (window.confirm(`Remove "${d.name}" and its schedule? Entries already posted stay in your books.`)) act.mutate(() => wwApi.deleteLoan(id)) }}>Remove this loan</button>
+      {canRecord && <button type="button" className="text-xs text-rose-600 hover:text-rose-800" onClick={() => { if (window.confirm(`Remove "${d.name}" and its schedule? Entries already posted stay in your books.`)) act.mutate(() => wwApi.deleteLoan(id)) }}>Remove this loan</button>}
     </div>
   )
 }

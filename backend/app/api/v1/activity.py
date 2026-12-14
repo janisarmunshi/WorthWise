@@ -36,6 +36,9 @@ async def activity(
     stmt = select(AuditLog).where(AuditLog.household_id == ctx.household_id)
     if action:
         stmt = stmt.where(AuditLog.action == action)
+    if ctx.nominee or ctx.member is None or ctx.member.org_role != "owner":
+        # changes to nominees name the people an owner chose; they are the owner's to see
+        stmt = stmt.where(~AuditLog.action.startswith("nominee."))
     accessible = ctx.accessible_project_ids()
     if accessible is not None:
         # a restricted member sees ledger changes in their projects, nothing else

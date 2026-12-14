@@ -13,6 +13,11 @@ const LABELS: Record<string, string> = {
   'vault.reveal': 'Revealed a vault secret',
   'vault.update': 'Changed a vault secret',
   'vault.delete': 'Removed a vault secret',
+  'nominee.add': 'Named a nominee',
+  'nominee.projects': "Changed a nominee's projects",
+  'nominee.notify': 'Told a nominee',
+  'nominee.refuse': "Refused a nominee's access",
+  'nominee.remove': 'Removed a nominee',
   act_as: 'Support opened this organization',
 }
 
@@ -22,6 +27,7 @@ export const actionLabel = (action: string): string => LABELS[action] ?? action
 export function describe(row: Pick<ActivityRow, 'action' | 'details'>): string {
   const d = row.details ?? {}
   if (row.action.startsWith('vault.')) return typeof d.name === 'string' ? d.name : ''
+  if (row.action.startsWith('nominee.')) return [d.email, d.scope].filter((x) => typeof x === 'string' && x).join(' · ')
   const parts: string[] = []
   if (typeof d.date === 'string') parts.push(d.date)
   if (typeof d.line_count === 'number') parts.push(`${d.line_count} lines`)

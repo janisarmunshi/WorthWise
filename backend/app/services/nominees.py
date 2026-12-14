@@ -169,6 +169,14 @@ def mail_told_to_owner(email: str, org: str, nominee: str, away_days: int) -> No
     ))
 
 
+def mail_projects_changed(email: str, org: str, scope: str) -> None:
+    mailer.send(email, f"What you can see as nominee for {org} has changed", (
+        f"The owner of {org} changed what you could see as their nominee on WorthWise. "
+        f"If you are given access, it now covers {scope} of {org}.\n\n"
+        f"Your nomination is otherwise unchanged. You can see it in Profile:\n{settings.frontend_base_url}/profile"
+    ))
+
+
 def mail_refused(email: str, org: str) -> None:
     mailer.send(email, f"Your request for access to {org} was refused", (
         f"The owner of {org} refused your request for nominee access on WorthWise. "
@@ -188,7 +196,20 @@ async def mine(user_id: uuid.UUID) -> list[tuple[Nominee, str, uuid.UUID, list[s
                 .order_by(Household.name)
             )
         ).all()
-        return [(n, name, org_id, await project_names(s, n)) for n, name, org_id in rows]
+        # every chosen project name in one query, not one per nomination
+        chosen = [n.id for n, _name, _org in rows if not n.all_projects]
+        names: dict[uuid.UUID, list[str]] = {i: [] for i in chosen}
+        if chosen:
+            for nominee_id, pname in (
+                await s.execute(
+                    select(NomineeProject.nominee_id, Project.name)
+                    .join(Project, NomineeProject.project_id == Project.id)
+                    .where(NomineeProject.nominee_id.in_(chosen), Project.deleted_at.is_(None))
+                    .order_by(Project.name)
+                )
+            ).all():
+                names[nominee_id].append(pname)
+        return [(n, name, org_id, names.get(n.id, [])) for n, name, org_id in rows]
 
 
 async def find_by_token(raw: str) -> Nominee | None:

@@ -4,9 +4,17 @@ const TAB_PERMISSION: Record<string, string> = {
   members: 'member.manage',
   projects: 'project.manage',
   recurring: 'transaction.create',
+  // screens that only serve entering entries: nothing to do there without entering
+  import: 'transaction.create',
+  rules: 'transaction.create',
+  reconcile: 'transaction.create',
 }
 
-export function canSeeTab(key: string, permissions: readonly string[]): boolean {
+/** Screens a nominee limited to some projects cannot use: the envelope budget spans every project. */
+const ALL_PROJECTS_ONLY = new Set(['envelope'])
+
+export function canSeeTab(key: string, permissions: readonly string[], opts: { limitedNominee?: boolean } = {}): boolean {
+  if (opts.limitedNominee && ALL_PROJECTS_ONLY.has(key)) return false
   const needed = TAB_PERMISSION[key]
   return !needed || permissions.includes(needed)
 }
@@ -22,6 +30,11 @@ export function projectAccess(permissions: readonly string[]) {
 /** Creating and changing accounts (editors and admins; members use the accounts that exist). */
 export function accountAccess(permissions: readonly string[]) {
   return { canManage: permissions.includes('account.manage') }
+}
+
+/** Recording loans, holdings and money lent: the backend asks for transaction.create on every change. */
+export function recordAccess(permissions: readonly string[]) {
+  return { canRecord: permissions.includes('transaction.create') }
 }
 
 /** Entering entries: everyone with transaction.create; auditors (transaction.journal) post journal entries only. */

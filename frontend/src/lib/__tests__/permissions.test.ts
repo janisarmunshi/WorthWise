@@ -21,6 +21,24 @@ describe('tab permissions', () => {
     expect(projectAccess(['report.view'])).toEqual({ canManage: false })
     expect(projectAccess(['project.manage'])).toEqual({ canManage: true })
   })
+
+  it('hides entry-only screens from people who cannot enter entries', () => {
+    const readOnly = ['report.view', 'vault.read', 'transaction.view_shadow']
+    for (const tab of ['import', 'rules', 'reconcile', 'recurring']) {
+      expect(canSeeTab(tab, readOnly)).toBe(false)
+      expect(canSeeTab(tab, ['transaction.create'])).toBe(true)
+    }
+    for (const tab of ['dashboard', 'transactions', 'reports', 'accounts', 'loans', 'investments', 'plan', 'budgets', 'envelope']) {
+      expect(canSeeTab(tab, readOnly)).toBe(true)
+    }
+  })
+
+  it('hides the envelope budget from a nominee limited to some projects', () => {
+    const nominee = ['report.view', 'vault.read', 'transaction.view_shadow']
+    expect(canSeeTab('envelope', nominee, { limitedNominee: true })).toBe(false)
+    expect(canSeeTab('envelope', nominee, { limitedNominee: false })).toBe(true)
+    expect(canSeeTab('reports', nominee, { limitedNominee: true })).toBe(true)
+  })
 })
 
 import { accountAccess, entryAccess } from '@/lib/permissions'

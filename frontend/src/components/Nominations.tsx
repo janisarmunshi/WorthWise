@@ -36,7 +36,7 @@ export function Nominations() {
                 className="text-sm px-3 py-1.5 rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-50">Request access</button>
             )}
             {n.status === 'open' && (
-              <button type="button" onClick={() => { enter({ orgId: n.org_id, name: n.org_name }); goToTab('dashboard') }}
+              <button type="button" onClick={() => { enter({ orgId: n.org_id, name: n.org_name, allProjects: n.all_projects }); goToTab('dashboard') }}
                 className="text-sm px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">Open read-only</button>
             )}
           </li>
