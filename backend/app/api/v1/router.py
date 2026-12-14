@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     accounts,
     admin_stats,
+    borrower,
     nominees,
     activity,
     export,
@@ -60,3 +61,4 @@ api_router.include_router(reports.router)
 api_router.include_router(fx.router)
 api_router.include_router(admin_stats.router)
 api_router.include_router(nominees.router)
+api_router.include_router(borrower.router)

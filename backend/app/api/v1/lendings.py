@@ -22,7 +22,7 @@ from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
-from app.services.lending_reminders import lender_for, render
+from app.services.lending_reminders import lender_for, render, totals
 from app.services.portfolio import money
 
 router = APIRouter(tags=["lendings"])
@@ -62,13 +62,7 @@ async def _entries(ctx: RequestContext, ln: Lending) -> list[LendingEntry]:
     )).scalars())
 
 
-def _totals(entries: list[LendingEntry]) -> tuple[Decimal, Decimal, Decimal, Decimal]:
-    """(lent, repaid, written off, interest received)."""
-    lent = sum((Decimal(e.principal) for e in entries if e.kind == LEND), ZERO)
-    repaid = sum((Decimal(e.principal) for e in entries if e.kind == REPAY), ZERO)
-    written = sum((Decimal(e.principal) for e in entries if e.kind == WRITE_OFF), ZERO)
-    interest = sum((Decimal(e.interest) for e in entries if e.kind == REPAY), ZERO)
-    return lent, repaid, written, interest
+_totals = totals
 
 
 def _read(ln: Lending, entries: list[LendingEntry], today: date) -> LendingRead:

@@ -17,6 +17,8 @@ can be unit tested without a database.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -49,6 +51,11 @@ def _load_master_key() -> bytes:
     if len(key) != KEY_BYTES:
         raise CryptoError(f"WW_MASTER_KEY must decode to {KEY_BYTES} bytes, got {len(key)}")
     return key
+
+
+def derive_key(label: bytes) -> bytes:
+    """A purpose-bound 32-byte key: HMAC-SHA256 of ``label`` keyed with the master key."""
+    return hmac.new(_load_master_key(), label, hashlib.sha256).digest()
 
 
 def generate_dek() -> bytes:
