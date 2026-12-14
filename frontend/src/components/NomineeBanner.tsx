@@ -1,4 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { wwApi } from '@/lib/api'
 import { startLogin } from '@/lib/auth'
 import { goToTab } from '@/lib/nav'
 import { useSession } from '@/lib/store'
@@ -8,6 +10,16 @@ export function NomineeBanner() {
   const viewing = useSession((s) => s.viewingAs)
   const exit = useSession((s) => s.exitNomineeView)
   const qc = useQueryClient()
+  // check every minute that the access is still open; leave the view as soon as it is not
+  const nominations = useQuery({
+    queryKey: ['nominations', 'banner'], queryFn: wwApi.myNominations, enabled: !!viewing,
+    refetchInterval: 60_000, refetchIntervalInBackground: true,
+  })
+  useEffect(() => {
+    if (!viewing || !nominations.data) return
+    const still = nominations.data.some((n) => n.org_id === viewing.orgId && n.status === 'open')
+    if (!still) { exit(); qc.clear(); goToTab('dashboard') }
+  }, [viewing, nominations.data, exit, qc])
   if (!viewing) return null
   return (
     <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2" role="status">

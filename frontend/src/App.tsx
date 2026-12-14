@@ -70,7 +70,8 @@ type BootState = 'loading' | 'callback' | 'ready'
 
 // a nominee email link: keep its token across sign-in, then continue on Profile
 if (window.location.pathname === '/nominee' && keepNomineeToken(window.location.search)) {
-  window.history.replaceState({}, '', '/profile')
+  // Profile opens once the nomination is accepted, so it shows the result
+  window.history.replaceState({}, '', '/')
 }
 
 export default function App() {
@@ -266,11 +267,18 @@ export default function App() {
             {!orgId ? (
               <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
             ) : (
-              <OrgCurrencyGate>
+              // Profile (nominations, invite link) is reachable before the set-up guide is finished
+              current?.key === 'profile' ? (
                 <Suspense fallback={<p className="text-sm text-slate-500 py-8 text-center">Loading…</p>}>
                   <Active />
                 </Suspense>
-              </OrgCurrencyGate>
+              ) : (
+                <OrgCurrencyGate>
+                  <Suspense fallback={<p className="text-sm text-slate-500 py-8 text-center">Loading…</p>}>
+                    <Active />
+                  </Suspense>
+                </OrgCurrencyGate>
+              )
             )}
           </div>
         </main>
