@@ -57,7 +57,7 @@ export function Members() {
               {projects.data?.map((p) => (
                 <th key={p.id} className="py-2 pr-3 font-medium">{p.name}</th>
               ))}
-              <th className="py-2" title="Full (secondary) amounts. Only works for roles that allow it, such as admin or auditor.">Full amounts</th>
+              <th className="py-2" title="Full (secondary) amounts by default, in every project without its own setting. Only works for roles that allow it, such as admin or auditor.">Full amounts (default)</th>
             </tr>
           </thead>
           <tbody>
@@ -80,26 +80,57 @@ export function Members() {
                   </td>
                   <td className="py-2 pr-3 capitalize">{m.org_role ?? '—'}</td>
                   {projects.data?.map((p) => {
-                    const level = m.project_access.find((a) => a.project_id === p.id)?.access_level ?? 'none'
+                    const grant = m.project_access.find((a) => a.project_id === p.id)
+                    const level = grant?.access_level ?? 'none'
+                    const override = grant?.can_view_shadow ?? null
+                    const who = m.display_name ?? m.email ?? m.sub
+                    // both fields go together: the server replaces the whole grant for a project
+                    const save = (access_level: AccessLevel, can_view_shadow: boolean | null) =>
+                      update.mutate({ sub: m.sub, body: { project_access: [{ project_id: p.id, access_level, can_view_shadow }] } })
+                    const seesProject = fullAccess || level !== 'none'
                     return (
-                      <td key={p.id} className="py-2 pr-3">
-                        {fullAccess ? (
-                          <span className="text-xs text-slate-500" title="owners and admins see all projects">All access</span>
+                      <td key={p.id} className="py-2 pr-3 align-top">
+                        {m.org_role === 'owner' ? (
+                          <span className="text-xs text-slate-500" title="owners see everything">All access</span>
                         ) : (
-                          <select
-                            value={level}
-                            disabled={locked}
-                            aria-label={`Access to ${p.name} for ${m.display_name ?? m.email ?? m.sub}`}
-                            title={ACCESS_LEVELS.find((l) => l.value === level)?.hint}
-                            onChange={(e) =>
-                              update.mutate({ sub: m.sub, body: { project_access: [{ project_id: p.id, access_level: e.target.value as AccessLevel }] } })
-                            }
-                            className="text-xs border border-slate-300 rounded-lg px-1.5 py-1 bg-white"
-                          >
-                            {ACCESS_LEVELS.map((l) => (
-                              <option key={l.value} value={l.value}>{l.label}</option>
-                            ))}
-                          </select>
+                          <div className="flex flex-col gap-1 items-start">
+                            {fullAccess ? (
+                              <span className="text-xs text-slate-500" title="admins see all projects">All access</span>
+                            ) : (
+                              <select
+                                value={level}
+                                disabled={locked}
+                                aria-label={`Access to ${p.name} for ${who}`}
+                                title={ACCESS_LEVELS.find((l) => l.value === level)?.hint}
+                                onChange={(e) => {
+                                  const next = e.target.value as AccessLevel
+                                  save(next, next === 'none' ? null : override)
+                                }}
+                                className="text-xs border border-slate-300 rounded-lg px-1.5 py-1 bg-white"
+                              >
+                                {ACCESS_LEVELS.map((l) => (
+                                  <option key={l.value} value={l.value}>{l.label}</option>
+                                ))}
+                              </select>
+                            )}
+                            {m.has_signed_in && seesProject && (
+                              <select
+                                value={override === null ? 'default' : override ? 'full' : 'limited'}
+                                disabled={locked}
+                                aria-label={`Full amounts in ${p.name} for ${who}`}
+                                title="Full (secondary) amounts in this project. Only works for roles that allow it."
+                                onChange={(e) => {
+                                  const v = e.target.value
+                                  save(level, v === 'default' ? null : v === 'full')
+                                }}
+                                className={`text-xs border rounded-lg px-1.5 py-1 bg-white ${override === null ? 'border-slate-200 text-slate-500' : 'border-slate-300'}`}
+                              >
+                                <option value="default">Amounts: as default ({m.can_view_shadow ? 'full' : 'limited'})</option>
+                                <option value="full">Amounts: full</option>
+                                <option value="limited">Amounts: limited</option>
+                              </select>
+                            )}
+                          </div>
                         )}
                       </td>
                     )
