@@ -37,7 +37,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
       <div>
         <p className="text-xs font-semibold uppercase text-slate-400 mb-1">If (all match)</p>
         {conditions.map((c, i) => (
-          <div key={i} className="flex items-center gap-1.5 mb-1.5">
+          <div key={i} className="flex flex-wrap items-center gap-1.5 mb-1.5">
             <select
               value={c.field}
               onChange={(e) => setConditions(conditions.map((x, j) => (j === i ? { ...x, field: e.target.value } : x)))}
@@ -56,10 +56,10 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
               value={String(c.value ?? '')}
               onChange={(e) => setConditions(conditions.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
               placeholder="value"
-              className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1"
+              className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1 min-w-[8rem]"
             />
-            <button onClick={() => setConditions(conditions.filter((_, j) => j !== i))} className="text-slate-400 hover:text-rose-600">
-              <Trash2 className="h-3.5 w-3.5" />
+            <button onClick={() => setConditions(conditions.filter((_, j) => j !== i))} aria-label="Remove" title="Remove" className="p-1.5 text-slate-400 hover:text-rose-600">
+              <Trash2 className="h-4 w-4" />
             </button>
           </div>
         ))}
@@ -74,7 +74,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
       <div>
         <p className="text-xs font-semibold uppercase text-slate-400 mb-1">Then</p>
         {actions.map((a, i) => (
-          <div key={i} className="flex items-center gap-1.5 mb-1.5">
+          <div key={i} className="flex flex-wrap items-center gap-1.5 mb-1.5">
             <select
               value={a.field}
               onChange={(e) => setActions(actions.map((x, j) => (j === i ? { ...x, field: e.target.value } : x)))}
@@ -86,7 +86,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
               <select
                 value={String(a.value ?? '')}
                 onChange={(e) => setActions(actions.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
-                className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1 bg-white"
+                className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1 min-w-0 max-w-full bg-white"
               >
                 <option value="">Select account…</option>
                 {accounts.map((acc) => (
@@ -98,11 +98,11 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
                 value={String(a.value ?? '')}
                 onChange={(e) => setActions(actions.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
                 placeholder="value"
-                className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1"
+                className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1 min-w-[8rem]"
               />
             )}
-            <button onClick={() => setActions(actions.filter((_, j) => j !== i))} className="text-slate-400 hover:text-rose-600">
-              <Trash2 className="h-3.5 w-3.5" />
+            <button onClick={() => setActions(actions.filter((_, j) => j !== i))} aria-label="Remove" title="Remove" className="p-1.5 text-slate-400 hover:text-rose-600">
+              <Trash2 className="h-4 w-4" />
             </button>
           </div>
         ))}
@@ -156,7 +156,7 @@ export function Rules() {
         {(rules.data ?? []).map((rule) => (
           <div key={rule.id} className="border border-slate-100 rounded-lg p-3 flex items-start justify-between">
             <div className="text-sm">
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 mr-2">{rule.stage}</span>
+              <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 mr-2">{rule.stage}</span>
               <span className="text-slate-600">
                 If {rule.conditions.map((c) => `${c.field} ${c.op} "${c.value}"`).join(' and ')}
               </span>

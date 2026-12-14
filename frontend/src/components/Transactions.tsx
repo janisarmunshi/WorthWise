@@ -200,7 +200,7 @@ export function Transactions() {
                 >
                   <div className="flex items-center justify-between text-sm">
                     <span className={`font-medium ${isVoid ? 'line-through text-slate-400' : ''}`}>{t.description || '(no description)'}</span>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${t.status === 'posted' ? 'bg-emerald-50 text-emerald-700' : isVoid ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t.status}</span>
+                    <span className={`text-xs px-1.5 py-0.5 rounded ${t.status === 'posted' ? 'bg-emerald-50 text-emerald-700' : isVoid ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t.status}</span>
                   </div>
                   <div className="text-xs text-slate-500">
                     {t.date}{t.payee_name ? ` · ${t.payee_name}` : ''}{t.reference_no ? ` · ref ${t.reference_no}` : ''}{t.recurring_entry_id ? ' · recurring' : ''}

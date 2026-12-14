@@ -81,23 +81,23 @@ export function Budgets() {
             <div key={b.id} className="border border-slate-100 rounded-lg p-3">
               <div className="flex items-center justify-between">
                 <span className="font-medium text-sm">{b.name}</span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{b.period}</span>
+                <span className="text-xs px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{b.period}</span>
               </div>
               <div className="text-xs text-slate-500 mt-1">
                 {b.kind} · {b.currency} {b.spent === null ? '—' : formatMoney(plainDecimal(b.spent), b.currency)} / {formatMoney(plainDecimal(b.limit_amount), b.currency)}
               </div>
               {b.is_over_budget && (
-                <div className="text-[11px] font-medium text-red-600 mt-1">
+                <div className="text-xs font-medium text-red-600 mt-1">
                   ⚠ Over budget by {b.currency} {formatMoney((Number(b.spent) - Number(b.limit_amount)).toFixed(4), b.currency)}
                 </div>
               )}
               {b.missing_rates.length > 0 && (
-                <div className="text-[11px] text-amber-700 mt-1">
+                <div className="text-xs text-amber-700 mt-1">
                   Add exchange rates to total the spending:{' '}
                   {b.missing_rates.map((m) => `${m.from_currency} to ${m.to_currency} from ${m.on_date}`).join('; ')}
                 </div>
               )}
-              <div className="text-[11px] text-slate-500 mt-1">{b.notes ?? ''}</div>
+              <div className="text-xs text-slate-500 mt-1">{b.notes ?? ''}</div>
             </div>
           ))}
         </div>

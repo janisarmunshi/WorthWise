@@ -87,12 +87,12 @@ export function Instruments() {
             <div key={i.id} className="border border-slate-100 rounded-lg p-3">
               <div className="flex items-center justify-between">
                 <span className="font-medium text-sm">{i.name}</span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{i.status}</span>
+                <span className="text-xs px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{i.status}</span>
               </div>
               <div className="text-xs text-slate-500 mt-1">
                 {i.kind} · {i.provider || 'provider'} · {i.currency} {i.amount}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">{i.details ? JSON.stringify(i.details) : ''}</div>
+              <div className="text-xs text-slate-500 mt-1">{i.details ? JSON.stringify(i.details) : ''}</div>
             </div>
           ))}
         </div>

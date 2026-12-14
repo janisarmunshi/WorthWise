@@ -20,7 +20,7 @@ interface Props {
 
 function Label({ text, children }: { text: string; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
+    <label className="flex flex-col gap-0.5 text-xs text-slate-500">
       {text}
       {children}
     </label>

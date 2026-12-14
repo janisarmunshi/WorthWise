@@ -310,18 +310,19 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       ) : (
       <div className="space-y-2">
         {f.lines.map((r, i) => (
-          <div key={r.key} className="flex gap-1.5 items-center">
-            <div className="flex-1 min-w-0">
+          // on a phone the account takes its own row and the figures wrap beneath it
+          <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-1.5 items-center pb-2 sm:pb-0 border-b border-slate-100 sm:border-0 last:border-0">
+            <div className="basis-full sm:basis-auto sm:flex-1 min-w-0">
               <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
             </div>
             <select value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setDirection(r.key, e.target.value as 'debit' | 'credit')} className={cell}>
               <option value="debit">Dr</option>
               <option value="credit">Cr</option>
             </select>
-            <input value={r.amount} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setAmount(r.key, e.target.value)} placeholder="amount" className={`${cell} w-28 text-right`} />
+            <input value={r.amount} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setAmount(r.key, e.target.value)} placeholder="amount" className={`${cell} w-24 sm:w-28 text-right`} />
             <input value={r.split_primary} inputMode="decimal" onKeyDown={enterAsTab} onChange={(e) => setRow(i, { split_primary: e.target.value })} placeholder="primary" title="Optional: visible primary amount; rest becomes shadow" className={`${cell} w-20`} />
-            <input value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} w-24 xl:w-36`} />
-            <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance(s.lines.filter((_, j) => j !== i)) }))} className="text-slate-400 hover:text-rose-500"><Trash2 className="h-3.5 w-3.5" /></button>
+            <input value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} flex-1 min-w-0 sm:flex-none sm:w-24 xl:w-36`} />
+            <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance(s.lines.filter((_, j) => j !== i)) }))} aria-label="Remove line" title="Remove line" className="p-2 -m-1 text-slate-400 hover:text-rose-500"><Trash2 className="h-4 w-4" /></button>
           </div>
         ))}
       </div>

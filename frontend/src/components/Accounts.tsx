@@ -317,7 +317,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
           title={rules.codeNote}
           className="mt-1 w-full text-sm font-mono border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-100 text-slate-500"
         />
-        <span className="block mt-0.5 text-[11px] text-slate-400">{rules.codeNote}</span>
+        <span className="block mt-0.5 text-xs text-slate-400">{rules.codeNote}</span>
       </label>
       <label className="text-xs text-slate-500">
         Name
@@ -333,7 +333,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
           maxLength={200}
           className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white disabled:bg-slate-100 disabled:text-slate-500"
         />
-        {rules.nameNote && <span className="block mt-0.5 text-[11px] text-slate-400">{rules.nameNote}</span>}
+        {rules.nameNote && <span className="block mt-0.5 text-xs text-slate-400">{rules.nameNote}</span>}
       </label>
       <select
         value={form.parent_account_id}
@@ -468,8 +468,8 @@ export function Accounts() {
               >
                 {a.name}
               </button>
-              {a.is_heading && <span className="text-[10px] text-slate-400">heading</span>}
-              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${TYPE_COLOR[a.type] ?? 'bg-slate-100'}`}>
+              {a.is_heading && <span className="text-xs text-slate-400">heading</span>}
+              <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${TYPE_COLOR[a.type] ?? 'bg-slate-100'}`}>
                 {a.type}
               </span>
               <span className={`ml-auto text-sm font-mono text-slate-700 ${a.is_heading ? 'font-bold' : ''}`}>

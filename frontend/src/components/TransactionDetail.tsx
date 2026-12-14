@@ -83,7 +83,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
         <>
           <div className="flex items-center justify-between">
             <span className={`font-medium ${t.status === 'void' ? 'line-through text-slate-400' : ''}`}>{t.description || '(no description)'}</span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded ${t.status === 'posted' ? 'bg-emerald-50 text-emerald-700' : t.status === 'void' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t.status}</span>
+            <span className={`text-xs px-1.5 py-0.5 rounded ${t.status === 'posted' ? 'bg-emerald-50 text-emerald-700' : t.status === 'void' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t.status}</span>
           </div>
           <p className="text-xs text-slate-500">
             {t.date}{t.payee_name ? ` · ${t.payee_name}` : ''}{t.reference_no ? ` · ref ${t.reference_no}` : ''}{t.recurring_entry_id ? ' · made by a recurring entry' : ''}

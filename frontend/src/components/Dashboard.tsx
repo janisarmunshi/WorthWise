@@ -155,7 +155,7 @@ export function Dashboard() {
                   <span className="truncate">
                     <span className={`text-xs mr-2 ${u.overdue ? 'text-rose-600 font-medium' : 'text-slate-500'}`}>{u.date}</span>
                     {u.name}
-                    {u.mode === 'draft' && <span className="ml-1 text-[11px] text-slate-500">(you check it)</span>}
+                    {u.mode === 'draft' && <span className="ml-1 text-xs text-slate-500">(you check it)</span>}
                   </span>
                   <span className="font-mono">{u.amount ? formatMoney(u.amount, u.currency) : '—'}</span>
                 </li>

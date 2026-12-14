@@ -216,7 +216,7 @@ export function Import() {
                       <input type="checkbox" aria-label={`Import line ${r.row_number}`} checked={!!included[r.row_number]} onChange={(e) => setIncluded({ ...included, [r.row_number]: e.target.checked })} />
                     </td>
                     <td className="p-1.5">{r.date}</td>
-                    <td className="p-1.5">{r.payee_name}{r.duplicate && <span className="ml-2 text-[11px] text-amber-700">already recorded</span>}</td>
+                    <td className="p-1.5">{r.payee_name}{r.duplicate && <span className="ml-2 text-xs text-amber-700">already recorded</span>}</td>
                     <td className="p-1.5 text-right font-mono">{Number(r.amount).toFixed(2)}</td>
                     <td className="p-1.5">
                       <CategoryPicker value={categoryOf(r.row_number, r.account_id)} onChange={(v) => setOverrides({ ...overrides, [r.row_number]: v })} accounts={categoryAccounts} />

@@ -12,12 +12,15 @@ const BLUE = '#257de0'
 const ORANGE = '#f47230'
 const AQUA = '#00b894'
 
+/** Legend names in the text colour, not the series colour: the swatch beside them carries the series. */
+const legendText = (value: string) => <span className="text-slate-700">{value}</span>
+
 /** Chart colours that are not part of the palette: grid, axis text, labels and the hover card. */
 function useChartColors() {
   const dark = useIsDark()
   return {
     grid: dark ? '#334155' : '#e2e8f0',
-    axis: { fontSize: 11, fill: dark ? '#94a3b8' : '#64748b' },
+    axis: { fontSize: 12, fill: dark ? '#94a3b8' : '#526075' },
     label: dark ? '#e2e8f0' : '#334155',
     link: dark ? '#64748b' : '#94a3b8',
     tooltip: {
@@ -69,7 +72,7 @@ export function NetWorthChart({ series, currency, assets, liabilities, onDrill }
         <XAxis dataKey="date" tick={c.axis} minTickGap={32} />
         <YAxis tick={c.axis} tickFormatter={tick} width={56} />
         <Tooltip formatter={tip(currency)} {...c.tooltip} />
-        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Legend wrapperStyle={{ fontSize: 12 }} formatter={legendText} />
         <Line name="Assets" dataKey="assets" stroke={BLUE} strokeWidth={2} dot={false} activeDot={point(assets, 'Assets') as never} />
         <Line name="Liabilities" dataKey="liabilities" stroke={ORANGE} strokeWidth={2} strokeDasharray="6 3" dot={false} activeDot={point(liabilities, 'Liabilities') as never} />
         <Line name="Net worth" dataKey="netWorth" stroke={AQUA} strokeWidth={2} dot={false} />
@@ -89,7 +92,7 @@ export function PerformanceChart({ points, currency, rate }: { points: { on: str
         <XAxis dataKey="date" tick={c.axis} minTickGap={32} />
         <YAxis tick={c.axis} tickFormatter={tick} width={56} />
         <Tooltip formatter={tip(currency)} {...c.tooltip} />
-        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Legend wrapperStyle={{ fontSize: 12 }} formatter={legendText} />
         <Line name="Value" dataKey="value" stroke={BLUE} strokeWidth={2} dot={false} />
         <Line name="Cost of what you hold" dataKey="cost" stroke={c.link} strokeWidth={2} dot={false} />
         <Line name={`At ${rate}% a year`} dataKey="benchmark" stroke={ORANGE} strokeWidth={2} strokeDasharray="6 3" dot={false} />
@@ -123,7 +126,7 @@ export function IncomeExpenseChart({ report, onDrill }: { report: ReportData; on
         <XAxis dataKey="month" tick={c.axis} />
         <YAxis tick={c.axis} tickFormatter={tick} width={56} />
         <Tooltip formatter={tip(report.currency)} {...c.tooltip} />
-        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Legend wrapperStyle={{ fontSize: 12 }} formatter={legendText} />
         <Bar name="Income" dataKey="income" fill={BLUE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(income, 'Income') as never} />
         <Bar name="Expenses" dataKey="expense" fill={ORANGE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(expense, 'Expenses') as never} />
         <Line name="Net" dataKey="net" stroke={AQUA} strokeWidth={2} />

@@ -87,7 +87,7 @@ export function ExchangeRates() {
           <span className="text-sm pb-1.5">=</span>
           <input inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setSaved(null) }} placeholder="Rate" aria-label="Rate" className={`${field} w-32`} />
           <CurrencySelect value={quote} onChange={setQuote} title="To currency" className={`${field} max-w-[11rem]`} />
-          <label className="flex flex-col text-[11px] text-slate-500">
+          <label className="flex flex-col text-xs text-slate-500">
             Valid from
             <input type="date" value={day} onChange={(e) => setDay(e.target.value)} className={field} />
           </label>
@@ -130,7 +130,7 @@ export function ExchangeRates() {
                   <td className="text-right font-mono">{plainRate(r.rate)}</td>
                   <td className="text-right">
                     {r.is_global ? (
-                      <span className="text-[11px] text-slate-400">shared</span>
+                      <span className="text-xs text-slate-400">shared</span>
                     ) : (
                       canChange && (
                         <button

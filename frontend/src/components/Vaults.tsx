@@ -31,7 +31,7 @@ function VaultRow({ v, canManage, onDeleted }: { v: Vault; canManage: boolean; o
     <div className="border border-slate-100 rounded-lg p-3">
       <div className="flex items-center justify-between">
         <span className="font-medium text-sm">{v.name}</span>
-        <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{v.kind}</span>
+        <span className="text-xs px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{v.kind}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
         <code aria-label={`Secret for ${v.name}`} className="font-mono break-all">{shown ?? v.value}</code>
@@ -45,7 +45,7 @@ function VaultRow({ v, canManage, onDeleted }: { v: Vault; canManage: boolean; o
         )}
         {canManage && <button type="button" className="text-xs text-rose-600" onClick={() => { if (window.confirm(`Remove "${v.name}"?`)) remove.mutate() }}>Remove</button>}
       </div>
-      <p className="text-[11px] text-slate-400 mt-0.5">Each reveal is recorded in the activity log.</p>
+      <p className="text-xs text-slate-400 mt-0.5">Each reveal is recorded in the activity log.</p>
       {confirm && (
         <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900 flex flex-wrap items-center gap-2" role="status">
           <span>For your safety, confirm your password to see vault items. After that they open for 10 minutes.</span>
@@ -54,8 +54,8 @@ function VaultRow({ v, canManage, onDeleted }: { v: Vault; canManage: boolean; o
         </div>
       )}
       {error && <p className="text-xs text-rose-600" role="alert">{error}</p>}
-      <div className="text-[11px] text-slate-500 mt-1">{v.details && Object.keys(v.details).length ? JSON.stringify(v.details) : ''}</div>
-      <div className="text-[11px] text-slate-500 mt-1">{v.notes ?? ''}</div>
+      <div className="text-xs text-slate-500 mt-1">{v.details && Object.keys(v.details).length ? JSON.stringify(v.details) : ''}</div>
+      <div className="text-xs text-slate-500 mt-1">{v.notes ?? ''}</div>
     </div>
   )
 }

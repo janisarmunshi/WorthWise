@@ -1,14 +1,15 @@
 /* Colour themes. Tailwind's slate and accent shades read these variables (see tailwind.config.js),
    so a screen written with light-theme classes follows the theme without per-class dark: variants.
    In the dark theme the pale tints (50-300) become deep tints and the dark text shades (700-900)
-   become light text; the middle shades (400-600: buttons, icons) keep their colour. */
+   become light text; the middle shades (400-600: buttons, icons) keep their colour.
+   Text shades are chosen to reach WCAG AA contrast (4.5:1) on the page, card and input backgrounds. */
 :root {
   --c-slate-50: 248 250 252;
   --c-slate-100: 241 245 249;
   --c-slate-200: 226 232 240;
   --c-slate-300: 203 213 225;
-  --c-slate-400: 148 163 184;
-  --c-slate-500: 100 116 139;
+  --c-slate-400: 96 110 130;
+  --c-slate-500: 82 96 117;
   --c-slate-600: 71 85 105;
   --c-slate-700: 51 65 85;
   --c-slate-800: 30 41 59;
@@ -19,10 +20,10 @@
   --c-emerald-300: 110 231 183;
   --c-emerald-400: 52 211 153;
   --c-emerald-500: 16 185 129;
-  --c-emerald-600: 5 150 105;
-  --c-emerald-700: 4 120 87;
-  --c-emerald-800: 6 95 70;
-  --c-emerald-900: 6 78 59;
+  --c-emerald-600: 4 120 87;
+  --c-emerald-700: 6 95 70;
+  --c-emerald-800: 6 78 59;
+  --c-emerald-900: 2 44 34;
   --c-amber-50: 255 251 235;
   --c-amber-100: 254 243 199;
   --c-amber-200: 253 230 138;
@@ -82,7 +83,7 @@
   --c-slate-100: 30 41 59;
   --c-slate-200: 51 65 85;
   --c-slate-300: 71 85 105;
-  --c-slate-400: 100 116 139;
+  --c-slate-400: 136 151 172;
   --c-slate-500: 148 163 184;
   --c-slate-600: 203 213 225;
   --c-slate-700: 226 232 240;
@@ -94,7 +95,7 @@
   --c-emerald-300: 4 120 87;
   --c-emerald-400: 52 211 153;
   --c-emerald-500: 16 185 129;
-  --c-emerald-600: 5 150 105;
+  --c-emerald-600: 4 120 87;
   --c-emerald-700: 110 231 183;
   --c-emerald-800: 167 243 208;
   --c-emerald-900: 209 250 229;
@@ -114,7 +115,7 @@
   --c-rose-300: 190 18 60;
   --c-rose-400: 251 113 133;
   --c-rose-500: 244 63 94;
-  --c-rose-600: 225 29 72;
+  --c-rose-600: 251 113 133;
   --c-rose-700: 253 164 175;
   --c-rose-800: 254 205 211;
   --c-rose-900: 255 228 230;
@@ -124,7 +125,7 @@
   --c-red-300: 185 28 28;
   --c-red-400: 248 113 113;
   --c-red-500: 239 68 68;
-  --c-red-600: 220 38 38;
+  --c-red-600: 248 113 113;
   --c-red-700: 252 165 165;
   --c-red-800: 254 202 202;
   --c-red-900: 254 226 226;
@@ -157,6 +158,20 @@
 .dark input, .dark select, .dark textarea { background-color: rgb(var(--c-slate-100)); color: rgb(var(--c-slate-800)); }
 .dark input::placeholder, .dark textarea::placeholder { color: rgb(var(--c-slate-400)); }
 .dark ::selection { background: rgb(var(--c-emerald-600) / 0.45); }
+/* readable contrast (WCAG AA): in the dark theme the 600 reds are light text tints, so solid red
+   buttons keep a deep red under their white text; green buttons darken on hover in both themes;
+   the few green 600 texts use the light green */
+.dark .bg-rose-600 { background-color: rgb(190 18 60); }
+.dark .hover\:bg-emerald-700:hover { background-color: rgb(6 95 70); }
+.dark .text-emerald-600 { color: rgb(52 211 153); }
+.dark .hover\:bg-rose-700:hover { background-color: rgb(159 18 57); }
+/* white-text buttons on shades that turn into light tints in the dark theme keep a deep background */
+.dark .text-white.bg-slate-800, .dark .text-white.hover\:bg-slate-900:hover { background-color: rgb(51 65 85); }
+.dark .text-white.bg-sky-700 { background-color: rgb(3 105 161); }
+.dark .text-white.hover\:bg-sky-800:hover { background-color: rgb(7 89 133); }
+/* amber 600 is too pale under white text in either theme */
+.text-white.bg-amber-600 { background-color: rgb(180 83 9); }
+.text-white.hover\:bg-amber-700:hover { background-color: rgb(146 64 14); }
 
 
 /* public landing page: its own type and a visible keyboard focus on its two backgrounds */

@@ -104,8 +104,8 @@ function RecurringList() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{e.name}</span>
-                    <span className={`text-[11px] px-1.5 py-0.5 rounded ${st.cls}`}>{st.label}</span>
-                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{e.mode === 'post' ? 'posts automatically' : 'draft for review'}</span>
+                    <span className={`text-xs px-1.5 py-0.5 rounded ${st.cls}`}>{st.label}</span>
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{e.mode === 'post' ? 'posts automatically' : 'draft for review'}</span>
                   </div>
                   <p className="text-xs text-slate-500">
                     {projectName(e.project_id)} · {scheduleSummary(e.frequency, e.interval)} from {e.start_date}

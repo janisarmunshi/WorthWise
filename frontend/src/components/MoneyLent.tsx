@@ -59,20 +59,20 @@ export function MoneyLent() {
 
       {adding && (
         <div className={`${card} space-y-2`} aria-label="New money lent">
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2 [&>*]:min-w-0">
             <input aria-label="Lent to" value={f.person} onChange={(e) => set({ person: e.target.value })} placeholder="Who you lent to" className={field} />
             <select aria-label="Project" value={f.projectId} onChange={(e) => set({ projectId: e.target.value, currency: f.currency || projects.data?.find((x) => x.id === e.target.value)?.base_currency || '' })} className={`${field} bg-white`}>
               <option value="">Project…</option>{(projects.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
-            <label className="text-xs text-slate-600 flex items-center gap-2">Lent on <input type="date" value={f.lentOn} onChange={(e) => set({ lentOn: e.target.value })} className={field} /></label>
+            <label className="text-xs text-slate-600 flex items-center gap-2">Lent on <input type="date" value={f.lentOn} onChange={(e) => set({ lentOn: e.target.value })} className={`${field} min-w-0 flex-1`} /></label>
             <div className="flex gap-2">
-              <input aria-label="Amount lent" inputMode="decimal" value={f.amount} onChange={(e) => set({ amount: e.target.value })} placeholder="Amount" className={`${field} flex-1 text-right`} />
-              <CurrencySelect value={f.currency} onChange={(c) => set({ currency: c })} title="Currency" />
+              <input aria-label="Amount lent" inputMode="decimal" value={f.amount} onChange={(e) => set({ amount: e.target.value })} placeholder="Amount" className={`${field} flex-1 min-w-0 text-right`} />
+              <CurrencySelect value={f.currency} onChange={(c) => set({ currency: c })} title="Currency" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white min-w-0 max-w-[55%]" />
             </div>
             <select aria-label="Paid from" value={f.payAccountId} onChange={(e) => set({ payAccountId: e.target.value })} className={`${field} bg-white`}>
               <option value="">Paid from…</option>{pay.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
             </select>
-            <label className="text-xs text-slate-600 flex items-center gap-2">Due back (optional) <input type="date" value={f.dueOn} onChange={(e) => set({ dueOn: e.target.value })} className={field} /></label>
+            <label className="text-xs text-slate-600 flex items-center gap-2">Due back (optional) <input type="date" value={f.dueOn} onChange={(e) => set({ dueOn: e.target.value })} className={`${field} min-w-0 flex-1`} /></label>
             <label className="text-xs text-slate-600 flex items-center gap-2">Agreed interest (optional) <input inputMode="decimal" value={f.rate} onChange={(e) => set({ rate: e.target.value })} className={`${field} w-16 text-right`} />% a year</label>
             <input aria-label="Notes" value={f.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="What it was for" className={field} />
           </div>
