@@ -5,6 +5,7 @@ import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type Project, type Transaction } from '@/lib/api'
 import { AccountPicker } from '@/components/AccountPicker'
 import { formatMoney } from '@/lib/money'
+import { errorText } from '@/lib/errors'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { RepeatPanel } from '@/components/RepeatPanel'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
@@ -16,10 +17,8 @@ import {
 
 export type FormMode = 'new' | 'edit' | 'correct'
 
-export function errorText(e: unknown, fallback: string): string {
-  const d = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  return typeof d === 'string' ? d : Array.isArray(d) ? JSON.stringify(d) : fallback
-}
+// kept here so the existing imports keep working; it lives in lib/errors
+export { errorText }
 
 /** Moves focus to the next field in the same form (document order). */
 export function focusNext(current: HTMLElement) {

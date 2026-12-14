@@ -208,15 +208,18 @@ function ContactForm({ d, saving, onSave }: { d: LendingDetail; saving: boolean;
 /** Remind buttons (they open WhatsApp or the mail app with the message filled in) and the history of reminders. */
 function Reminders({ d, canRecord, onChanged, onError }: { d: LendingDetail; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
   const [busy, setBusy] = useState(false)
+  // the wa.me link, when the browser blocked the new tab, so the owner can tap it instead
+  const [blocked, setBlocked] = useState<string | null>(null)
   const show = canRecord && !d.closed && d.reminder_mode !== 'off'
   const whatsapp = async (phone: string) => {
     // open the tab inside the click, before awaiting, or the browser blocks it as a popup
     const w = window.open('', '_blank')
     setBusy(true)
+    setBlocked(null)
     try {
       const m = await wwApi.prepareReminder(d.id, 'whatsapp')
       if (w) { w.opener = null; w.location.href = waLink(phone, m.text) }
-      else window.location.href = waLink(phone, m.text)
+      else setBlocked(waLink(phone, m.text))
       onChanged()
     } catch (e) { w?.close(); onError(e) } finally { setBusy(false) }
   }
@@ -235,6 +238,9 @@ function Reminders({ d, canRecord, onChanged, onError }: { d: LendingDetail; can
           {d.contact_phone && <button type="button" className={primary} disabled={busy} onClick={() => void whatsapp(d.contact_phone!)}>Remind on WhatsApp</button>}
           {d.contact_email && <button type="button" className={primary} disabled={busy} onClick={() => void email(d.contact_email!)}>Remind by email</button>}
         </div>
+      )}
+      {show && blocked && (
+        <p className="text-xs text-slate-600" role="status">Your browser did not open WhatsApp. <a href={blocked} target="_blank" rel="noopener noreferrer" className="text-emerald-700 underline" onClick={() => setBlocked(null)}>Open the message in WhatsApp</a></p>
       )}
       {d.reminders.length > 0 && (
         <div className="space-y-1" aria-label="Reminders sent">
