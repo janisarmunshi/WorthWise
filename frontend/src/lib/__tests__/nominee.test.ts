@@ -7,6 +7,8 @@ const mem = () => { const m = new Map<string, string>(); return { getItem: (k: s
 describe('nominee', () => {
   it('describes each state in plain words', () => {
     expect(ownerStatus({ status: 'invited', requested_by: null, opens_at: null })).toMatch(/not accepted/i)
+    expect(ownerStatus({ status: 'invited', requested_by: null, opens_at: null, notified: false, inactivity_days: 90 }))
+      .toBe('Not told yet. They are emailed only after you have been away for 90 days')
     expect(ownerStatus({ status: 'requested', requested_by: 'request', opens_at: '2026-12-20T10:00:00Z' })).toMatch(/unless you refuse/i)
     expect(ownerStatus({ status: 'requested', requested_by: 'inactivity', opens_at: '2026-12-20T10:00:00Z' })).toMatch(/signing in cancels/i)
     expect(nomineeStatus({ status: 'ready', opens_at: null }, 7)).toMatch(/7 days later/)

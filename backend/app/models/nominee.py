@@ -36,6 +36,9 @@ class Nominee(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True)
+    # when the nominee was emailed about the nomination; null: the owner chose not to tell them yet, so
+    # they are told only once the owner has been away for ``inactivity_days``
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # true: every project; false: only the projects listed in ``projects``
     all_projects: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
     projects: Mapped[list[NomineeProject]] = relationship(lazy="selectin", cascade="all, delete-orphan")

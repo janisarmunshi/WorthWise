@@ -199,7 +199,7 @@ const GUIDES: Guide[] = [
     what: 'Name a trusted person who can ask for read-only access to your books and vault if something happens to you. You stay in control of when that can happen.',
     steps: [
       'In Profile, add your nominee’s email and choose a waiting period: 1, 7, 14 or 30 days.',
-      'They accept from the email (creating a free account if needed).',
+      'They accept from the email (creating a free account if needed). Or keep it quiet: untick "Email them now" and they are told only after you have been away for the period you choose.',
       'If they ask for access you are emailed; unless you refuse, it opens after the waiting period.',
       'Optionally, access can also open after 30 to 180 days without you; a single visit cancels it.',
     ],

@@ -172,6 +172,55 @@ async def test_inactivity_opens_when_the_owner_stays_away(env, mails):
     assert (await client.get(f"{API}/projects", headers={**nom, "X-Nominee-For": str(org)})).status_code == 200
 
 
+async def test_an_untold_nominee_hears_only_after_the_owner_is_away(env, mails):
+    client, sysdb, _ = env
+    org, owner_sub, own, nom_sub, nom, *_ = await _world(client)
+    email = f"{nom_sub}@example.com"
+    # not telling them needs an inactivity period, or they would never hear
+    bad = await client.post(f"{API}/nominees", json={"email": email, "notify_now": False}, headers=own)
+    assert bad.status_code == 422
+    r = await client.post(f"{API}/nominees", json={"email": email, "notify_now": False, "inactivity_days": 30,
+                                                   "wait_days": 1}, headers=own)
+    assert r.status_code == 201 and r.json()["notified"] is False and r.json()["status"] == "invited"
+    assert not any(to == email for to, _s, _b in mails)
+
+    await run_due(datetime.now(UTC))  # the owner was just here: still nothing
+    assert not any(to == email for to, _s, _b in mails)
+
+    async with sysdb() as s:
+        await s.execute(text("UPDATE app_user SET last_seen_at = now() - interval '40 days' WHERE auth_subject = :s"), {"s": owner_sub})
+        await s.commit()
+    now = datetime.now(UTC)
+    await run_due(now)
+    told = [b for to, _s, b in mails if to == email]
+    assert len(told) == 1 and "30 days" in told[0] and "nominee?token=" in told[0]
+    assert any(to == f"{owner_sub}@example.com" and "has been told" in s for to, s, _b in mails)
+    await run_due(now)  # told once only
+    assert len([1 for to, _s, _b in mails if to == email]) == 1
+
+    # the emailed link works; with the owner still away, access then opens after the waiting period
+    acc = await client.post(f"{API}/nominations/accept", json={"token": _token(mails, email)}, headers=nom)
+    assert acc.status_code == 200 and acc.json()["status"] == "ready"
+    await run_due(now)
+    await run_due(now + timedelta(days=2))
+    assert (await client.get(f"{API}/projects", headers={**nom, "X-Nominee-For": str(org)})).status_code == 200
+
+
+async def test_owner_can_tell_an_untold_nominee_later(env, mails):
+    client, _, _ = env
+    _org, _o, own, nom_sub, nom, *_ = await _world(client)
+    email = f"{nom_sub}@example.com"
+    nid = (await client.post(f"{API}/nominees", json={"email": email, "notify_now": False, "inactivity_days": 90},
+                             headers=own)).json()["id"]
+    r = await client.post(f"{API}/nominees/{nid}/notify", headers=own)
+    assert r.status_code == 200 and r.json()["notified"] is True
+    acc = await client.post(f"{API}/nominations/accept", json={"token": _token(mails, email)}, headers=nom)
+    assert acc.status_code == 200
+    assert (await client.post(f"{API}/nominees/{nid}/notify", headers=own)).status_code == 409
+    editor = auth(signed(f"ed-{uuid.uuid4().hex[:6]}", org_id=_org, org_role="editor", permissions=["transaction.create"]))
+    assert (await client.post(f"{API}/nominees/{nid}/notify", headers=editor)).status_code == 403
+
+
 async def test_header_for_an_organization_you_are_not_nominee_of(env, mails):
     client, _, _ = env
     org, *_ = await _world(client)

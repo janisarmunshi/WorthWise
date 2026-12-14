@@ -24,6 +24,8 @@ class NomineeIn(BaseModel):
     inactivity_days: int | None = None
     all_projects: bool = True
     project_ids: list[uuid.UUID] = []
+    # false: no email now; the nominee hears only once the owner has been away for ``inactivity_days``
+    notify_now: bool = True
 
     @field_validator("email")
     @classmethod
@@ -70,6 +72,8 @@ class NomineeRead(BaseModel):
     opened_at: datetime | None
     all_projects: bool
     projects: list[ProjectRef]
+    # false while the owner has chosen not to tell them
+    notified: bool
 
 
 class NominationRead(BaseModel):
@@ -100,6 +104,7 @@ async def _read(ctx: RequestContext, n: Nominee) -> NomineeRead:
         id=n.id, email=n.email, status=n.status, wait_days=n.wait_days, inactivity_days=n.inactivity_days,
         requested_by=n.requested_by, opens_at=n.opens_at, opened_at=n.opened_at,
         all_projects=n.all_projects, projects=[ProjectRef(id=i, name=name) for i, name in refs],
+        notified=n.notified_at is not None,
     )
 
 
@@ -162,6 +167,11 @@ async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_cont
     ).first()
     if exists:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this person is already a nominee")
+    if not payload.notify_now and payload.inactivity_days is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="a nominee you do not tell now hears only after you have been away; choose how long",
+        )
     raw, hashed = svc.new_token()
     n = Nominee(
         household_id=ctx.household_id, email=payload.email, status="invited", wait_days=payload.wait_days,
@@ -170,11 +180,31 @@ async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_cont
     ctx.db.add(n)
     await ctx.db.flush()
     await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
+    if payload.notify_now:
+        await _tell(ctx, n, raw)
+    return await _read(ctx, n)
+
+
+async def _tell(ctx: RequestContext, n: Nominee, raw: str) -> None:
+    """Email the nominee their accept link now."""
     org = await svc.household_name(ctx.household_id)
     read = await _read(ctx, n)
     scope = svc.scope_label(read.all_projects, [p.name for p in read.projects])
-    svc.mail_nomination(payload.email, org, ctx.user.display_name or ctx.user.email or "The owner", raw, payload.wait_days, scope)
-    return read
+    svc.mail_nomination(n.email, org, ctx.user.display_name or ctx.user.email or "The owner", raw, n.wait_days, scope)
+    n.notified_at = datetime.now(UTC)
+    await ctx.db.flush()
+
+
+@router.post("/nominees/{nominee_id}/notify", response_model=NomineeRead)
+async def notify(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
+    """Tell a nominee you had chosen not to tell yet."""
+    _owner(ctx)
+    n = await _get(ctx, nominee_id)
+    if n.notified_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this nominee has already been told")
+    raw, n.token_hash = svc.new_token()
+    await _tell(ctx, n, raw)
+    return await _read(ctx, n)
 
 
 @router.patch("/nominees/{nominee_id}", response_model=NomineeRead)

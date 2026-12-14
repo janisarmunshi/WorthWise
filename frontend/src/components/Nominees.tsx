@@ -56,13 +56,23 @@ export function Nominees() {
   const [email, setEmail] = useState('')
   const [wait, setWait] = useState(7)
   const [inactive, setInactive] = useState<number | null>(null)
+  const [tellNow, setTellNow] = useState(true)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const refresh = () => void qc.invalidateQueries({ queryKey: ['nominees'] })
   const add = useMutation({
-    mutationFn: () => wwApi.addNominee({ email: email.trim(), wait_days: wait, inactivity_days: inactive, all_projects: scope.all, project_ids: scope.all ? [] : scope.ids }),
-    onSuccess: (n) => { setMsg({ ok: true, text: `We emailed ${n.email} a link to accept.` }); setEmail(''); setScope({ all: true, ids: [] }); refresh() },
+    mutationFn: () => wwApi.addNominee({ email: email.trim(), wait_days: wait, inactivity_days: inactive, all_projects: scope.all, project_ids: scope.all ? [] : scope.ids, notify_now: tellNow }),
+    onSuccess: (n) => {
+      setMsg({ ok: true, text: n.notified ? `We emailed ${n.email} a link to accept.` : `${n.email} is named. We will not tell them unless you are away for ${n.inactivity_days} days.` })
+      setEmail(''); setScope({ all: true, ids: [] }); setTellNow(true); refresh()
+    },
     onError: (e) => setMsg({ ok: false, text: detail(e) }),
   })
+  const tell = useMutation({
+    mutationFn: wwApi.notifyNominee,
+    onSuccess: (n) => { setMsg({ ok: true, text: `We emailed ${n.email} a link to accept.` }); refresh() },
+    onError: (e) => setMsg({ ok: false, text: detail(e) }),
+  })
+  const silentWithoutTimer = !tellNow && inactive === null
   const save = useMutation({
     mutationFn: () => wwApi.updateNominee(editing!.id, { all_projects: editing!.scope.all, project_ids: editing!.scope.all ? [] : editing!.scope.ids }),
     onSuccess: () => { setEditing(null); refresh() },
@@ -108,6 +118,10 @@ export function Nominees() {
                 )}
               </div>
               <div className="flex gap-2">
+                {!n.notified && (
+                  <button type="button" disabled={tell.isPending} onClick={() => tell.mutate(n.id)}
+                    className="text-xs px-2.5 py-1 rounded-lg border border-emerald-300 text-emerald-800 hover:bg-emerald-50 disabled:opacity-60">Tell them now</button>
+                )}
                 {editing?.id !== n.id && (
                   <button type="button" onClick={() => setEditing({ id: n.id, scope: { all: n.all_projects, ids: n.projects.map((p) => p.id) } })}
                     className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">Edit</button>
@@ -143,7 +157,20 @@ export function Nominees() {
         <div className="basis-full">
           <ScopePicker name="scope-new" scope={scope} projects={projects} onChange={setScope} />
         </div>
-        <button type="button" disabled={!email.trim() || noneChosen || add.isPending} onClick={() => add.mutate()}
+        <div className="basis-full text-xs text-slate-600 space-y-1">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={tellNow} onChange={(e) => setTellNow(e.target.checked)} />
+            Email them now so they can accept
+          </label>
+          {!tellNow && (
+            <p className={silentWithoutTimer ? 'text-rose-600' : 'text-slate-500'}>
+              {silentWithoutTimer
+                ? 'Choose "Also open if I am away for": that is when they will be told.'
+                : `They will not know they are named until you have been away for ${inactive} days. Then we email them, and tell you.`}
+            </p>
+          )}
+        </div>
+        <button type="button" disabled={!email.trim() || noneChosen || silentWithoutTimer || add.isPending} onClick={() => add.mutate()}
           className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm rounded-lg disabled:opacity-60">
           Add nominee
         </button>

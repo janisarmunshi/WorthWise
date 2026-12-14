@@ -63,6 +63,16 @@ async def household_name(household_id: uuid.UUID) -> str:
     return (await household_info(household_id))[0]
 
 
+async def _person_name(user_id: uuid.UUID | None) -> str:
+    """How to name the owner who made a nomination in an email to the nominee."""
+    if user_id is not None:
+        async with core_db.system_session() as s:
+            row = (await s.execute(select(AppUser.display_name, AppUser.email).where(AppUser.id == user_id))).first()
+        if row and (row[0] or row[1]):
+            return row[0] or row[1]
+    return "The owner"
+
+
 async def scoped_session(household_id: uuid.UUID, user_id: uuid.UUID):
     """A writable session limited to one organization (the request session factory, so tests can swap it)."""
     from app.api import deps  # local import: deps imports this package's models
@@ -102,9 +112,17 @@ async def project_names(session, n: Nominee) -> list[str]:
     )
 
 
-def mail_nomination(email: str, org: str, owner: str, raw: str, wait_days: int, scope: str) -> None:
+def mail_nomination(
+    email: str, org: str, owner: str, raw: str, wait_days: int, scope: str, away_days: int | None = None
+) -> None:
+    away = (
+        f"{owner} chose to have you told only if WorthWise did not see them for {away_days} days. "
+        "That time has passed, so we are telling you now.\n\n"
+        if away_days else ""
+    )
     mailer.send(email, f"You have been named a nominee for {org} on WorthWise", (
         f"{owner} has named you their nominee for {scope} of {org} on WorthWise.\n\n"
+        f"{away}"
         f"If something happens to them, you can ask for read-only access to {scope}, "
         "including the vault items there. "
         f"They are told when you ask, and access opens after {wait_days} day(s) unless they refuse.\n\n"
@@ -139,6 +157,15 @@ def mail_opened_to_owner(email: str, org: str, nominee: str, scope: str) -> None
         "items there.\n\n"
         "To close it, sign in to WorthWise and open Profile, Nominees:\n"
         f"{settings.frontend_base_url}/profile"
+    ))
+
+
+def mail_told_to_owner(email: str, org: str, nominee: str, away_days: int) -> None:
+    mailer.send(email, f"Your nominee for {org} has been told", (
+        f"WorthWise has not seen you for {away_days} days, so we emailed {nominee} that you named them your "
+        f"nominee for {org}, as you asked.\n\n"
+        "They can now accept and ask for access. You are emailed when they ask, and you can refuse in "
+        f"Profile, Nominees:\n{settings.frontend_base_url}/profile"
     ))
 
 
@@ -185,7 +212,13 @@ async def run_due(now: datetime | None = None) -> int:
     async with core_db.system_session() as s:
         due = (await s.execute(select(Nominee).where(Nominee.status == "requested", Nominee.opens_at <= now))).scalars().all()
         watch = (
-            await s.execute(select(Nominee).where(Nominee.inactivity_days.is_not(None), Nominee.status.in_(("ready", "requested"))))
+            await s.execute(
+                select(Nominee).where(
+                    Nominee.inactivity_days.is_not(None),
+                    Nominee.status.in_(("ready", "requested"))
+                    | ((Nominee.status == "invited") & Nominee.notified_at.is_(None)),
+                )
+            )
         ).scalars().all()
         last_seen: dict[uuid.UUID, datetime | None] = {}
         for n in watch:
@@ -230,6 +263,19 @@ async def run_due(now: datetime | None = None) -> int:
             if row.status == "requested" and row.requested_by == "inactivity":
                 if seen and row.requested_at and seen > row.requested_at:
                     row.status, row.opens_at, row.requested_at, row.requested_by = "ready", None, None, None
+                    changed += 1
+            elif row.status == "invited" and row.notified_at is None and row.inactivity_days:
+                # the owner chose not to tell this nominee; tell them once the owner has been away long enough
+                quiet_since = seen or row.created_at
+                if quiet_since < now - timedelta(days=row.inactivity_days):
+                    raw, row.token_hash = new_token()
+                    row.notified_at = now
+                    org = await household_name(row.household_id)
+                    scope = scope_label(row.all_projects, await project_names(session, row))
+                    owner = await _person_name(row.created_by)
+                    mail_nomination(row.email, org, owner, raw, row.wait_days, scope, away_days=row.inactivity_days)
+                    for email in await owner_emails(row.household_id):
+                        mail_told_to_owner(email, org, row.email, row.inactivity_days)
                     changed += 1
             elif row.status == "ready" and row.nominee_user_id and row.inactivity_days:
                 quiet_since = seen or row.created_at

@@ -6,9 +6,14 @@ export const INACTIVITY_CHOICES = [30, 60, 90, 180]
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '')
 
 /** Plain words for where a nomination stands, as the owner sees it. */
-export function ownerStatus(n: Pick<NomineeRow, 'status' | 'requested_by' | 'opens_at'>): string {
+export function ownerStatus(
+  n: Pick<NomineeRow, 'status' | 'requested_by' | 'opens_at'> & Partial<Pick<NomineeRow, 'notified' | 'inactivity_days'>>,
+): string {
   switch (n.status) {
-    case 'invited': return 'Invitation sent, not accepted yet'
+    case 'invited':
+      return n.notified === false
+        ? `Not told yet. They are emailed only after you have been away for ${n.inactivity_days} days`
+        : 'Invitation sent, not accepted yet'
     case 'ready': return 'Accepted. No access unless requested'
     case 'requested':
       return n.requested_by === 'inactivity'
