@@ -144,7 +144,7 @@ export function reversePreview(t: Transaction): { account_id: string; direction:
 export function canAct(t: Transaction, perms: readonly string[], cashIds?: ReadonlySet<string>) {
   const none = { edit: false, void: false, correct: false, reverse: false }
   const full = perms.includes('transaction.create')
-  // auditors: journal entries without a cash or bank line only
+  // auditors: journal entries without a cash, bank or card line only
   const journal = !full && perms.includes('transaction.journal') && !!cashIds && !t.lines.some((l) => cashIds.has(l.account_id))
   if ((!full && !journal) || t.status === 'void' || t.reversed_by_id) return none
   const posted = t.status === 'posted'

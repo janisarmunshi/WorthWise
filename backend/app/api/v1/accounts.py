@@ -311,10 +311,12 @@ async def _assert_no_other_currency(ctx: RequestContext, account: Account, curre
 
 
 def _assert_can_be_cash(type_: AccountType) -> None:
-    if type_ is not AccountType.asset:
+    """Assets: cash or bank. Liabilities: a card or overdraft, i.e. a payment account that
+    auditors may not post to; only assets count as cash in reports."""
+    if type_ not in (AccountType.asset, AccountType.liability):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="only an asset account can be cash or bank",
+            detail="only an asset (cash or bank) or a liability (card or overdraft) can be a payment account",
         )
 
 

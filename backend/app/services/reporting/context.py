@@ -116,13 +116,14 @@ class ReportContext:
         return [a for a in self.accounts if a.type in types]
 
     def cash_ids(self) -> set[uuid.UUID]:
-        """Accounts flagged cash-or-bank, and everything under them."""
+        """Asset accounts flagged cash-or-bank, and everything under them. A flagged liability
+        (a card or overdraft) is a payment account for permissions, not cash."""
         children: dict[uuid.UUID, list[uuid.UUID]] = {}
         for a in self.accounts:
             if a.parent_account_id is not None:
                 children.setdefault(a.parent_account_id, []).append(a.id)
         out: set[uuid.UUID] = set()
-        stack = [a.id for a in self.accounts if a.is_cash]
+        stack = [a.id for a in self.accounts if a.is_cash and a.type is AccountType.asset]
         while stack:
             current = stack.pop()
             if current not in out:

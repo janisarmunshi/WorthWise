@@ -24,6 +24,20 @@ const TYPE_COLOR: Record<string, string> = {
 const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'] as const
 const NORMAL_BALANCES = ['debit', 'credit'] as const
 
+/** Assets can be cash or bank; liabilities can be a card or overdraft. Auditors can't post to either. */
+const canBePayment = (type: string) => type === 'asset' || type === 'liability'
+
+function paymentLabel(type: string, long: boolean): string {
+  if (type === 'liability') {
+    return long
+      ? 'Card or overdraft (auditors can’t post to it or its sub-accounts; not counted as cash)'
+      : 'Card or overdraft'
+  }
+  return long
+    ? 'Cash or bank account (counts as cash in the cash flow statement, with its sub-accounts)'
+    : 'Cash or bank account'
+}
+
 /** A converted figure is marked "≈"; unconvertible mixed currencies show no number. */
 function balanceText(a: Account): string {
   if (a.balance_mixed || a.current_balance === null) return 'mixed currencies'
@@ -92,7 +106,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         name: form.name.trim(),
         subtype: form.subtype || null,
         currency: form.currency || null,
-        is_cash: (parent?.type ?? form.type) === 'asset' && form.is_cash,
+        is_cash: canBePayment(parent?.type ?? form.type) && form.is_cash,
         details: detailsPayload(det),
         parent_account_id: form.parent_account_id || null,
         // a parent supplies type and normal balance
@@ -188,10 +202,10 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         title="Account currency"
         onChange={(currency) => setForm({ ...form, currency })}
       />
-      {(parent?.type ?? form.type) === 'asset' && (
+      {canBePayment(parent?.type ?? form.type) && (
         <label className="col-span-2 flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={form.is_cash} onChange={(e) => setForm({ ...form, is_cash: e.target.checked })} />
-          Cash or bank account (counts as cash in the cash flow statement, with its sub-accounts)
+          {paymentLabel(parent?.type ?? form.type, true)}
         </label>
       )}
       <AccountDetailsFields value={det} onChange={setDet} />
@@ -270,7 +284,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         ...(hasOpening && form.opening_project_id ? { opening_project_id: form.opening_project_id } : {}),
         is_active: form.is_active,
         details: detailsPayload(det),
-        ...(account.type === 'asset' ? { is_cash: form.is_cash } : {}),
+        ...(canBePayment(account.type) ? { is_cash: form.is_cash } : {}),
       }
       return wwApi.updateAccount(account.id, payload)
     },
@@ -374,10 +388,10 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         />
         Active
       </label>
-      {account.type === 'asset' && (
+      {canBePayment(account.type) && (
         <label className="col-span-2 flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={form.is_cash} onChange={(e) => setForm({ ...form, is_cash: e.target.checked })} />
-          Cash or bank account
+          {paymentLabel(account.type, false)}
         </label>
       )}
       {update.isError && (

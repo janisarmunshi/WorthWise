@@ -22,6 +22,11 @@ OPENING_CODE = "3100"
 # The seeded "Cash & Bank" heading: flagged ``is_cash``, so its whole subtree counts as cash.
 CASH_CODE = "1100"
 
+# The seeded "Credit Cards" heading: also flagged ``is_cash`` (a payment account), so auditors
+# cannot post to a card; reports count only asset accounts as cash.
+CARDS_CODE = "2100"
+PAYMENT_CODES = frozenset({CASH_CODE, CARDS_CODE})
+
 # (code, name, type, normal_balance, parent_code)
 PERSONAL_COA_TEMPLATE: list[tuple[str, str, AccountType, NormalBalance, str | None]] = [
     # --- Assets (debit-normal) ---

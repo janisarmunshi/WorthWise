@@ -74,6 +74,10 @@ async def test_cash_flag(env):
         f"{API}/accounts/{codes['5300']['id']}", json={"is_cash": True}, headers=own
     )
     assert r.status_code == 422
-    assert r.json()["detail"] == "only an asset account can be cash or bank"
+    assert "payment account" in r.json()["detail"]
+    # a card or overdraft (liability) may be flagged; the seeded Credit Cards heading is
+    assert codes["2100"]["is_cash"] is True
+    r = await client.patch(f"{API}/accounts/{codes['2200']['id']}", json={"is_cash": True}, headers=own)
+    assert r.status_code == 200 and r.json()["is_cash"] is True
     made = await make_account(client, own, "Wallet", "asset", is_cash=True)
     assert made["is_cash"] is True

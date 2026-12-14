@@ -31,8 +31,10 @@ describe('cashAccounts', () => {
     acct({ id: 'cashbox', code: '1110', parent_account_id: 'cb' }),
     acct({ id: 'old', code: '1130', parent_account_id: 'bank', is_active: false }),
     acct({ id: 'inv', code: '1200' }),
+    acct({ id: 'cards', code: '2100', type: 'liability', is_cash: true, is_heading: true }),
+    acct({ id: 'visa', code: '2101', type: 'liability', parent_account_id: 'cards' }),
   ]
-  it('lists postable, active accounts under cash and bank, by code', () => {
+  it('lists postable, active accounts under cash and bank, by code; cards are not cash', () => {
     expect(cashAccounts(accounts).map((a) => a.id)).toEqual(['cashbox', 'mash'])
   })
 })

@@ -169,11 +169,11 @@ class RequestContext:
         if set(account_ids) & await self.cash_account_ids():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="you can post journal entries only: remove the cash or bank line",
+                detail="you can post journal entries only: remove the cash, bank or card line",
             )
 
     async def cash_account_ids(self) -> set[uuid.UUID]:
-        """Accounts flagged cash-or-bank, and everything under them."""
+        """Payment accounts: those flagged cash, bank or card, and everything under them."""
         rows = (
             await self.db.execute(
                 select(Account.id, Account.parent_account_id, Account.is_cash).where(

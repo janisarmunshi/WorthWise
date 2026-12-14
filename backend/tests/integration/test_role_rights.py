@@ -105,6 +105,20 @@ async def test_auditor_refused_cash_line(env):
     assert "cash" in r.json()["detail"]
 
 
+async def test_auditor_refused_card_line(env):
+    client, _, _ = env
+    org, own, project, codes = await _world(client)
+    assert codes["2100"]["is_cash"] is True
+    card = (await client.post(
+        f"{API}/accounts", json={"name": "Visa card", "parent_account_id": codes["2100"]["id"]}, headers=auth(own)
+    )).json()
+    aud = await _join(client, own, org, "aud5", "auditor", AUDITOR, project, "viewer")
+    r = await client.post(f"{API}/transactions", json=_txn(project, codes["5300"]["id"], card["id"]),
+                          headers=auth(aud))
+    assert r.status_code == 403
+    assert "card" in r.json()["detail"]
+
+
 async def test_auditor_needs_access_to_the_project(env):
     client, _, _ = env
     org, own, project, codes = await _world(client)

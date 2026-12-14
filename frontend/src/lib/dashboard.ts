@@ -19,7 +19,8 @@ export function cashAccounts(accounts: Account[]): Account[] {
     return false
   }
   return accounts
-    .filter((a) => a.is_active && !a.is_heading && underCash(a))
+    // a flagged liability is a card or overdraft: a payment account, but not cash
+    .filter((a) => a.is_active && !a.is_heading && a.type === 'asset' && underCash(a))
     .sort((x, y) => x.code.localeCompare(y.code))
 }
 
