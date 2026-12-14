@@ -15,7 +15,7 @@ from sqlalchemy import text
 
 from app.services import mailer
 from app.services.nominees import run_due
-from tests.integration.helpers import API, TEST_DB_URL, auth, set_org_currency, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, dev, set_org_currency, signed
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -257,3 +257,167 @@ async def test_nominee_sees_the_project_names_before_handover(env, mails):
     assert accepted["all_projects"] is False and accepted["project_names"] == ["India"]
     mine = (await client.get(f"{API}/nominations", headers=nom)).json()
     assert mine[0]["all_projects"] is False and mine[0]["project_names"] == ["India"]
+
+
+# --- a nominee named for chosen projects reads only those -----------------------------------------
+async def _open_nominee(client, own, nom, nom_sub, mails, **extra) -> dict:
+    """Name ``nom`` with ``extra`` (e.g. chosen projects), request access and let it open; the headers
+    that read the organization as its nominee."""
+    nominee_id, accepted = await _nominate(client, own, nom, nom_sub, mails, wait_days=1, **extra)
+    r = await client.post(f"{API}/nominations/{nominee_id}/request", headers=nom)
+    assert r.status_code == 200, r.text
+    await run_due(datetime.fromisoformat(r.json()["opens_at"]) + timedelta(seconds=1))
+    return {**nom, "X-Nominee-For": accepted["org_id"]}
+
+
+def _entry_in(project, codes, amount="1"):
+    return {"project_id": project, "date": "2026-12-02", "currency": "INR", "status": "posted",
+            "lines": [{"account_id": codes["5300"], "direction": "debit", "amount": amount},
+                      {"account_id": codes["1110"], "direction": "credit", "amount": amount}]}
+
+
+async def _created(response):
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def _project_world(client):
+    """Projects India and UAE, each with an entry, a holding, a loan, a money-lent record, a vault
+    item, an instrument and a budget; plus a vault item, an instrument and a budget with no project."""
+    org, owner_sub, _, nom_sub, nom, _home, codes = await _world(client)
+    own = auth(signed(owner_sub, org_id=org, org_role="owner", permissions=[*OWNER, "instrument.manage"]))
+    projects = await _two_projects(client, own)
+    loan_acc = await _created(await client.post(f"{API}/accounts", json={"name": "Car loan", "parent_account_id": codes["2200"]}, headers=own))
+    interest = await _created(await client.post(f"{API}/accounts", json={"name": "Car loan interest", "parent_account_id": codes["5700"]}, headers=own))
+    w = {"org": org, "own": own, "nom": nom, "nom_sub": nom_sub, "codes": codes}
+    for name, amount in (("India", "40"), ("UAE", "70")):
+        p = projects[name]
+        post = lambda url, body: client.post(f"{API}{url}", json=body, headers=own)  # noqa: E731
+        w[name] = {
+            "project": p,
+            "txn": await _created(await post("/transactions", _entry_in(p, codes, amount))),
+            "holding": await _created(await post("/holdings", {"name": f"{name} gold", "kind": "gold", "project_id": p, "currency": "INR"})),
+            "loan": await _created(await post("/loans", {
+                "name": f"{name} car", "lender": "HDFC", "project_id": p, "currency": "INR", "principal": "12000",
+                "annual_rate": "12", "tenure_months": 12, "first_due": "2027-01-05", "loan_account_id": loan_acc,
+                "interest_account_id": interest, "pay_account_id": codes["1120"]})),
+            "lending": await _created(await post("/lendings", {
+                "person": f"{name} friend", "project_id": p, "currency": "INR", "lent_on": "2026-06-01",
+                "amount": "1000", "pay_account_id": codes["1120"]})),
+            "vault": await _created(await post("/vaults", {"name": f"{name} bank", "value": f"secret-{name}", "project_id": p})),
+            "instrument": await _created(await post("/instruments", {"project_id": p, "name": f"{name} policy", "kind": "insurance", "currency": "INR", "amount": 10})),
+            "budget": await _created(await post("/budgets", {"project_id": p, "name": f"{name} budget", "period": "2026-12", "limit_amount": 100})),
+        }
+    w["org_vault"] = await _created(await client.post(f"{API}/vaults", json={"name": "Email", "value": "secret-org"}, headers=own))
+    w["org_instrument"] = await _created(await client.post(
+        f"{API}/instruments", json={"name": "Life cover", "kind": "insurance", "currency": "INR", "amount": 5}, headers=own))
+    w["org_budget"] = await _created(await client.post(
+        f"{API}/budgets", json={"name": "Household", "kind": "household", "period": "2026-12", "limit_amount": 500}, headers=own))
+    return w
+
+
+def _ids(response):
+    assert response.status_code == 200, response.text
+    return {item["id"] for item in response.json()}
+
+
+def _fresh(nom_sub, org):
+    """The nominee just after typing their password (revealing a secret needs that)."""
+    return {**auth(dev(nom_sub, uuid.uuid4(), "owner")), "X-Nominee-For": str(org)}
+
+
+async def test_project_nominee_sees_only_their_projects(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    india = w["India"]["project"]
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[india])
+    assert [p["name"] for p in (await client.get(f"{API}/projects", headers=view)).json()] == ["India"]
+    assert {t["project_id"] for t in (await client.get(f"{API}/transactions", headers=view)).json()} == {india}
+    assert [h["name"] for h in (await client.get(f"{API}/holdings", headers=view)).json()] == ["India gold"]
+    assert [ln["person"] for ln in (await client.get(f"{API}/lendings", headers=view)).json()] == ["India friend"]
+    # the nominee's profit and loss is exactly the owner's for India alone
+    span = {"date_to": "2026-12-31"}
+    theirs = await client.get(f"{API}/reports/profit-loss", params=span, headers=view)
+    owners_india = await client.get(f"{API}/reports/profit-loss", params={**span, "project_ids": [india]}, headers=w["own"])
+    owners_all = await client.get(f"{API}/reports/profit-loss", params=span, headers=w["own"])
+    assert theirs.status_code == owners_india.status_code == 200, theirs.text
+    assert theirs.json() == owners_india.json() and theirs.json() != owners_all.json()
+    # like any member limited to some projects, no whole-organization balance report
+    assert (await client.get(f"{API}/reports/balance-sheet", params=span, headers=view)).status_code == 403
+
+
+async def test_owner_moving_an_open_nominee_to_other_projects_takes_effect(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[w["India"]["project"]])
+    assert [p["name"] for p in (await client.get(f"{API}/projects", headers=view)).json()] == ["India"]
+    nominee_id = next(n["id"] for n in (await client.get(f"{API}/nominees", headers=w["own"])).json())
+    r = await client.patch(f"{API}/nominees/{nominee_id}", json={"all_projects": False, "project_ids": [w["UAE"]["project"]]}, headers=w["own"])
+    assert r.status_code == 200, r.text
+    assert [p["name"] for p in (await client.get(f"{API}/projects", headers=view)).json()] == ["UAE"]
+
+
+async def test_project_nominee_cannot_read_other_projects(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[w["India"]["project"]])
+    fresh = _fresh(w["nom_sub"], w["org"])
+    for name, expected in (("India", 200), ("UAE", 404)):
+        items = w[name]
+        for url in (f"/transactions/{items['txn']}", f"/holdings/{items['holding']}", f"/lendings/{items['lending']}"):
+            assert (await client.get(f"{API}{url}", headers=view)).status_code == expected, (name, url)
+        reveal = await client.post(f"{API}/vaults/{items['vault']}/reveal", headers=fresh)
+        assert reveal.status_code == expected, (name, reveal.text)
+    assert (await client.post(f"{API}/vaults/{w['India']['vault']}/reveal", headers=fresh)).json()["value"] == "secret-India"
+    # loans need transaction.create, which no nominee holds
+    assert (await client.get(f"{API}/loans/{w['UAE']['loan']}", headers=view)).status_code == 403
+
+
+async def test_org_wide_items_only_for_all_projects_nominees(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    project_view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[w["India"]["project"]])
+    india = w["India"]
+    assert _ids(await client.get(f"{API}/vaults", headers=project_view)) == {india["vault"]}
+    assert _ids(await client.get(f"{API}/instruments", headers=project_view)) == {india["instrument"]}
+    assert _ids(await client.get(f"{API}/budgets", headers=project_view)) == {india["budget"]}
+    reveal = await client.post(f"{API}/vaults/{w['org_vault']}/reveal", headers=_fresh(w["nom_sub"], w["org"]))
+    assert reveal.status_code == 404, reveal.text
+
+    all_sub = f"all-{uuid.uuid4().hex[:6]}"
+    all_nom = auth(signed(all_sub, org_id=uuid.uuid4(), org_role="owner", permissions=OWNER))
+    await set_org_currency(client, all_nom)
+    all_view = await _open_nominee(client, w["own"], all_nom, all_sub, mails)
+    everything = {w["India"]["vault"], w["UAE"]["vault"], w["org_vault"]}
+    assert _ids(await client.get(f"{API}/vaults", headers=all_view)) == everything
+    assert w["org_instrument"] in _ids(await client.get(f"{API}/instruments", headers=all_view))
+    assert w["org_budget"] in _ids(await client.get(f"{API}/budgets", headers=all_view))
+    reveal = await client.post(f"{API}/vaults/{w['org_vault']}/reveal", headers=_fresh(all_sub, w["org"]))
+    assert reveal.status_code == 200 and reveal.json()["value"] == "secret-org"
+
+
+async def test_project_nominee_cannot_write(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    india = w["India"]["project"]
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[india])
+    assert (await client.post(f"{API}/transactions", json=_entry_in(india, w["codes"]), headers=view)).status_code == 403
+    assert (await client.post(f"{API}/vaults", json={"name": "x", "value": "y", "project_id": india}, headers=view)).status_code == 403
+    r = await client.post(f"{API}/lendings/{w['India']['lending']}/entries", json={"kind": "repay", "on": "2026-12-02", "principal": "1", "pay_account_id": w["codes"]["1120"]}, headers=view)
+    assert r.status_code == 403
+
+
+async def test_deleted_projects_do_not_widen_access(env, mails):
+    client, sysdb, _ = env
+    w = await _project_world(client)
+    india = w["India"]["project"]
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[india])
+    assert (await client.get(f"{API}/transactions", headers=view)).json() != []
+    async with sysdb() as s:  # the owner deletes India, the nominee's only project
+        await s.execute(text("UPDATE project SET deleted_at = now() WHERE id = :p"), {"p": india})
+        await s.commit()
+    assert (await client.get(f"{API}/projects", headers=view)).json() == []
+    assert (await client.get(f"{API}/transactions", headers=view)).json() == []
+    assert (await client.get(f"{API}/vaults", headers=view)).json() == []
+    assert (await client.get(f"{API}/holdings", headers=view)).json() == []
+    assert (await client.get(f"{API}/instruments", headers=view)).json() == []

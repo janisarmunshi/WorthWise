@@ -38,11 +38,16 @@ async def list_budgets(
     stmt = select(Budget).where(Budget.household_id == ctx.household_id)
     result = await ctx.db.execute(stmt)
     view = await ctx.balance_view()
-    # a budget of a project the caller cannot open is not theirs to see
+    # a budget of a project the caller cannot open is not theirs to see; nor, for a nominee of some
+    # projects only, one of the whole organization
     return [
         await _read(ctx, budget, view)
         for budget in result.scalars().all()
-        if budget.project_id is None or ctx.can_access_project(budget.project_id)
+        if (
+            ctx.sees_org_wide
+            if budget.project_id is None
+            else ctx.can_access_project(budget.project_id)
+        )
     ]
 
 

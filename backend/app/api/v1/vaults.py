@@ -27,16 +27,20 @@ async def _get(ctx: RequestContext, vault_id: uuid.UUID) -> Vault:
     vault = (
         await ctx.db.execute(select(Vault).where(Vault.id == vault_id, Vault.household_id == ctx.household_id))
     ).scalar_one_or_none()
-    # an entry of a project the caller cannot see does not exist for them
-    if vault is None or (vault.project_id is not None and not ctx.can_access_project(vault.project_id)):
+    # an entry the caller cannot see does not exist for them
+    if vault is None or not _visible(ctx, vault):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="vault entry not found")
     return vault
+
+
+def _visible(ctx: RequestContext, v: Vault) -> bool:
+    return ctx.sees_org_wide if v.project_id is None else ctx.can_access_project(v.project_id)
 
 
 @router.get("/vaults", response_model=list[VaultRead])
 async def list_vaults(ctx: RequestContext = Depends(require_permission("vault.read"))) -> list[VaultRead]:
     rows = (await ctx.db.execute(select(Vault).where(Vault.household_id == ctx.household_id))).scalars().all()
-    return [_read(v) for v in rows if v.project_id is None or ctx.can_access_project(v.project_id)]
+    return [_read(v) for v in rows if _visible(ctx, v)]
 
 
 @router.post("/vaults", response_model=VaultRead, status_code=status.HTTP_201_CREATED)

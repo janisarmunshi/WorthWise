@@ -111,7 +111,9 @@ async def list_templates(
     ).scalars().all()
     # A project-bound template is only listed to members who can see that project.
     return [
-        _read(ctx, t) for t in rows if t.project_id is None or ctx.can_access_project(t.project_id)
+        _read(ctx, t)
+        for t in rows
+        if (ctx.sees_org_wide if t.project_id is None else ctx.can_access_project(t.project_id))
     ]
 
 

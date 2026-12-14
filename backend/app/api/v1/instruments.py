@@ -26,7 +26,11 @@ async def list_instruments(
     return [
         InstrumentRead.model_validate(item)
         for item in result.scalars().all()
-        if item.project_id is None or ctx.can_access_project(item.project_id)
+        if (
+            ctx.sees_org_wide
+            if item.project_id is None
+            else ctx.can_access_project(item.project_id)
+        )
     ]
 
 

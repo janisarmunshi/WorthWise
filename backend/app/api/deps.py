@@ -36,7 +36,7 @@ from app.models.audit_log import AuditLog
 from app.models.enums import MemberRelationship, MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember, MemberProjectAccess
 from app.models.member_invite import MemberInviteAccess
-from app.models.nominee import Nominee
+from app.models.nominee import Nominee, NomineeProject
 from app.models.project import Project
 from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
@@ -98,8 +98,10 @@ class RequestContext:
     org_id: uuid.UUID | None = None
     # The HTTP request, so ledger audit rows can record method/path in the request's own session.
     request: Request | None = None
-    # True when an open nominee reads this organization (``X-Nominee-For``): read-only, sees everything.
+    # True when an open nominee reads this organization (``X-Nominee-For``): read-only.
     nominee: bool = False
+    # A nominee's live projects; ``None`` = all projects (meaningful only when ``nominee``).
+    nominee_project_ids: frozenset[uuid.UUID] | None = None
     # When the person last typed their password (``auth_time``, epoch seconds), if the token says.
     auth_time: int | None = None
 
@@ -107,11 +109,21 @@ class RequestContext:
         return self.acting_as or permission in self.permissions
 
     @property
+    def _project_nominee(self) -> bool:
+        """An open nominee named for chosen projects only."""
+        return self.nominee and self.nominee_project_ids is not None
+
+    @property
     def sees_all_projects(self) -> bool:
-        """Owners/admins, acting-as product admins and open nominees bypass per-project grants."""
-        if self.acting_as or self.nominee:
+        """Owners/admins, acting-as product admins and all-projects nominees skip project grants."""
+        if self.acting_as or (self.nominee and not self._project_nominee):
             return True
         return self.member is not None and self.member.org_role in ALL_PROJECTS_ROLES
+
+    @property
+    def sees_org_wide(self) -> bool:
+        """Items with no project (vault, instruments, budgets, templates); not project nominees'."""
+        return not self._project_nominee
 
     def accessible_project_ids(
         self, min_level: ProjectAccessLevel | None = None
@@ -122,6 +134,10 @@ class RequestContext:
         """
         if self.sees_all_projects:
             return None
+        if self._project_nominee:
+            # a project nominee reads (viewer level) and never more
+            above_viewer = min_level is not None and _ACCESS_RANK[min_level] > 1
+            return set() if above_viewer else set(self.nominee_project_ids)
         if self.member is None:
             return set()
         floor = _ACCESS_RANK[min_level] if min_level is not None else 1
@@ -196,6 +212,9 @@ class RequestContext:
 
     def can_view_shadow(self, project_id: uuid.UUID | None = None) -> bool:
         """Effective shadow visibility = token permission AND member/project flag."""
+        if self._project_nominee:
+            # full amounts in their own projects; with no project, the per-project checks decide
+            return project_id is None or project_id in self.nominee_project_ids
         if self.acting_as or self.nominee:
             return True
         if self.member is None:
@@ -231,6 +250,8 @@ class RequestContext:
 
     def _shadow_everywhere(self) -> bool:
         """True when the caller sees full amounts in every project, including future ones."""
+        if self._project_nominee:
+            return False
         if self.acting_as or self.nominee:
             return True
         if self.member is None or not self.can_view_shadow():
@@ -291,28 +312,43 @@ async def get_context(
 
             member: HouseholdMember | None = None
             if as_nominee:
-                is_open = (
+                opened = (
                     await session.execute(
-                        select(Nominee.id).where(
+                        select(Nominee.id, Nominee.all_projects).where(
                             Nominee.household_id == household_id,
                             Nominee.nominee_user_id == user_id,
                             Nominee.status == "open",
                         )
                     )
                 ).first()
-                if is_open is None:
+                if opened is None:
                     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_NOMINEE_ACCESS)
                 # Row-level security shows an organization only to its members; a nominee reads it with
-                # the owner's visibility. Changes stay refused by NOMINEE_PERMISSIONS, and audit rows still
-                # name the nominee (ctx.user).
+                # the owner's visibility. Changes stay refused by NOMINEE_PERMISSIONS, reads are limited
+                # to the nominee's projects below, and audit rows still name the nominee (ctx.user).
                 assert household is not None
                 await set_rls_context(
                     session, household_id=str(household_id), user_id=str(household.owner_user_id)
                 )
+                nominee_project_ids = None
+                if not opened.all_projects:
+                    # only live projects: a deleted project grants nothing, and none left means none
+                    nominee_project_ids = frozenset(
+                        (
+                            await session.execute(
+                                select(NomineeProject.project_id)
+                                .join(Project, Project.id == NomineeProject.project_id)
+                                .where(
+                                    NomineeProject.nominee_id == opened.id,
+                                    Project.deleted_at.is_(None),
+                                )
+                            )
+                        ).scalars()
+                    )
                 yield RequestContext(
                     db=session, user=user, member=None, household_id=household_id,
                     permissions=NOMINEE_PERMISSIONS, org_id=target_org, request=request, nominee=True,
-                    auth_time=_auth_time(claims),
+                    nominee_project_ids=nominee_project_ids, auth_time=_auth_time(claims),
                 )
                 return
             if acting_as:
