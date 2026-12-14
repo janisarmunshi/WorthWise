@@ -21,8 +21,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("nominee", sa.Column("notified_at", sa.DateTime(timezone=True), nullable=True))
-    op.execute("UPDATE nominee SET notified_at = created_at")
+    # a database whose schema is already ahead of the chain may have the column
+    columns = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("nominee")}
+    if "notified_at" not in columns:
+        op.add_column("nominee", sa.Column("notified_at", sa.DateTime(timezone=True), nullable=True))
+    op.execute("UPDATE nominee SET notified_at = created_at WHERE notified_at IS NULL")
 
 
 def downgrade() -> None:
