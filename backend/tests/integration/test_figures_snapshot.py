@@ -1,4 +1,4 @@
-"""The figures snapshot is deterministic and covers the full and the primary-only views.
+"""The figures snapshot is deterministic and covers the full, the primary-only and the mixed views.
 
 Opt-in via ``WW_TEST_DATABASE_URL`` (see conftest).
 """
@@ -24,7 +24,7 @@ OWNER = ["project.manage", "transaction.create", "account.manage", "report.view"
          "member.manage", "transaction.view_shadow"]
 
 
-async def test_snapshot_is_deterministic_and_covers_both_views(env):
+async def test_snapshot_is_deterministic_and_covers_every_view(env):
     client, sys_sessions, app_sessions = env
     org = uuid.uuid4()
     h = auth(signed("fs-owner", org_id=org, org_role="owner", permissions=OWNER))
@@ -40,9 +40,11 @@ async def test_snapshot_is_deterministic_and_covers_both_views(env):
             body.update(split_mode="percent", split_percent="70")
         return body
 
-    for desc, split, amount in (("Split", True, "100"), ("Plain", False, "50")):
+    trip = (await client.post(f"{API}/projects", json={"name": "Trip"}, headers=h)).json()["id"]
+    for project, desc, split, amount in (
+            (home, "Split", True, "100"), (home, "Plain", False, "50"), (trip, "Trip", True, "10")):
         r = await client.post(f"{API}/transactions", headers=h, json={
-            "project_id": home, "date": date(2026, 11, 3).isoformat(), "currency": "INR",
+            "project_id": project, "date": date(2026, 11, 3).isoformat(), "currency": "INR",
             "status": "posted", "description": desc, "lines": [
                 line(codes["5300"], "debit", amount, split),
                 line(bank["id"], "credit", amount, split)]})
@@ -54,9 +56,14 @@ async def test_snapshot_is_deterministic_and_covers_both_views(env):
     first = await snapshot(app_sessions, [hid])
     second = await snapshot(app_sessions, [hid])
     assert first == second
-    # split 70/30 (100) plus the plain entry (50): bank credited: full -150, primary-only -(70 + 50)
+    # Home: split 70/30 (100) and plain (50); Trip: split 70/30 (10). Bank credited:
+    # full -160, primary-only -(70 + 50 + 7), mixed (full in Home, the first project)
+    # -(100 + 50 + 7)
     full = first[str(hid)]["full"]["balances"][bank["id"]]
     visible = first[str(hid)]["visible"]["balances"][bank["id"]]
-    assert Decimal(full) == Decimal("-150")
-    assert Decimal(visible) == Decimal("-120")
+    mixed = first[str(hid)]["mixed"]["balances"][bank["id"]]
+    assert Decimal(full) == Decimal("-160")
+    assert Decimal(visible) == Decimal("-127")
+    assert Decimal(mixed) == Decimal("-157")
+    assert first[str(hid)]["mixed"]["ledgers"][bank["id"]]["closing_balance"] is not None
     assert first[str(hid)]["full"]["ledgers"][bank["id"]]["total_credit"]

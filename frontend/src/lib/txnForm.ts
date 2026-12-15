@@ -171,7 +171,11 @@ export function formTotals(rows: FormRow[]) {
  * worked out from the other side's visible amounts. Unparsable input counts as not hiding.
  */
 export function oneSidedSplit(rows: FormRow[]): boolean {
-  const hides = (r: FormRow) => r.split_primary.trim() !== '' && toUnits(r.split_primary) < toUnits(r.amount)
+  // Only a parsable split beside a parsable amount counts, so the note does not flash mid-typing.
+  const hides = (r: FormRow) =>
+    normalizeAmount(r.split_primary) !== null &&
+    normalizeAmount(r.amount) !== null &&
+    toUnits(r.split_primary) < toUnits(r.amount)
   const debit = rows.some((r) => r.direction === 'debit' && hides(r))
   const credit = rows.some((r) => r.direction === 'credit' && hides(r))
   return debit !== credit

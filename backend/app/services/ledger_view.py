@@ -28,6 +28,15 @@ from app.services.hidden_amounts import full_lines, open_hidden, sees_no_hidden,
 
 ZERO = Decimal("0")
 
+# Ledger order: the running balance and the hidden parts added to it must follow the same order.
+LEDGER_ORDER = (
+    Transaction.date,
+    Transaction.created_at,
+    Transaction.id,
+    TransactionLine.sort_order,
+    TransactionLine.id,
+)
+
 
 def descendant_ids(accounts: list[Account], root_id: uuid.UUID) -> set[uuid.UUID]:
     """``root_id`` plus every account below it (inactive included)."""
@@ -56,13 +65,7 @@ async def _hidden_lines(db: AsyncSession, joined, base: list, date_from, date_to
         before = Transaction.date < date_from if date_from is not None else None
         in_or_before = Transaction.date <= date_to
         conditions.append(in_or_before if before is None else (before | in_or_before))
-    order = (
-        Transaction.date,
-        Transaction.created_at,
-        Transaction.id,
-        TransactionLine.sort_order,
-        TransactionLine.id,
-    )
+    order = LEDGER_ORDER
     rows = (
         await db.execute(
             joined(
@@ -214,13 +217,7 @@ async def account_ledger(
         .lateral("others")
     )
 
-    order = (
-        Transaction.date,
-        Transaction.created_at,
-        Transaction.id,
-        TransactionLine.sort_order,
-        TransactionLine.id,
-    )
+    order = LEDGER_ORDER
     stmt = (
         joined(
             select(

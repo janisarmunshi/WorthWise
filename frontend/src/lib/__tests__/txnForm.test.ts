@@ -255,4 +255,8 @@ describe('oneSidedSplit', () => {
   it('ignores blank or partial input', () => {
     expect(oneSidedSplit([row('debit', '', '5'), row('credit', 'abc', 'x')])).toBe(false)
   })
+  it('does not count an unparsable split beside a valid amount as hiding', () => {
+    expect(oneSidedSplit([row('debit', '100', '.'), row('credit', '100')])).toBe(false)
+    expect(oneSidedSplit([row('debit', '100', 'x'), row('credit', '100')])).toBe(false)
+  })
 })

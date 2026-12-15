@@ -4,11 +4,13 @@ Run it as a module from ``backend/``::
 
     python -m scripts.figures_snapshot OUT.json [--time]
 
-For each household and for two views (``full``: unrestricted; ``visible``: primary amounts
-only) it records account balances, opening amounts, the reporting ledger rows and every
-account's ledger. Decimals are written as strings and keys are sorted, so two snapshots of
-unchanged books are byte-identical. It only uses read functions whose signatures are stable
-across the storage change, so the same script runs on the old and the new code.
+For each household and for three views (``full``: unrestricted; ``visible``: primary amounts
+only; ``mixed``: full amounts in the household's first project by ``(created_at, id)`` and
+primary amounts elsewhere, or primary only when there is no project) it records account
+balances, opening amounts, the reporting ledger rows and every account's ledger. Decimals are
+written as strings and keys are sorted, so two snapshots of unchanged books are byte-identical.
+It only uses read functions whose signatures are stable across the storage change, so the same
+script runs on the old and the new code.
 """
 
 from __future__ import annotations
@@ -41,10 +43,13 @@ try:  # added by the storage change; absent on the old code
 except ImportError:  # pragma: no cover - depends on the code version
     attach_key = None
 
-VIEWS = {
-    "full": None,
-    "visible": BalanceView(project_ids=None, full_amount_project_ids=frozenset()),
-}
+def _views(first_project_id: uuid.UUID | None) -> dict[str, BalanceView | None]:
+    full_in = frozenset() if first_project_id is None else frozenset({first_project_id})
+    return {
+        "full": None,
+        "visible": BalanceView(project_ids=None, full_amount_project_ids=frozenset()),
+        "mixed": BalanceView(project_ids=None, full_amount_project_ids=full_in),
+    }
 
 
 @contextmanager
@@ -72,6 +77,14 @@ async def _households(household_ids):
         if household_ids is not None:
             stmt = stmt.where(Household.id.in_(household_ids))
         return [(r[0], r[1]) for r in (await s.execute(stmt)).all()]
+
+
+async def _first_project(hid) -> uuid.UUID | None:
+    async with core_db.system_session() as s:
+        return (await s.execute(
+            select(Project.id).where(Project.household_id == hid)
+            .order_by(Project.created_at, Project.id).limit(1)
+        )).scalar_one_or_none()
 
 
 async def _household_figures(session, hid, view, timing: bool) -> dict:
@@ -131,7 +144,7 @@ async def snapshot(session_factory, household_ids: list[uuid.UUID] | None = None
     result: dict = {}
     for hid, owner in await _households(household_ids):
         result[str(hid)] = {}
-        for name, view in VIEWS.items():
+        for name, view in _views(await _first_project(hid)).items():
             async with session_factory() as session:
                 async with session.begin():
                     await set_rls_context(session, household_id=str(hid), user_id=str(owner))

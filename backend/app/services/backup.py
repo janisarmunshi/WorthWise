@@ -100,7 +100,7 @@ def _line_in_clear(ctx: RequestContext, row: dict) -> dict:
     return row
 
 
-def _sealed_line(ctx: RequestContext, new: dict, row: dict) -> dict:
+def _restored_line(ctx: RequestContext, new: dict, row: dict) -> dict:
     """Check a file's line adds up and seal its hidden part for the new line id."""
     try:
         primary = Decimal(str(row["primary_amount"]))
@@ -242,7 +242,7 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 new[col.name] = _convert(col, v)
             if not skip and name == LINES:
                 new.pop("hidden_enc", None)  # never taken from a file: sealed again below
-                new = _sealed_line(ctx, new, row)
+                new = _restored_line(ctx, new, row)
             if not skip:
                 rows_out.append(new)
         if rows_out:
