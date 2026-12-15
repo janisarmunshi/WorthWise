@@ -302,15 +302,16 @@ No code. Follow the deploy recipe in the `worthwise-deploy` memory note. Every s
 
 - [ ] **Step 1: Hold.** The owner confirms the master key is saved somewhere off the server. Until then, stop here.
 - [ ] **Step 2: Rehearse on `ww_rehearse`, a fresh copy of live.**
-  1. Snapshot on the **old** code: `figures_snapshot.py before.json --time`.
-  2. Run the migration up.
-  3. Snapshot on the **new** code: `after.json --time`.
-  4. `diff before.json after.json` must be empty.
-  5. Each section's time on the new code ≤ old × 1.5 + 0.2 s.
-  6. Downgrade, upgrade again, snapshot, and diff again (also empty).
-  7. `pg_dump ww_rehearse | grep` for a few known hidden values from `before.json`: no hits.
+  1. On the **old** code, seed a synthetic organisation into `ww_rehearse` with a few thousand split entries (both sides split, spread over a few accounts and months), so `--time` measures a split-heavy organisation and not only live's few splits. A throwaway script or SQL is enough; it is not committed, and the organisation exists only in `ww_rehearse`.
+  2. Snapshot on the **old** code: `figures_snapshot.py before.json --time`.
+  3. Run the migration up, then `VACUUM FULL transaction_line;` and `CHECKPOINT;`. Reason: dropped-column values and old row versions stay in the data files until the table is rewritten, and WAL older than the rewrite still holds them until it is recycled.
+  4. Snapshot on the **new** code: `after.json --time`.
+  5. `diff before.json after.json` must be empty.
+  6. Each section's time on the new code ≤ old × 1.5 + 0.2 s.
+  7. Downgrade, upgrade again (then `VACUUM FULL transaction_line;` and `CHECKPOINT;` again), snapshot, and diff again (also empty).
+  8. `pg_dump ww_rehearse | grep` for a few known hidden values from `before.json`: no hits.
 - [ ] **Step 3: Back up without the settings file.** Take the deploy backup (DB dump, code, web files) into a `backup-*` folder with no `.env` copy. If `.env` must change, copy it once to `/opt/worthwise/env-backups/` (root-only).
-- [ ] **Step 4: Deploy and migrate. Then check the live figures** with the same snapshot diff against a pre-deploy snapshot.
+- [ ] **Step 4: Deploy and migrate, then run `VACUUM FULL transaction_line;` and `CHECKPOINT;`** (same reason as in the rehearsal: the rewrite removes dropped-column values and old row versions from the data files; `VACUUM FULL` locks the table while it runs, so do it inside the deploy window). **Then check the live figures** with the same snapshot diff against a pre-deploy snapshot.
 - [ ] **Step 5: Get the owner's yes, then delete the `env.bak` / `env.before-*` copies** from the five old `backup-*` folders.
 - [ ] **Step 6: After a clean week, get the owner's yes, then delete every `backup-*` dump from before this release,** the pre-migration one included.
 - [ ] **Step 7: Update the `worthwise-deploy` memory note:**

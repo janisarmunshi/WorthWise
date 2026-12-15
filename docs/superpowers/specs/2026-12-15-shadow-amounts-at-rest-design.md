@@ -157,6 +157,7 @@ The rehearsal on a copy of the live database must show every report, balance and
 - **One-sided splits.** Debits and credits balance on full amounts. If only one side of an entry has a hidden part, the plain visible amounts of the other side give the total, and the hidden part is total minus visible. A dump reader can work this out, just as a restricted member can today (ruling R12).
   - **Entry form warning (owner decided):** when only one side of an entry is split, the entry form shows a short note saying the hidden part can be worked out from the other side, and suggesting splitting both sides. It is a warning only; saving is not blocked.
   - **Builder's call:** the exact wording and placement, following the form's existing hint style.
+- **Reconciliation balances.** Statement balances saved by reconciliation are stored in plain form. Between two reconciliations of an account, the change in statement balance against the visible amounts gives the total hidden amount on that account in that period. A dump reader can work this out; it is the same kind of leak as one-sided splits.
 - Visible amounts, names and descriptions remain readable in a dump.
 - Someone with access to the running server can still decrypt.
 
