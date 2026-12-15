@@ -68,8 +68,13 @@ swapped in later.
     with only a hash, each email would need a new token that kills the links in earlier emails.)
   - `stopped_at` DateTime(tz), nullable: the borrower asked to stop. No automatic reminder of any
     kind is sent while it is set; the owner sees "the borrower asked to stop reminders". Changing
-    the reminder method never clears it; changing the contact email to a different address does
-    (it is a different person), and so does removing the email. (My call.)
+    the reminder method never clears it. (Final review, migration `0026_lending_stopped_email`:)
+    the stop also records `stopped_email`, the contact email it was asked from, and holds only
+    while the contact email is that address. Changing the email to another address (or removing
+    it) lets reminders go to the new one; changing it back restores the stop, so a stop cannot be
+    undone by changing the email away and back. A stop recorded before `stopped_email` existed
+    holds until the email changes, and is lifted then. One helper, `is_stopped`, is the rule
+    everywhere.
   - `whatsapp_consent_at` DateTime(tz), nullable: the borrower agreed to WhatsApp reminders.
 - New `lending_document`, shaped like `holding_document` (household_id, lending_id, name,
   content_type, size, storage key, created_by), stored through `app/services/attachments.py`.
@@ -87,8 +92,13 @@ swapped in later.
   household-scoped `ww_app` session, as the nominee timer does.
 - Backup and restore carry the new `lending` columns and `lending_reminder` rows;
   `lending_document`, like `holding_document`, is left out (a backup file carries no files), and
-  `stopped_at` and `whatsapp_consent_at` are restored (a borrower's choice survives a restore);
-  `borrower_link_version` is restored too, so links keep working only if the master key is the same.
+  `stopped_at`, `stopped_email` and `whatsapp_consent_at` are restored (a borrower's choice
+  survives a restore); `borrower_link_version` is restored too. Links in emails sent before a
+  restore do not work afterwards: restore gives every row a new id, and the link carries the
+  loan's id, so the old links get the usual 404 and the next automatic email carries a new link.
+  Restoring a backup into a second organization while the original one still runs makes both
+  send automatic reminders for the same loans, so the borrower gets each one twice; switch the
+  loans to manual (or close the original) when moving organizations.
 
 ### Who may do what
 
