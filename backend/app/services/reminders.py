@@ -14,9 +14,12 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
+from app.api.deps import RequestContext
 from app.core import db as core_db
 from app.core.config import settings
+from app.core.security import DEV_ROLE_PERMISSIONS
 from app.models.enums import MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember, MemberProjectAccess
 from app.models.lending import Lending
@@ -40,6 +43,19 @@ class Due:
     currency: str
     project_id: uuid.UUID
     project: str
+    kind: str = "other"  # "lending" for money lent, which has its own visibility rule
+
+
+LENDING = "lending"
+
+
+def member_context(session, user: AppUser, member: HouseholdMember) -> RequestContext:
+    """A stand-in for the member's request context, for the same visibility questions the API asks.
+
+    There is no token here, so the member's permissions are their org role's (the mapping authYantra
+    issues; an unknown role gets none). ``member.project_access`` must be loaded."""
+    perms = frozenset(DEV_ROLE_PERMISSIONS.get(member.org_role or "", ()))
+    return RequestContext(db=session, user=user, member=member, household_id=member.household_id, permissions=perms)
 
 
 def _local_now(now: datetime, tz: str | None) -> datetime:
@@ -122,7 +138,7 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
             title = f"Money lent to {ln.person}, overdue since {fmt_short_date(ln.due_on, start)}"
         else:
             continue
-        items.append(Due(ln.due_on, title, left, ln.currency, ln.project_id, projects.get(ln.project_id, "")))
+        items.append(Due(ln.due_on, title, left, ln.currency, ln.project_id, projects.get(ln.project_id, ""), LENDING))
     return items
 
 
@@ -139,6 +155,7 @@ async def run_reminders(now: datetime | None = None) -> int:
                 .join(AppUser, AppUser.id == HouseholdMember.user_id)
                 .join(Household, Household.id == HouseholdMember.household_id)
                 .where(HouseholdMember.status == MemberStatus.active, Household.is_active.is_(True), AppUser.email.is_not(None))
+                .options(selectinload(HouseholdMember.project_access))
             )
         ).all()
         prefs = {(p.household_id, p.user_id): p for p in (await s.execute(select(ReminderPref))).scalars()}
@@ -170,6 +187,9 @@ async def run_reminders(now: datetime | None = None) -> int:
                     ).scalars()
                 )
                 items = [i for i in items if i.project_id in allowed]
+                # money lent: only what the member could open in the app (the API's _visible rule)
+                ctx = member_context(s, user, member)
+                items = [i for i in items if i.kind != LENDING or ctx.sees_item_in(i.project_id)]
             plan.append((member.household_id, user.id, user.email, org, today, items, days))
 
     for household_id, user_id, email, org, today, items, days in plan:

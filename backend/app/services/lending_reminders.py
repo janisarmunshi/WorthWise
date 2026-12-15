@@ -6,10 +6,12 @@ import base64
 import hashlib
 import hmac
 import logging
+import re
 import uuid
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -44,12 +46,18 @@ def _lender(user: AppUser) -> Lender:
 
 
 async def lender_for(session, ln: Lending) -> Lender:
-    """The loan's creator; when that account is gone, the household's first active owner.
+    """The loan's creator while they are still an active member of the organization; otherwise
+    (account gone, or they left) the household's first active owner.
 
     Plain selects only, so it works on a request session and on the system session alike."""
     user = None
     if ln.created_by is not None:
-        user = (await session.execute(select(AppUser).where(AppUser.id == ln.created_by))).scalar_one_or_none()
+        user = (await session.execute(
+            select(AppUser)
+            .join(HouseholdMember, HouseholdMember.user_id == AppUser.id)
+            .where(AppUser.id == ln.created_by, HouseholdMember.household_id == ln.household_id,
+                   HouseholdMember.status == MemberStatus.active)
+        )).scalar_one_or_none()
     if user is None:
         user = (await session.execute(
             select(AppUser)
@@ -62,6 +70,23 @@ async def lender_for(session, ln: Lending) -> Lender:
     if user is None:
         return Lender(name="the lender", email=None, time_zone=None)
     return _lender(user)
+
+
+def is_stopped(ln: Lending) -> bool:
+    """The borrower asked to stop, from the address the loan still has. A stop is kept when the email
+    changes and holds again if it changes back; a stop with no recorded address (before stopped_email
+    existed) holds until the email changes, when it is lifted."""
+    return ln.stopped_at is not None and (ln.stopped_email is None or ln.stopped_email == ln.contact_email)
+
+
+_URLISH = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
+
+
+def clean_name(name: str | None, fallback: str) -> str:
+    """A name safe to put in an automatic message or a From header: no links, one line."""
+    text = _URLISH.sub("", name or "")
+    text = " ".join(text.replace("\r", " ").replace("\n", " ").split())
+    return text or fallback
 
 
 def fmt_money(amount: Decimal, currency: str) -> str:
@@ -145,7 +170,8 @@ def borrower_link(lending_id: uuid.UUID, version: int) -> str:
 
 
 async def find_by_token(token: str) -> Lending | None:
-    """The loan a link belongs to, or None for anything malformed, unknown, wrong or out of date."""
+    """The loan a link belongs to, or None for anything malformed, unknown, wrong or out of date, and
+    for a loan of an organization that has been closed."""
     try:
         head, sep, mac = token.partition(".")
         if not sep or not mac:
@@ -155,7 +181,10 @@ async def find_by_token(token: str) -> Lending | None:
     except (ValueError, AttributeError, UnicodeEncodeError):
         return None
     async with core_db.system_session() as s:
-        ln = (await s.execute(select(Lending).where(Lending.id == lending_id))).scalar_one_or_none()
+        ln = (await s.execute(
+            select(Lending).join(Household, Household.id == Lending.household_id)
+            .where(Lending.id == lending_id, Household.is_active.is_(True))
+        )).scalar_one_or_none()
         if ln is None:
             return None
         expected = _mac(ln.id, ln.borrower_link_version or 0).encode("ascii")
@@ -240,15 +269,59 @@ async def _existing(session, ln: Lending, stage: str, overdue_number: int | None
     ).limit(1))).scalars().first()
 
 
+def _whatsapp_configured() -> bool:
+    """The switch is on and the sender has everything it needs."""
+    return bool(settings.whatsapp_enabled and settings.whatsapp_token.strip() and settings.whatsapp_phone_number_id.strip()
+                and settings.whatsapp_template.strip())
+
+
 def _whatsapp_ok(ln: Lending) -> bool:
-    """WhatsApp only with the switch on, a number and the borrower's agreement."""
-    return bool(settings.whatsapp_enabled and ln.contact_phone and ln.whatsapp_consent_at is not None)
+    """WhatsApp only with the switch on and configured, a number and the borrower's agreement."""
+    return bool(_whatsapp_configured() and ln.contact_phone and ln.whatsapp_consent_at is not None)
 
 
 def _whatsapp_candidate() -> list:
-    if not settings.whatsapp_enabled:
+    if not _whatsapp_configured():
         return []
     return [and_(Lending.contact_phone.is_not(None), Lending.contact_phone != "", Lending.whatsapp_consent_at.is_not(None))]
+
+
+def _day_bounds(day: date, tz: str | None) -> tuple[datetime, datetime]:
+    """The instants a local day starts and ends, in the zone given (UTC when none or unknown)."""
+    try:
+        zone = ZoneInfo(tz) if tz else UTC
+    except ZoneInfoNotFoundError:
+        zone = UTC
+    start = datetime.combine(day, time(0), tzinfo=zone)
+    end = datetime.combine(day + timedelta(days=1), time(0), tzinfo=zone)
+    return start, end
+
+
+async def _sent_today(session, lending_id: uuid.UUID, channel: str, today: date, tz: str | None,
+                      except_id: uuid.UUID | None = None) -> bool:
+    """Any automatic row for this loan and channel written on the lender's local day, whatever its due
+    date, stage or status (one message a day at most, even after a due date is moved). The row being
+    retried in place does not count."""
+    start, end = _day_bounds(today, tz)
+    q = select(LendingReminder.id).where(
+        LendingReminder.lending_id == lending_id, LendingReminder.how == "auto", LendingReminder.channel == channel,
+        LendingReminder.created_at >= start, LendingReminder.created_at < end,
+    )
+    if except_id is not None:
+        q = q.where(LendingReminder.id != except_id)
+    return (await session.execute(q.limit(1))).first() is not None
+
+
+async def _emails_today(session, now: datetime) -> dict[uuid.UUID, int]:
+    """Automatic borrower emails each organization has written today (UTC day)."""
+    start, end = _day_bounds(now.astimezone(UTC).date(), None)
+    rows = (await session.execute(
+        select(LendingReminder.household_id, func.count()).where(
+            LendingReminder.how == "auto", LendingReminder.channel == EMAIL,
+            LendingReminder.created_at >= start, LendingReminder.created_at < end,
+        ).group_by(LendingReminder.household_id)
+    )).all()
+    return {hh: n for hh, n in rows}
 
 
 async def _plan(now: datetime) -> list[_Due]:
@@ -258,12 +331,15 @@ async def _plan(now: datetime) -> list[_Due]:
     async with core_db.system_session() as s:
         loans = list((await s.execute(
             select(Lending).join(Household, Household.id == Lending.household_id).where(
-                Lending.reminder_mode == "auto", Lending.due_on.is_not(None), Lending.stopped_at.is_(None),
+                Lending.reminder_mode == "auto", Lending.due_on.is_not(None),
                 or_(and_(Lending.contact_email.is_not(None), Lending.contact_email != ""), *_whatsapp_candidate()),
                 Household.is_active.is_(True),
-            )
+            ).order_by(Lending.household_id, Lending.due_on, Lending.id)
         )).scalars())
+        loans = [ln for ln in loans if not is_stopped(ln)]
         owed = await owed_for(s, [ln.id for ln in loans])
+        emails = await _emails_today(s, now)
+        capped: set[uuid.UUID] = set()
         for ln in loans:
             if owed[ln.id] <= 0:
                 continue
@@ -278,6 +354,8 @@ async def _plan(now: datetime) -> list[_Due]:
             stage = current_stage(ln.due_on, today)
             if stage is None:
                 continue
+            lender = replace(lender, name=clean_name(lender.name, "the lender"))
+            person = clean_name(ln.person, "there")
             targets = []
             if ln.contact_email:
                 targets.append((EMAIL, ln.contact_email))
@@ -291,9 +369,19 @@ async def _plan(now: datetime) -> list[_Due]:
                     if row.status != "failed" or _local_now(row.created_at, lender.time_zone).date() < today:
                         continue
                     retry_id = row.id
+                if await _sent_today(s, ln.id, channel, today, lender.time_zone, except_id=retry_id):
+                    continue
+                if channel == EMAIL and retry_id is None:
+                    if emails.get(ln.household_id, 0) >= settings.borrower_emails_per_day:
+                        if ln.household_id not in capped:
+                            capped.add(ln.household_id)
+                            log.warning("borrower emails for household %s reached %s today; the rest wait",
+                                        ln.household_id, settings.borrower_emails_per_day)
+                        continue
+                    emails[ln.household_id] = emails.get(ln.household_id, 0) + 1
                 plan.append(_Due(
                     household_id=ln.household_id, lending_id=ln.id, user_id=lender.user_id, to=to, lender=lender,
-                    stage=stage[0], overdue_number=stage[1], due_on=ln.due_on, today=today, person=ln.person, owed=owed[ln.id],
+                    stage=stage[0], overdue_number=stage[1], due_on=ln.due_on, today=today, person=person, owed=owed[ln.id],
                     currency=ln.currency, interest_rate=ln.interest_rate, footer=auto_footer(ln, lender.name), retry_id=retry_id,
                     channel=channel,
                 ))
@@ -313,7 +401,9 @@ def _is_stage_taken(exc: IntegrityError) -> bool:
 async def _still_wanted(session, d: _Due) -> bool:
     """Re-read the loan inside the claim, locked, so a stop or switch-off that landed after the plan wins."""
     ln = (await session.execute(select(Lending).where(Lending.id == d.lending_id).with_for_update())).scalar_one_or_none()
-    if ln is None or ln.stopped_at is not None or ln.reminder_mode != "auto" or ln.due_on != d.due_on:
+    if ln is None or is_stopped(ln) or ln.reminder_mode != "auto" or ln.due_on != d.due_on:
+        return False
+    if await _sent_today(session, ln.id, d.channel, d.today, d.lender.time_zone, except_id=d.retry_id):
         return False
     if d.channel == WHATSAPP:
         return _whatsapp_ok(ln) and ln.contact_phone == d.to

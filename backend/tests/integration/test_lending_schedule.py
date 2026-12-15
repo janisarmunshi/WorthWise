@@ -207,6 +207,7 @@ async def test_two_runs_at_once_send_once(env, mails, monkeypatch):
     assert await lr.run_lending_reminders(now) == 1
     # a second run that planned before the first one wrote its row: only the unique index stops it
     monkeypatch.setattr(lr, "_existing", lambda *a, **k: _none())
+    monkeypatch.setattr(lr, "_sent_today", lambda *a, **k: _false())
 
     def unexpected(*a, **k):
         raise AssertionError("the duplicate must be skipped quietly, not fail")
@@ -221,6 +222,10 @@ async def test_two_runs_at_once_send_once(env, mails, monkeypatch):
 
 async def _none():
     return None
+
+
+async def _false():
+    return False
 
 
 async def test_stop_between_plan_and_claim_sends_nothing(env, mails, monkeypatch):
@@ -265,6 +270,14 @@ from app.services import whatsapp  # noqa: E402
 PHONE = "+442079460958"
 
 
+def _switch_on(monkeypatch):
+    """Automatic WhatsApp switched on and fully configured."""
+    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    monkeypatch.setattr(settings, "whatsapp_token", "tok")
+    monkeypatch.setattr(settings, "whatsapp_phone_number_id", "12345")
+    monkeypatch.setattr(settings, "whatsapp_template", "money_reminder")
+
+
 @pytest.fixture
 def wa_calls(monkeypatch):
     calls: list[tuple[str, list[str]]] = []
@@ -307,7 +320,7 @@ async def test_no_whatsapp_while_switched_off(env, mails, wa_calls, monkeypatch)
 
 async def test_whatsapp_when_on_and_agreed(env, mails, wa_calls, monkeypatch):
     client, sys_sessions, _ = env
-    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _switch_on(monkeypatch)
     _, _, ln, _ = await _wa_loan(client, sys_sessions)
     assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 2
     assert len(mails) == 1 and len(wa_calls) == 1
@@ -322,7 +335,7 @@ async def test_whatsapp_when_on_and_agreed(env, mails, wa_calls, monkeypatch):
 
 async def test_whatsapp_only_loan_is_a_candidate(env, mails, wa_calls, monkeypatch):
     client, sys_sessions, _ = env
-    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _switch_on(monkeypatch)
     _, _, ln, _ = await _wa_loan(client, sys_sessions)
     await _set(sys_sessions, ln["id"], contact_email=None)
     assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1
@@ -332,7 +345,7 @@ async def test_whatsapp_only_loan_is_a_candidate(env, mails, wa_calls, monkeypat
 
 async def test_whatsapp_needs_consent(env, mails, wa_calls, monkeypatch):
     client, sys_sessions, _ = env
-    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _switch_on(monkeypatch)
     _, _, no_consent, _ = await _wa_loan(client, sys_sessions, consent=False)
     _, _, no_phone, _ = await _wa_loan(client, sys_sessions, phone=None)
     assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 2  # two emails, no WhatsApp
@@ -345,7 +358,7 @@ async def test_whatsapp_needs_consent(env, mails, wa_calls, monkeypatch):
 
 async def test_whatsapp_failure_is_recorded_and_email_still_goes(env, mails, monkeypatch):
     client, sys_sessions, _ = env
-    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _switch_on(monkeypatch)
     monkeypatch.setattr(settings, "whatsapp_token", "SECRET-TOKEN")
     _, _, ln, _ = await _wa_loan(client, sys_sessions)
 
@@ -374,7 +387,7 @@ async def test_whatsapp_failure_is_recorded_and_email_still_goes(env, mails, mon
 
 async def test_whatsapp_dropped_between_plan_and_claim_sends_nothing(env, mails, wa_calls, monkeypatch):
     client, sys_sessions, _ = env
-    monkeypatch.setattr(settings, "whatsapp_enabled", True)
+    _switch_on(monkeypatch)
     _, _, ln, _ = await _wa_loan(client, sys_sessions)
     real_plan = lr._plan
 
@@ -419,3 +432,153 @@ async def test_send_template_request_body(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError) as ei:
         await whatsapp.send_template("+442079460958", ["a", "b", "c", "d"])
     assert "tok" not in str(ei.value)
+
+
+# --- final review fixes ------------------------------------------------------------------------
+
+
+async def test_stop_comes_back_with_the_old_address(env, mails):
+    """F1: stop on A, change to B (reminders go to B), change back to A: stopped again, nothing sent."""
+    client, sys_sessions, _ = env
+    own, _, ln, _ = await _auto_loan(client, sys_sessions)
+    lid = ln["id"]
+    r = await client.post(f"{API}/borrower/{lr.borrower_token(uuid.UUID(lid), 0)}/stop")
+    assert r.status_code == 200 and r.json()["stopped"] is True
+    r = await client.patch(f"{API}/lendings/{lid}", json={"contact_email": "other@example.com"}, headers=own)
+    assert r.status_code == 200 and r.json()["stopped"] is False and r.json()["stopped_on"] is None
+    assert await lr.run_lending_reminders(at(DUE - timedelta(days=3), 9, 30)) == 1
+    assert mails[-1]["to"] == "other@example.com"
+    r = await client.patch(f"{API}/lendings/{lid}", json={"contact_email": "ravi@example.com"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert r.json()["stopped"] is True and r.json()["stopped_on"] is not None and r.json()["next_reminder_on"] is None
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 0
+    assert len(mails) == 1
+    got = (await client.get(f"{API}/borrower/{lr.borrower_token(uuid.UUID(lid), 2)}")).json()
+    assert got["stopped"] is True  # link version bumped on each address change
+
+
+async def test_moved_due_date_sends_nothing_more_the_same_day(env, mails):
+    """F2: one automatic email a day per loan, even when the due date moves under a sent stage."""
+    client, sys_sessions, _ = env
+    first = date(2026, 11, 1)
+    own, _, ln, _ = await _auto_loan(client, sys_sessions, due=first)
+    day = date(2026, 11, 15)  # overdue 2 for 1 Nov
+    assert await lr.run_lending_reminders(at(day, 9, 30)) == 1
+    r = await client.patch(f"{API}/lendings/{ln['id']}", json={"due_on": "2026-11-03"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert await lr.run_lending_reminders(at(day, 11)) == 0  # overdue 1 for 3 Nov waits
+    assert len(mails) == 1
+    assert await lr.run_lending_reminders(at(date(2026, 11, 22), 9, 30)) == 1  # next week's stage goes
+    assert _stages(await _rows(sys_sessions, ln["id"])) == [
+        ("overdue", 2, first, "sent"), ("overdue", 2, date(2026, 11, 3), "sent"),
+    ]
+
+
+async def test_lender_who_left_is_replaced_by_the_first_owner(env, mails):
+    """F4: the creator's membership is no longer active: the first owner is named everywhere."""
+    from app.models.household import HouseholdMember
+    from tests.integration.helpers import auth, dev
+
+    client, sys_sessions, _ = env
+    own, org = await make_org(client, currency="USD")
+    b = await book(client, own)
+    second = auth(dev(f"second-{org.hex[:6]}", org, "owner"))
+    assert (await client.get(f"{API}/me", headers=second)).status_code == 200
+    ln = await _lend(client, second, b, due_on=DUE.isoformat(), contact_email="ravi@example.com", reminder_mode="auto")
+    async with sys_sessions() as s:
+        row = (await s.execute(select(Lending).where(Lending.id == uuid.UUID(ln["id"])))).scalar_one()
+        await s.execute(update(HouseholdMember).where(HouseholdMember.user_id == row.created_by,
+                                                      HouseholdMember.household_id == row.household_id).values(status="suspended"))
+        first = (await s.execute(select(AppUser).where(AppUser.email == f"own-{org.hex[:8]}@example.com"))).scalar_one()
+        await s.commit()
+    first_name = (first.display_name or "").strip() or first.email
+    assert await lr.run_lending_reminders(datetime(DUE.year, DUE.month, DUE.day, 10, tzinfo=UTC)) == 1  # first owner: UTC
+    m = mails[0]
+    assert m["reply_to"] == first.email and m["from_name"] == f"{first_name} via WorthWise"
+    assert m["body"].endswith(f"Sent by WorthWise for {first_name}")
+    got = (await client.get(f"{API}/borrower/{lr.borrower_token(uuid.UUID(ln['id']), 0)}")).json()
+    assert got["lender"] == first_name
+
+
+async def test_daily_cap_per_organization(env, mails, monkeypatch):
+    """F6: at the cap the rest of the organization's loans wait, with one warning per run."""
+    client, sys_sessions, _ = env
+    monkeypatch.setattr(settings, "borrower_emails_per_day", 2)
+    own, b, _, _ = await _auto_loan(client, sys_sessions)
+    for _ in range(2):
+        await _lend(client, own, b, due_on=DUE.isoformat(), contact_email="ravi@example.com", reminder_mode="auto")
+    warned: list = []
+    monkeypatch.setattr(lr.log, "warning", lambda *a, **k: warned.append(a))
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 2
+    assert len([w for w in warned if "reached" in w[0]]) == 1
+    assert await lr.run_lending_reminders(at(DUE, 12)) == 0
+    assert len(mails) == 2
+
+
+async def test_links_are_stripped_from_names(env, mails):
+    """F6: no URL (or line break) from the borrower's or the lender's name reaches the email."""
+    client, sys_sessions, _ = env
+    _, _, ln, owner_email = await _auto_loan(client, sys_sessions, person="Ravi www.evil.example/pay now")
+    async with sys_sessions() as s:
+        await s.execute(update(AppUser).where(AppUser.email == owner_email)
+                        .values(display_name="Asha https://evil.example/x\r\nBcc: someone"))
+        await s.commit()
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1
+    m = mails[0]
+    assert "evil" not in m["body"] and "evil" not in m["from_name"] and "evil" not in m["subject"]
+    assert "\n" not in m["from_name"] and "\r" not in m["from_name"]
+    assert m["from_name"] == "Asha Bcc: someone via WorthWise"
+    assert m["body"].startswith("Hello Ravi now,")
+
+
+async def test_failed_on_an_earlier_day_is_not_promised(env, mails, monkeypatch):
+    """F9: a stage that failed on an earlier day will not be retried, so the status moves on."""
+    client, sys_sessions, _ = env
+    own, _, ln, _ = await _auto_loan(client, sys_sessions)
+    week = DUE + timedelta(days=7)
+
+    async def broken(to, subject, body, **kw):
+        raise OSError("down")
+
+    monkeypatch.setattr(mailer, "deliver", broken)
+    assert await lr.run_lending_reminders(at(week, 9, 30)) == 0
+    monkeypatch.setattr(lendings_api, "_today", lambda: week)
+    assert await _next_on(client, own, ln["id"]) == week.isoformat()  # retried today
+    monkeypatch.setattr(lendings_api, "_today", lambda: week + timedelta(days=1))
+    assert await _next_on(client, own, ln["id"]) == (DUE + timedelta(days=14)).isoformat()
+
+
+async def test_whatsapp_needs_full_configuration(env, mails, wa_calls, monkeypatch):
+    """F15: switched on but missing the token, number id or template: no WhatsApp."""
+    client, sys_sessions, _ = env
+    _, _, ln, _ = await _wa_loan(client, sys_sessions)
+    for blank in ("whatsapp_token", "whatsapp_phone_number_id", "whatsapp_template"):
+        _switch_on(monkeypatch)
+        monkeypatch.setattr(settings, blank, "  ")
+        assert lr._whatsapp_ok(await _rows_loan(sys_sessions, ln["id"])) is False
+    _switch_on(monkeypatch)
+    monkeypatch.setattr(settings, "whatsapp_template", "")
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1  # the email only
+    assert wa_calls == []
+
+
+async def _rows_loan(sys_sessions, lid: str) -> Lending:
+    async with sys_sessions() as s:
+        return (await s.execute(select(Lending).where(Lending.id == uuid.UUID(lid)))).scalar_one()
+
+
+async def test_template_parameters_are_one_line_and_never_empty(monkeypatch):
+    """F16."""
+    import httpx
+
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = __import__("json").loads(request.content)
+        return httpx.Response(200, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(whatsapp.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    await whatsapp.send_template("+442079460958", ["Ravi\n\tKumar ", "", "  ", "Asha  Rao"])
+    params = [p["text"] for p in seen["body"]["template"]["components"][0]["parameters"]]
+    assert params == ["Ravi Kumar", "-", "-", "Asha Rao"]

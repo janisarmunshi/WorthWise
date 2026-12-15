@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_ssl: bool = True
+    # Most automatic reminder emails to borrowers one organization may send a day (UTC day).
+    borrower_emails_per_day: int = 50
 
     # --- WhatsApp Cloud API (lending reminders). Off unless enabled; no token, nothing is sent. ---
     whatsapp_enabled: bool = False

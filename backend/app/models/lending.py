@@ -47,6 +47,8 @@ class Lending(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # bumping this invalidates every borrower link issued for the loan
     borrower_link_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # the contact email the stop was asked from; the stop holds while the contact email is this one
+    stopped_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     whatsapp_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

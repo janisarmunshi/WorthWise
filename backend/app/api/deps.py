@@ -242,6 +242,13 @@ class RequestContext:
             full_amount_project_ids=frozenset(p for p in visible if self.can_view_shadow(p)),
         )
 
+    def sees_item_in(self, project_id: uuid.UUID) -> bool:
+        """Who sees a money-lent record: access to its project, and either the right to enter
+        entries or full amounts there. The digest asks the same question (``services.reminders``)."""
+        if not self.can_access_project(project_id):
+            return False
+        return self.has_permission("transaction.create") or self.sees_full_amounts(project_id)
+
     def sees_full_amounts(self, project_id: uuid.UUID | None) -> bool:
         """Full (shadow) amounts on ``project_id``; with ``None``, on every project."""
         if project_id is None:

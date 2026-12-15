@@ -197,3 +197,25 @@ async def test_overdue_loan_in_a_hidden_project_is_hidden(env, mails):
     await run_reminders(MORNING)
     assert "Shopper" not in _mine(mails, msub)[0][2]
     assert "Money lent to Shopper, overdue since" in _mine(mails, _sub)[0][2]  # control: the owner does see it
+
+
+async def test_money_lent_only_for_members_who_could_open_it(env, mails):
+    """F5: a viewer without full amounts does not get the money-lent line; a member with entry rights does."""
+    client, _, _ = env
+    org, _sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _lend(client, own, home, cash, person="Homer", due_on=(MORNING.date() + timedelta(days=1)).isoformat())
+    subs = {}
+    for role, perms in (("viewer", ["report.view"]), ("member", ["transaction.create", "report.view"])):
+        sub = f"{role[:3]}-{uuid.uuid4().hex[:6]}"
+        h = auth(signed(sub, org_id=org, org_role=role, permissions=perms))
+        await client.get(f"{API}/me", headers=h)
+        r = await client.patch(f"{API}/members/{sub}/access", headers=own,
+                               json={"project_access": [{"project_id": home, "access_level": "viewer"}]})
+        assert r.status_code == 200, r.text
+        await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=h)
+        subs[role] = sub
+    await run_reminders(MORNING)
+    viewer_body = _mine(mails, subs["viewer"])[0][2]
+    assert "Rent" in viewer_body and "Money lent" not in viewer_body
+    assert "Money lent to Homer" in _mine(mails, subs["member"])[0][2]

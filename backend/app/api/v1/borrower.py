@@ -53,8 +53,8 @@ async def _view(ln: Lending) -> BorrowerView:
         if fresh is None:
             raise _gone()
         lender = await lr.lender_for(s, fresh)
-        owed = (await lr.owed_for(s, [fresh.id]))[fresh.id]
-        stopped = fresh.stopped_at is not None
+        owed = max((await lr.owed_for(s, [fresh.id]))[fresh.id], Decimal(0))  # never a negative amount
+        stopped = lr.is_stopped(fresh)
         return BorrowerView(
             lender=lender.name, person=fresh.person, currency=fresh.currency, owed=owed.quantize(Decimal("0.01")),
             due_on=fresh.due_on, reminders_on=fresh.reminder_mode == "auto" and not stopped, stopped=stopped,
@@ -89,8 +89,10 @@ async def borrower_stop(token: str) -> BorrowerView:
     ln = await _found(token)
 
     def stop(row: Lending) -> None:
-        if row.stopped_at is None:
+        # the stop belongs to the address the reminders go to now (see lr.is_stopped)
+        if not lr.is_stopped(row):
             row.stopped_at = datetime.now(UTC)
+            row.stopped_email = row.contact_email
 
     await _write(ln, stop)
     return await _view(ln)

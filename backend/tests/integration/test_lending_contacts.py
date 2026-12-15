@@ -265,3 +265,38 @@ async def test_lender_falls_back_to_first_owner(env, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["subject"] == f"A reminder about the money from {who}"
     assert r.json()["text"].endswith(f"Thank you,\n{who}")
+
+
+# --- final review fixes ------------------------------------------------------------------------
+
+
+async def test_read_only_user_cannot_prepare_a_reminder(env, monkeypatch):
+    """F12: a viewer (report.view only) gets 403 on the prepared message."""
+    client, sys_sessions, _ = env
+    _today_utc(monkeypatch)
+    own, org = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b, contact_email="ravi@example.com")
+    viewer = auth(dev(f"view-{org.hex[:6]}", org, "viewer"))
+    assert (await client.get(f"{API}/me", headers=viewer)).status_code == 200
+    r = await client.post(f"{API}/lendings/{ln['id']}/reminders/prepared", json={"channel": "email"}, headers=viewer)
+    assert r.status_code == 403
+    assert await _rows(sys_sessions, ln["id"]) == []
+
+
+async def test_new_phone_needs_whatsapp_agreement_again(env):
+    """F14: a different number clears the borrower's WhatsApp agreement; the same number keeps it."""
+    client, sys_sessions, _ = env
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b, contact_phone="+442079460958")
+    lid = uuid.UUID(ln["id"])
+    async with sys_sessions() as s:
+        await s.execute(update(Lending).where(Lending.id == lid).values(whatsapp_consent_at=datetime.now(UTC)))
+        await s.commit()
+    r = await client.patch(f"{API}/lendings/{lid}", json={"contact_phone": "+44 20 7946 0958"}, headers=own)
+    assert r.status_code == 200 and r.json()["whatsapp_agreed"] is True
+    r = await client.patch(f"{API}/lendings/{lid}", json={"contact_phone": "+442079460000"}, headers=own)
+    assert r.status_code == 200 and r.json()["whatsapp_agreed"] is False
+    async with sys_sessions() as s:
+        assert (await s.execute(select(Lending.whatsapp_consent_at).where(Lending.id == lid))).scalar_one() is None
