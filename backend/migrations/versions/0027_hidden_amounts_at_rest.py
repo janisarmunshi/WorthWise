@@ -11,9 +11,11 @@
 * ``amount`` and ``shadow_amount`` are dropped with their check constraints. The new checks are
   ``primary_amount >= 0`` and "a line without a split has no hidden part".
 
-The master key is checked before anything changes. Production runs migrations as the
-non-superuser schema owner under FORCE ROW LEVEL SECURITY, so FORCE is lifted on the tables read
-and written here for the data changes and restored afterwards, as 0008 does.
+The master key is checked before anything changes: it must work, and it must open every data key
+already stored (a different key would wrap new data keys that the real one cannot open).
+Production runs migrations as the non-superuser schema owner under FORCE ROW LEVEL SECURITY, so
+FORCE is lifted on the tables read and written here for the data changes and restored afterwards,
+as 0008 does. The migration runs in one transaction, so a refusal leaves FORCE as it was.
 
 The downgrade decrypts each hidden part back into ``amount`` / ``shadow_amount`` and restores the
 old constraints. Generated data keys stay.
@@ -83,6 +85,24 @@ def _require_master_key() -> None:
         raise RuntimeError("WW_MASTER_KEY does not work; nothing was changed")
 
 
+def _require_stored_keys_open(bind) -> None:
+    """Raise when WW_MASTER_KEY cannot open a data key already stored. Runs after FORCE is lifted
+    on ``household`` (so every row is seen) and before any other change; the migration runs in one
+    transaction, so lifting FORCE is rolled back with it."""
+    stored = (
+        bind.execute(sa.text("SELECT wrapped_dek FROM household WHERE wrapped_dek IS NOT NULL"))
+        .scalars()
+        .all()
+    )
+    for wrapped in stored:
+        try:
+            unwrap_dek(wrapped)
+        except Exception:
+            raise RuntimeError(
+                "WW_MASTER_KEY does not match the stored keys; nothing was changed"
+            ) from None
+
+
 def _lift_force(bind, tables=TABLES) -> list[str]:
     """``NO FORCE`` on each table that has FORCE ROW LEVEL SECURITY; returns those tables."""
     forced = []
@@ -124,6 +144,7 @@ def upgrade() -> None:
     _require_master_key()
     bind = op.get_bind()
     forced = _lift_force(bind)
+    _require_stored_keys_open(bind)
 
     op.add_column(LINE, sa.Column("hidden_enc", sa.Text(), nullable=True))
 
@@ -179,6 +200,7 @@ def downgrade() -> None:
     _require_master_key()
     bind = op.get_bind()
     forced = _lift_force(bind)
+    _require_stored_keys_open(bind)
 
     op.add_column(LINE, sa.Column("amount", sa.Numeric(20, 4), nullable=True))
     op.add_column(LINE, sa.Column("shadow_amount", sa.Numeric(20, 4), nullable=True))

@@ -909,3 +909,56 @@ def test_0027_refuses_without_master_key(db_url, monkeypatch):
                              {"h": seeded["household"]}).scalar_one() is None
     finally:
         eng.dispose()
+
+
+def test_0027_refuses_a_master_key_that_does_not_open_stored_keys(db_url, monkeypatch):
+    """A working but different WW_MASTER_KEY must stop both directions before any change. Run as
+    the non-superuser owner under FORCE row-level security, where ``household`` reads are filtered."""
+    import base64
+
+    from app.core.crypto import generate_dek, wrap_dek
+
+    seeded, _, _ = _seed_0026_with_split(db_url)
+    hid = seeded["household"]
+    cfg = _cfg()
+    key_a = settings.master_key
+    key_b = base64.b64encode(os.urandom(32)).decode()
+    owner = None
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:  # a second org, without entries, already has a data key wrapped with key A
+            uid = uuid.uuid4()
+            c.execute(text("INSERT INTO app_user (id, auth_subject, email_verified, enter_as_tab) "
+                           "VALUES (:i, :s, false, true)"), {"i": uid, "s": f"sub-{uid.hex[:8]}"})
+            c.execute(text("INSERT INTO household (id, name, owner_user_id, base_currency, auth_org_id, wrapped_dek) "
+                           "VALUES (:i, 'K', :o, 'INR', gen_random_uuid(), :w)"),
+                      {"i": uuid.uuid4(), "o": uid, "w": wrap_dek(generate_dek())})
+        before = _line_rows(eng, hid)
+        owner = _make_non_superuser_owner(eng)
+        monkeypatch.setattr(settings, "database_url_sync",
+                            make_url(db_url).set(username=owner, password="pw").render_as_string(hide_password=False))
+
+        monkeypatch.setattr(settings, "master_key", key_b)
+        with pytest.raises(Exception, match="WW_MASTER_KEY does not match the stored keys; nothing was changed"):
+            command.upgrade(cfg, "head")
+        assert _version(eng) == REV_0026
+        cols = {c["name"] for c in inspect(eng).get_columns("transaction_line")}
+        assert {"amount", "shadow_amount"} <= cols and "hidden_enc" not in cols
+        assert _line_rows(eng, hid) == before
+        with eng.connect() as c:
+            assert c.execute(text("SELECT wrapped_dek FROM household WHERE id = :h"), {"h": hid}).scalar_one() is None
+            forced = c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE relname = 'household' "
+                                    "AND relnamespace = 'public'::regnamespace")).scalar_one()
+        assert forced is True
+
+        monkeypatch.setattr(settings, "master_key", key_a)
+        command.upgrade(cfg, "head")
+        monkeypatch.setattr(settings, "master_key", key_b)
+        with pytest.raises(Exception, match="WW_MASTER_KEY does not match the stored keys; nothing was changed"):
+            command.downgrade(cfg, REV_0026)
+        assert _version(eng) == _head()
+        cols = {c["name"] for c in inspect(eng).get_columns("transaction_line")}
+        assert "hidden_enc" in cols and not {"amount", "shadow_amount"} & cols
+    finally:
+        eng.dispose()
+        _drop_db_and_owner(db_url, owner)
