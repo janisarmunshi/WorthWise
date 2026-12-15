@@ -128,3 +128,106 @@ async def test_deliver_without_a_server_only_logs(monkeypatch):
 def test_fmt_short_date_drops_the_year_only_in_the_current_year():
     assert fmt_short_date(date(2026, 12, 1), date(2026, 12, 14)) == "1 Dec"
     assert fmt_short_date(date(2025, 12, 1), date(2026, 1, 5)) == "1 Dec 2025"
+
+
+# --- final review fixes ----------------------------------------------------------------------
+
+
+class _FakeSMTP:
+    """Stands in for smtplib.SMTP / SMTP_SSL; ``fail`` names the step that raises."""
+
+    instances: list = []
+
+    def __init__(self, *a, fail: str | None = None, **k):
+        self.fail, self.sent, self.closed = fail, [], False
+        _FakeSMTP.instances.append(self)
+
+    def _step(self, name):
+        if self.fail == name:
+            import smtplib
+            raise smtplib.SMTPServerDisconnected(f"{name} broke")
+
+    def ehlo(self): self._step("ehlo")
+    def has_extn(self, name): return False
+    def login(self, *a): self._step("login")
+    def send_message(self, msg): self._step("send"); self.sent.append(msg)
+    def quit(self): self._step("quit")
+    def close(self): self.closed = True; self._step("close")
+
+
+@pytest.mark.parametrize("ssl_on", [True, False])
+def test_a_failing_quit_after_delivery_is_not_a_failure(monkeypatch, ssl_on):
+    """F8: once send_message returned, QUIT or close raising must not mark the mail failed."""
+    from app.core.config import settings
+    from app.services import mailer
+
+    monkeypatch.setattr(settings, "smtp_use_ssl", ssl_on)
+    monkeypatch.setattr(settings, "smtp_username", "")
+    class QuitAndCloseBreak(_FakeSMTP):
+        def quit(self):
+            raise OSError("quit broke")
+
+        def close(self):
+            raise OSError("close broke")
+
+    for make in (lambda *a, **k: _FakeSMTP(*a, fail="quit", **k), QuitAndCloseBreak):
+        _FakeSMTP.instances.clear()
+        monkeypatch.setattr(mailer.smtplib, "SMTP_SSL" if ssl_on else "SMTP", make)
+        mailer._deliver("b@example.com", "Hi", "Body")  # does not raise
+        assert len(_FakeSMTP.instances[0].sent) == 1
+
+
+def test_a_failing_send_still_raises(monkeypatch):
+    from app.core.config import settings
+    from app.services import mailer
+
+    monkeypatch.setattr(settings, "smtp_use_ssl", True)
+    _FakeSMTP.instances.clear()
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", lambda *a, **k: _FakeSMTP(*a, fail="send", **k))
+    import smtplib
+    with pytest.raises(smtplib.SMTPServerDisconnected, match="send broke"):
+        mailer._deliver("b@example.com", "Hi", "Body")
+    assert _FakeSMTP.instances[0].closed is True
+
+
+def test_whatsapp_ok_needs_every_setting(monkeypatch):
+    """F15."""
+    from datetime import UTC, datetime
+
+    from app.core.config import settings
+    from app.models.lending import Lending
+    from app.services import lending_reminders as lr
+
+    ln = Lending(contact_phone="+442079460958", whatsapp_consent_at=datetime.now(UTC))
+    full = {"whatsapp_enabled": True, "whatsapp_token": "tok", "whatsapp_phone_number_id": "1", "whatsapp_template": "t"}
+    for k, v in full.items():
+        monkeypatch.setattr(settings, k, v)
+    assert lr._whatsapp_ok(ln) is True
+    for k in ("whatsapp_token", "whatsapp_phone_number_id", "whatsapp_template"):
+        monkeypatch.setattr(settings, k, " ")
+        assert lr._whatsapp_ok(ln) is False and lr._whatsapp_candidate() == []
+        monkeypatch.setattr(settings, k, full[k])
+
+
+def test_template_param():
+    """F16."""
+    from app.services.whatsapp import template_param
+
+    assert template_param("Ravi\n\tKumar") == "Ravi Kumar"
+    assert template_param("") == "-" and template_param(None) == "-" and template_param(" \n ") == "-"
+
+
+def test_clean_name_and_is_stopped():
+    """F6 and F1 helpers."""
+    from datetime import UTC, datetime
+
+    from app.models.lending import Lending
+    from app.services.lending_reminders import clean_name, is_stopped
+
+    assert clean_name("Ravi https://x.example/a?b  WWW.y.example\r\nKumar", "there") == "Ravi Kumar"
+    assert clean_name("http://only.example", "there") == "there"
+    t = datetime.now(UTC)
+    assert is_stopped(Lending(stopped_at=t, stopped_email="a@x.com", contact_email="a@x.com"))
+    assert not is_stopped(Lending(stopped_at=t, stopped_email="a@x.com", contact_email="b@x.com"))
+    assert is_stopped(Lending(stopped_at=t, stopped_email=None, contact_email="b@x.com"))
+    assert not is_stopped(Lending(stopped_at=None, contact_email="a@x.com"))

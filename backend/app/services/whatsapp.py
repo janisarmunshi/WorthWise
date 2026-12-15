@@ -9,10 +9,17 @@ from app.core.config import settings
 GRAPH_URL = "https://graph.facebook.com/v20.0/{phone_number_id}/messages"
 
 
+def template_param(value: str | None) -> str:
+    """One template parameter: a single line (newlines, tabs and runs of spaces become one space), and
+    never empty, which the Cloud API refuses ("-" instead)."""
+    return " ".join((value or "").split()) or "-"
+
+
 async def send_template(to_e164: str, params: list[str]) -> None:
     """Send the configured template to an E.164 number; raises on a non-2xx answer.
 
     The token only goes in the Authorization header. httpx's error text carries the URL and status, never headers."""
+    params = [template_param(p) for p in params]
     body = {
         "messaging_product": "whatsapp",
         "to": to_e164.lstrip("+"),
