@@ -277,8 +277,9 @@ async def test_reconciliation_cleared_balance_includes_hidden(env):
     assert D(r.json()["cleared_balance"]) == 335 and r.json()["balanced"] is True
 
 
-async def _search(client, headers, low, high):
+async def _search(client, headers, low, high, **extra):
     params = {k: v for k, v in (("amount_min", low), ("amount_max", high)) if v is not None}
+    params |= extra
     r = await client.get(f"{API}/transactions", params=params, headers=headers)
     assert r.status_code == 200, r.text
     return {t["id"] for t in r.json()}
@@ -377,3 +378,24 @@ async def test_nominee_reads_a_split_entry_in_full(env, mails):  # noqa: F811
     assert D(ledger["closing_balance"]) == 100 and D(ledger["entries"][0]["debit"]) == 100
     pl = await report(client, view, "profit-loss")
     assert value(pl, "total:income") == 100
+
+
+async def test_amount_search_with_an_account_filter(env):
+    """The account filter means "the entry has a line on the account", next to the amount range."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    own, rm, mx = w["own"], w["rm"], w["mx"]
+    # E1's bank line is 100 in full; an account filter on income still finds E1 (a line there)
+    assert await _search(client, own, "100", "100", account_id=w["bank"]) == {w["e1"]["id"]}
+    assert await _search(client, own, "100", "100", account_id=w["income"]) == {w["e1"]["id"]}
+    assert await _search(client, own, "100", "100", account_id=w["expense"]) == set()
+    assert await _search(client, own, "200", "200", account_id=w["bank"]) == {w["e3"]["id"]}
+    assert await _search(client, own, "150", None, account_id=w["income"]) == {w["e3"]["id"]}
+    # restricted: primary amounts only
+    assert await _search(client, rm, "100", "100", account_id=w["bank"]) == set()
+    assert await _search(client, rm, "70", "70", account_id=w["bank"]) == {w["e1"]["id"]}
+    assert await _search(client, rm, "150", "150", account_id=w["income"]) == {w["e3"]["id"]}
+    # mixed: A in full, B visible only
+    assert await _search(client, mx, "100", "100", account_id=w["bank"]) == {w["e1"]["id"]}
+    assert await _search(client, mx, "200", "200", account_id=w["bank"]) == set()
+    assert await _search(client, mx, "150", "150", account_id=w["bank"]) == {w["e3"]["id"]}

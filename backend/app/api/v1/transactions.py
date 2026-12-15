@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from fastapi.responses import FileResponse
 from sqlalchemy import ARRAY, any_, bindparam, exists, func, not_, or_, select
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.api.deps import RequestContext, require_any_permission, require_household
 from app.models.account import Account
@@ -220,18 +220,16 @@ async def _amount_match(
 
     ids: set[uuid.UUID] = set()
     if not sees_no_hidden(view):
+        # The line is aliased: the list's own conditions (the account filter's EXISTS among them)
+        # speak of ``TransactionLine`` as "any line of the entry" and must stay uncorrelated here.
+        ln = aliased(TransactionLine)
         split = (
-            select(
-                TransactionLine.transaction_id,
-                TransactionLine.id,
-                primary,
-                TransactionLine.hidden_enc,
-            )
-            .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-            .where(*conditions, TransactionLine.hidden_enc.is_not(None), full_lines(view))
+            select(ln.transaction_id, ln.id, ln.primary_amount, ln.hidden_enc)
+            .join(Transaction, Transaction.id == ln.transaction_id)
+            .where(*conditions, ln.hidden_enc.is_not(None), full_lines(view))
         )
         if amount_max is not None:  # the full amount is never below the primary part
-            split = split.where(primary <= amount_max)
+            split = split.where(ln.primary_amount <= amount_max)
         key = None
         for txn_id, line_id, part, stored in (await ctx.db.execute(split)).all():
             key = key or session_key(ctx.db)

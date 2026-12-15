@@ -107,8 +107,10 @@ async def ledger_rows(
         for r in (await db.execute(joined(select(*group, signed)).group_by(*group))).all()
     }
     # the hidden parts the caller may see, signed per group like the primary sum
+    at_direction = next(i for i, c in enumerate(group) if c is TransactionLine.direction)
+    at_type = next(i for i, c in enumerate(group) if c is Account.type)
     for key, hidden in (await hidden_sums(db, joined(select(*group)), view=view)).items():
-        direction, account_type = key[6], key[7]
+        direction, account_type = key[at_direction], key[at_type]
         natural = (direction is EntryDirection.debit) == (
             account_type in (AccountType.asset, AccountType.expense)
         )

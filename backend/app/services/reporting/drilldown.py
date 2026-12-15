@@ -138,7 +138,7 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
     subtotals: dict[str, Decimal] = {}
     total = ZERO
     for (txn_id, day, project_id, description, payee, account_id, currency, rate, direction,
-         primary, line_id, _split) in lines:
+         primary, line_id, _) in lines:
         line_amount = primary + hidden.get(line_id, ZERO)
         debit = direction is EntryDirection.debit
         debit_type = types[account_id] in DEBIT_TYPES
