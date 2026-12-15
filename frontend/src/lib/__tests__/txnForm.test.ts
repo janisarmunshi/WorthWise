@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, nextDirection, rememberProject, startProject, type FormRow } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, nextDirection, rememberProject, startProject, oneSidedSplit, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 
@@ -231,5 +231,28 @@ describe('last project', () => {
   it('falls back to the first project when the last one is gone', () => {
     rememberProject('deleted')
     expect(startProject(ps)?.id).toBe('ghana')
+  })
+})
+
+describe('oneSidedSplit', () => {
+  const row = (direction: 'debit' | 'credit', amount: string, split_primary = ''): FormRow =>
+    ({ key: Math.random().toString(), account_id: 'a', direction, amount, split_primary, memo: '' })
+  it('is true when only the debit side hides something', () => {
+    expect(oneSidedSplit([row('debit', '100', '70'), row('credit', '100')])).toBe(true)
+  })
+  it('is false when both sides are split', () => {
+    expect(oneSidedSplit([row('debit', '100', '70'), row('credit', '100', '70')])).toBe(false)
+  })
+  it('is false when neither is split', () => {
+    expect(oneSidedSplit([row('debit', '100'), row('credit', '100')])).toBe(false)
+  })
+  it('is false when a split hides nothing', () => {
+    expect(oneSidedSplit([row('debit', '100', '100'), row('credit', '100')])).toBe(false)
+  })
+  it('is true for two split debit rows against an unsplit credit', () => {
+    expect(oneSidedSplit([row('debit', '60', '40'), row('debit', '40', '10'), row('credit', '100')])).toBe(true)
+  })
+  it('ignores blank or partial input', () => {
+    expect(oneSidedSplit([row('debit', '', '5'), row('credit', 'abc', 'x')])).toBe(false)
   })
 })

@@ -167,6 +167,17 @@ export function formTotals(rows: FormRow[]) {
 }
 
 /**
+ * True when rows on exactly one side hide part of their amount. The hidden part can then be
+ * worked out from the other side's visible amounts. Unparsable input counts as not hiding.
+ */
+export function oneSidedSplit(rows: FormRow[]): boolean {
+  const hides = (r: FormRow) => r.split_primary.trim() !== '' && toUnits(r.split_primary) < toUnits(r.amount)
+  const debit = rows.some((r) => r.direction === 'debit' && hides(r))
+  const credit = rows.some((r) => r.direction === 'credit' && hides(r))
+  return debit !== credit
+}
+
+/**
  * Normalises typed money: thousands commas are stripped ("1,000" -> "1000") and a missing
  * leading zero is added (".5" -> "0.5"). Anything else non-numeric returns null.
  */

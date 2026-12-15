@@ -10,7 +10,7 @@ import { CurrencySelect } from '@/components/CurrencySelect'
 import { RepeatPanel } from '@/components/RepeatPanel'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
 import {
-  emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, startProject, templateLines, toBody,
+  emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, oneSidedSplit, rebalance, rememberProject, startProject, templateLines, toBody,
   unitsToString,
   type FormState,
 } from '@/lib/txnForm'
@@ -328,6 +328,10 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       )}
       {kind === 'entry' && (
         <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance([...s.lines, emptyRow(nextDirection(s.lines))]) }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
+      )}
+
+      {kind === 'entry' && oneSidedSplit(f.lines) && (
+        <p className="mt-2 text-xs text-amber-700" role="status">Only one side of this entry is split. Anyone who sees the other side can work out the hidden part. Split both sides to keep it hidden.</p>
       )}
 
       <div className="mt-3 flex items-center gap-2 text-xs text-slate-600">
