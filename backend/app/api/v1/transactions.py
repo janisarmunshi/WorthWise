@@ -36,6 +36,7 @@ from app.services import attachments as att
 from app.services.currencies import assert_known_currency
 from app.services.balances import visible_amount
 from app.services.headings import assert_posting_accounts
+from app.services.hidden_amounts import session_key
 from app.services.reconciliation import assert_not_reconciled
 from app.services.ledger_view import descendant_ids
 from app.services.txn_audit import record, summarize
@@ -177,7 +178,7 @@ async def create_transaction(
         status=payload.status,
         entered_by=ctx.user.id,
     )
-    txn.lines.extend(build_lines(payload.lines))
+    txn.lines.extend(build_lines(payload.lines, session_key(ctx.db)))
 
     # Double-entry: a posted transaction must balance. Drafts may be unbalanced while editing.
     if payload.status is TransactionStatus.posted:
@@ -342,7 +343,7 @@ async def edit_transaction(
     if changes.get("currency"):
         txn.currency = await assert_known_currency(ctx.db, changes["currency"])
     if payload.lines is not None:
-        txn.lines = build_lines(payload.lines)
+        txn.lines = build_lines(payload.lines, session_key(ctx.db))
     await assert_account_currencies(ctx, [ln.account_id for ln in txn.lines], txn.currency)
     txn.project_rate = None  # a draft has none; posting looks it up
     await ctx.db.flush()
@@ -450,7 +451,7 @@ async def correct_transaction(
         # Ruling R7: correcting an opening entry yields the new opening entry.
         is_opening=orig.is_opening,
     )
-    new.lines.extend(build_lines(payload.lines))
+    new.lines.extend(build_lines(payload.lines, session_key(ctx.db)))
     att.copy_attachment_fields(orig, new)
     await stamp_project_rate(ctx, new)
     void_txn(ctx, orig, "corrected")
@@ -522,7 +523,7 @@ async def reverse_transaction(
         # Ruling R7: reversing an opening entry nets the opening balance to 0.
         is_opening=orig.is_opening,
     )
-    rev.lines.extend(mirror_lines(orig))
+    rev.lines.extend(mirror_lines(orig, session_key(ctx.db)))
     # A reversal cancels its original exactly, so it carries the same rate. An older original
     # without one is converted at its own date, which is what reports use for it.
     if orig.project_rate is not None:

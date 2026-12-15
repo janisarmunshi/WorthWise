@@ -91,20 +91,16 @@ async def _post_expense(session, *, household_id, project_id, bank_id, expense_i
         TransactionLine(
             account_id=expense_id,
             direction=EntryDirection.debit,
-            amount=amount,
             split_mode=SplitMode.none,
             primary_amount=amount,
-            shadow_amount=Decimal("0"),
         )
     )
     txn.lines.append(
         TransactionLine(
             account_id=bank_id,
             direction=EntryDirection.credit,
-            amount=amount,
             split_mode=SplitMode.none,
             primary_amount=amount,
-            shadow_amount=Decimal("0"),
         )
     )
     session.add(txn)
@@ -294,20 +290,16 @@ async def test_budget_read_not_over_budget_while_expense_is_still_pending(engine
             TransactionLine(
                 account_id=by_code["5300"],
                 direction=EntryDirection.debit,
-                amount=Decimal("15001"),
                 split_mode=SplitMode.none,
                 primary_amount=Decimal("15001"),
-                shadow_amount=Decimal("0"),
             )
         )
         txn.lines.append(
             TransactionLine(
                 account_id=by_code["1120"],
                 direction=EntryDirection.credit,
-                amount=Decimal("15001"),
                 split_mode=SplitMode.none,
                 primary_amount=Decimal("15001"),
-                shadow_amount=Decimal("0"),
             )
         )
         s.add(txn)

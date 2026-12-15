@@ -4,12 +4,17 @@ WorthWise is double-entry under the hood: a posted transaction's debit lines mus
 lines (validated in ``app.services.ledger``). Each line additionally carries the **primary /
 shadow** amount split:
 
-* ``amount``         — the total line amount in the transaction currency.
-* ``primary_amount`` — the portion visible to anyone with access to the project.
-* ``shadow_amount``  — the portion hidden from members lacking ``transaction.view_shadow`` +
-  ``can_view_shadow`` on that project.
+* ``primary_amount`` — the portion visible to anyone with access to the project (a plain column).
+* ``hidden_enc``     — the hidden (shadow) portion, encrypted with the household's data key and
+  bound to the line (see ``app.services.hidden_amounts``). NULL means the line has no hidden part.
+  Members lacking ``transaction.view_shadow`` + ``can_view_shadow`` on the project never see it.
+* ``shadow_amount``  — read-only property: the decrypted hidden portion (``0.0000`` when NULL).
+* ``amount``         — read-only property: the total, ``primary_amount + shadow_amount``.
 
-A DB check constraint enforces ``primary_amount + shadow_amount = amount``.
+Reading ``shadow_amount`` / ``amount`` of a line with a hidden part needs the line key on the
+session (``attach_key``); without it they raise ``HiddenAmountError``. Hidden > 0 and the sum are
+checked where lines are written (``txn_lifecycle.build_lines``); the database only checks
+``primary_amount >= 0`` and that a line without a split has no hidden part.
 """
 
 from __future__ import annotations
@@ -134,13 +139,10 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
 class TransactionLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "transaction_line"
     __table_args__ = (
+        CheckConstraint("primary_amount >= 0", name="amounts_non_negative"),
         CheckConstraint(
-            "primary_amount + shadow_amount = amount",
-            name="split_sums_to_amount",
-        ),
-        CheckConstraint(
-            "amount >= 0 AND primary_amount >= 0 AND shadow_amount >= 0",
-            name="amounts_non_negative",
+            "split_mode <> 'none' OR hidden_enc IS NULL",
+            name="hidden_only_when_split",
         ),
     )
 
@@ -160,14 +162,14 @@ class TransactionLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Enum(EntryDirection, name="entry_direction"),
         nullable=False,
     )
-    amount: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     split_mode: Mapped[SplitMode] = mapped_column(
         Enum(SplitMode, name="split_mode"),
         default=SplitMode.none,
         nullable=False,
     )
     primary_amount: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
-    shadow_amount: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=0, nullable=False)
+    # "enc1:" + the encrypted hidden part; NULL = nothing hidden (see the module docstring)
+    hidden_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     memo: Mapped[str | None] = mapped_column(String(500), nullable=True)
     sort_order: Mapped[int] = mapped_column(default=0, nullable=False)
     # the reconciliation this line was ticked off in (reconciled once that pass is completed)
@@ -176,3 +178,34 @@ class TransactionLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
 
     transaction: Mapped[Transaction] = relationship(back_populates="lines")
+
+    # Plain (un-annotated) properties, so the mapper leaves them alone.
+    @property
+    def shadow_amount(self):
+        """The hidden part, decrypted with the session's line key and cached on the instance."""
+        stored = self.hidden_enc
+        if stored is None:
+            return Decimal("0.0000")
+        cached = self.__dict__.get(_HIDDEN_CACHE)
+        if cached is not None and cached[0] == stored:
+            return cached[1]
+        from sqlalchemy.orm import object_session
+
+        from app.services.hidden_amounts import open_hidden, session_key
+
+        value = open_hidden(session_key(object_session(self)), self.id, stored)
+        self.__dict__[_HIDDEN_CACHE] = (stored, value)
+        return value
+
+    @property
+    def amount(self):
+        """The line's full amount: visible plus hidden."""
+        return self.primary_amount + self.shadow_amount
+
+    def remember_hidden(self, value: Decimal) -> None:
+        """Pre-fill the cache for a line just sealed here (no decrypt needed)."""
+        if self.hidden_enc is not None:
+            self.__dict__[_HIDDEN_CACHE] = (self.hidden_enc, value.quantize(Decimal("0.0001")))
+
+
+_HIDDEN_CACHE = "_ww_hidden_plain"

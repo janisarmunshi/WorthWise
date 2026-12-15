@@ -26,6 +26,7 @@ from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import TransactionLineInput
 from app.services.account_codes import next_child_code, next_top_level_code
 from app.services.headings import assert_posting_accounts
+from app.services.hidden_amounts import session_key
 from app.services.locks import assert_unlocked, get_lock_date
 from app.services.txn_audit import record, summarize
 from app.services.txn_lifecycle import (
@@ -327,7 +328,8 @@ async def set_opening_balance(
             [
                 TransactionLineInput(account_id=account.id, direction=side, amount=value),
                 TransactionLineInput(account_id=equity.id, direction=_opposite(side), amount=value),
-            ]
+            ],
+            session_key(ctx.db),
         )
     )
     await stamp_project_rate(ctx, txn)

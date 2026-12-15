@@ -15,7 +15,7 @@ from datetime import date
 
 from sqlalchemy import select
 
-from app.api.deps import RequestContext
+from app.api.deps import RequestContext, attach_line_key
 from app.core import db as core_db
 from app.core.config import settings
 from app.models.household import Household
@@ -77,6 +77,7 @@ async def run_once(today: date | None = None) -> int:
                     await core_db.set_rls_context(
                         session, household_id=str(household_id), user_id=str(user_id)
                     )
+                    await attach_line_key(session, household_id)  # entries it posts may be split
                     ctx = RequestContext(
                         db=session, user=user, member=None, household_id=household_id,
                         acting_as=True,

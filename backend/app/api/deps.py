@@ -41,6 +41,7 @@ from app.models.project import Project
 from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
 from app.services.balances import BalanceView
+from app.services.hidden_amounts import KEY_INFO, attach_key
 from app.services.provisioning import create_household, get_or_create_user
 
 ACT_AS_HEADER = "X-Act-As-Org"
@@ -316,6 +317,7 @@ async def get_context(
                 household_id = household.id
 
             await set_rls_context(session, household_id=str(household_id), user_id=str(user_id))
+            await attach_line_key(session, household_id)
 
             member: HouseholdMember | None = None
             if as_nominee:
@@ -377,6 +379,19 @@ async def get_context(
                 request=request,
                 auth_time=_auth_time(claims),
             )
+
+
+async def attach_line_key(session: AsyncSession, household_id: uuid.UUID) -> None:
+    """Put the household's line key on the request session, so split lines can be read.
+
+    Row-level security hides the household row from a nominee, an acting-as product admin and a
+    member on their first request (no membership row yet); for them the key is read on the
+    system connection. The household was already resolved and authorised above.
+    """
+    await attach_key(session, household_id)
+    if KEY_INFO not in session.info:
+        async with system_session() as sys:
+            await attach_key(session, household_id, source=sys)
 
 
 async def _write_act_as_audit(

@@ -312,10 +312,8 @@ async def confirm_import(
             TransactionLine(
                 account_id=source_account.id,
                 direction=source_direction,
-                amount=magnitude,
                 split_mode=SplitMode.none,
                 primary_amount=split_source.primary_amount,
-                shadow_amount=split_source.shadow_amount,
                 sort_order=0,
             )
         )
@@ -323,10 +321,8 @@ async def confirm_import(
             TransactionLine(
                 account_id=category_account.id,
                 direction=category_direction,
-                amount=magnitude,
                 split_mode=SplitMode.none,
                 primary_amount=split_category.primary_amount,
-                shadow_amount=split_category.shadow_amount,
                 sort_order=1,
             )
         )

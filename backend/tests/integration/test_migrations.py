@@ -15,6 +15,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 
 import app.models  # noqa: F401
 from app.db.rls import GUC_FUNCTIONS, household_scoped_policy_sql
@@ -493,7 +494,7 @@ def _ledger_balances(eng, household_id) -> dict[uuid.UUID, tuple[Decimal, Decima
                 """
                 SELECT a.id, a.opening_balance,
                        COALESCE(SUM(CASE WHEN l.direction::text = a.normal_balance::text
-                                         THEN l.amount ELSE -l.amount END)
+                                         THEN l.primary_amount ELSE -l.primary_amount END)
                                 FILTER (WHERE t.id IS NOT NULL), 0)
                 FROM account a
                 LEFT JOIN transaction_line l ON l.account_id = a.id
@@ -513,8 +514,8 @@ def _posted_totals(eng, household_id) -> tuple[Decimal, Decimal]:
         d, cr = c.execute(
             text(
                 """
-                SELECT COALESCE(SUM(l.amount) FILTER (WHERE l.direction = 'debit'), 0),
-                       COALESCE(SUM(l.amount) FILTER (WHERE l.direction = 'credit'), 0)
+                SELECT COALESCE(SUM(l.primary_amount) FILTER (WHERE l.direction = 'debit'), 0),
+                       COALESCE(SUM(l.primary_amount) FILTER (WHERE l.direction = 'credit'), 0)
                 FROM transaction_line l JOIN "transaction" t ON t.id = l.transaction_id
                 WHERE t.household_id = :h AND t.status = 'posted' AND t.deleted_at IS NULL
                 """
@@ -615,7 +616,7 @@ def test_0008_creates_project_when_missing(db_url):
                 {"h": hid},
             ).one()
             lines = c.execute(
-                text("SELECT a.code, l.direction::text, l.amount FROM transaction_line l "
+                text("SELECT a.code, l.direction::text, l.primary_amount FROM transaction_line l "
                      'JOIN "transaction" t ON t.id = l.transaction_id JOIN account a ON a.id = l.account_id '
                      "WHERE t.household_id = :h AND t.is_opening ORDER BY a.code, l.direction::text"),
                 {"h": hid},
@@ -757,5 +758,154 @@ def test_0009_up_down_up_backfills_projects_cash_flag_and_catalog(db_url):
             assert "project_rate" not in {c["name"] for c in inspect(eng).get_columns("transaction")}
         command.upgrade(cfg, "head")
         assert _version(eng) == _head()
+    finally:
+        eng.dispose()
+
+
+REV_0026 = "0026_lending_stopped_email"
+
+
+def _line_rows(eng, household_id) -> dict[uuid.UUID, tuple]:
+    """``{line id: (amount, primary_amount, shadow_amount, split_mode)}`` at revision 0026."""
+    with eng.connect() as c:
+        rows = c.execute(
+            text(
+                "SELECT l.id, l.amount, l.primary_amount, l.shadow_amount, l.split_mode::text FROM transaction_line l "
+                'JOIN "transaction" t ON t.id = l.transaction_id WHERE t.household_id = :h'
+            ),
+            {"h": household_id},
+        ).all()
+    return {r[0]: (Decimal(r[1]), Decimal(r[2]), Decimal(r[3]), r[4]) for r in rows}
+
+
+def _seed_0026_with_split(db_url) -> tuple[dict, uuid.UUID, uuid.UUID]:
+    """A household at 0026 (no data key) with a plain entry (120) and a split one (100 = 70 + 30).
+    Returns ``(seeded, split line id, plain line id)``."""
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0007)
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:
+            seeded = _seed_0007_household(c, with_project=True, openings={})
+        command.upgrade(cfg, REV_0026)
+        hid, codes = seeded["household"], seeded["codes"]
+        split_id = uuid.uuid4()
+        with eng.begin() as c:
+            assert c.execute(text("SELECT wrapped_dek FROM household WHERE id = :h"), {"h": hid}).scalar_one() is None
+            tid = uuid.uuid4()
+            c.execute(
+                text('INSERT INTO "transaction" (id, household_id, project_id, date, currency, status, is_opening) '
+                     "VALUES (:i, :h, :p, '2026-03-02', 'INR', 'posted', false)"),
+                {"i": tid, "h": hid, "p": seeded["project"]},
+            )
+            for n, (lid, code, direction) in enumerate(((split_id, "5300", "debit"), (uuid.uuid4(), "1110", "credit"))):
+                c.execute(
+                    text("INSERT INTO transaction_line (id, transaction_id, account_id, direction, amount, split_mode, "
+                         "primary_amount, shadow_amount, sort_order) VALUES (:i, :t, :a, :d, 100, 'absolute', 70, 30, :s)"),
+                    {"i": lid, "t": tid, "a": codes[code], "d": direction, "s": n},
+                )
+            plain_id = c.execute(
+                text("SELECT l.id FROM transaction_line l JOIN \"transaction\" t ON t.id = l.transaction_id "
+                     "WHERE t.household_id = :h AND l.shadow_amount = 0 LIMIT 1"),
+                {"h": hid},
+            ).scalar_one()
+    finally:
+        eng.dispose()
+    return seeded, split_id, plain_id
+
+
+def _line_key(eng, household_id):
+    from app.core.crypto import unwrap_dek
+    from app.services.hidden_amounts import LineKey
+
+    with eng.connect() as c:
+        wrapped = c.execute(text("SELECT wrapped_dek FROM household WHERE id = :h"), {"h": household_id}).scalar_one()
+    assert wrapped is not None
+    return LineKey(household_id=household_id, dek=unwrap_dek(wrapped))
+
+
+def test_0027_encrypts_and_downgrades(db_url):
+    """Run as the non-superuser schema owner under FORCE row-level security, like production."""
+    from app.services.hidden_amounts import open_hidden
+
+    seeded, split_id, plain_id = _seed_0026_with_split(db_url)
+    hid = seeded["household"]
+    cfg = _cfg()
+    owner = None
+    eng = create_engine(db_url)
+    try:
+        before = _line_rows(eng, hid)
+        assert before[split_id] == (Decimal("100"), Decimal("70"), Decimal("30"), "absolute")
+        owner = _make_non_superuser_owner(eng)
+        settings.database_url_sync = make_url(db_url).set(username=owner, password="pw").render_as_string(hide_password=False)
+
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+        cols = {c["name"] for c in inspect(eng).get_columns("transaction_line")}
+        assert "hidden_enc" in cols and not {"amount", "shadow_amount"} & cols
+        key = _line_key(eng, hid)
+        with eng.connect() as c:
+            stored = dict(c.execute(text("SELECT id, hidden_enc FROM transaction_line")).all())
+            checks = {r[0] for r in c.execute(text(
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'transaction_line'::regclass AND contype = 'c'"))}
+            forced = dict(c.execute(text(
+                "SELECT relname, relforcerowsecurity FROM pg_class WHERE relname = ANY(:t) "
+                "AND relnamespace = 'public'::regnamespace"), {"t": ["household", "transaction"]}).all())
+        assert stored[split_id].startswith("enc1:")
+        assert open_hidden(key, split_id, stored[split_id]) == Decimal("30.0000")
+        assert stored[plain_id] is None
+        assert {f"ck_transaction_line_{n}" for n in ("amounts_non_negative", "hidden_only_when_split")} <= checks
+        assert "ck_transaction_line_split_sums_to_amount" not in checks
+        assert forced == {"household": True, "transaction": True}
+        with pytest.raises(IntegrityError):  # a line without a split cannot carry a hidden part
+            with eng.begin() as c:
+                c.execute(text("UPDATE transaction_line SET hidden_enc = 'enc1:x' WHERE id = :i"), {"i": plain_id})
+
+        command.downgrade(cfg, REV_0026)
+        assert _version(eng) == REV_0026
+        assert _line_rows(eng, hid) == before
+        cols = {c["name"] for c in inspect(eng).get_columns("transaction_line")}
+        assert "hidden_enc" not in cols
+        with eng.connect() as c:
+            checks = {r[0] for r in c.execute(text(
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'transaction_line'::regclass AND contype = 'c'"))}
+            assert c.execute(text("SELECT wrapped_dek FROM household WHERE id = :h"), {"h": hid}).scalar_one()
+        assert {f"ck_transaction_line_{n}" for n in ("split_sums_to_amount", "amounts_non_negative")} <= checks
+        assert "ck_transaction_line_hidden_only_when_split" not in checks
+
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+        with eng.connect() as c:
+            again = c.execute(text("SELECT hidden_enc FROM transaction_line WHERE id = :i"), {"i": split_id}).scalar_one()
+        assert open_hidden(_line_key(eng, hid), split_id, again) == Decimal("30.0000")
+    finally:
+        eng.dispose()
+        _drop_db_and_owner(db_url, owner)
+
+
+def test_0027_gives_every_org_a_key(db_url):
+    seeded, _, _ = _seed_0026_with_split(db_url)
+    command.upgrade(_cfg(), "head")
+    eng = create_engine(db_url)
+    try:
+        key = _line_key(eng, seeded["household"])
+        assert len(key.dek) == 32
+    finally:
+        eng.dispose()
+
+
+def test_0027_refuses_without_master_key(db_url, monkeypatch):
+    seeded, _, _ = _seed_0026_with_split(db_url)
+    monkeypatch.setattr(settings, "master_key", "")
+    with pytest.raises(Exception, match="WW_MASTER_KEY"):
+        command.upgrade(_cfg(), "head")
+    eng = create_engine(db_url)
+    try:
+        assert _version(eng) == REV_0026
+        cols = {c["name"] for c in inspect(eng).get_columns("transaction_line")}
+        assert {"amount", "shadow_amount"} <= cols and "hidden_enc" not in cols
+        with eng.connect() as c:
+            assert c.execute(text("SELECT wrapped_dek FROM household WHERE id = :h"),
+                             {"h": seeded["household"]}).scalar_one() is None
     finally:
         eng.dispose()

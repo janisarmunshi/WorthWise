@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timezone
+from decimal import ROUND_HALF_UP
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -15,7 +16,9 @@ from app.models.payee import Payee
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import TransactionLineInput
+from app.services.hidden_amounts import LineKey, seal
 from app.services.ledger import (
+    QUANT,
     BalanceError,
     LineTotals,
     SplitError,
@@ -27,7 +30,7 @@ from app.services.rates import RateBook, load_rate_book
 
 
 def has_hidden_amounts(txn: Transaction) -> bool:
-    return any(ln.shadow_amount is not None and ln.shadow_amount > 0 for ln in txn.lines)
+    return any(ln.hidden_enc is not None for ln in txn.lines)
 
 
 def assert_can_touch_amounts(ctx: RequestContext, txn: Transaction) -> None:
@@ -39,7 +42,16 @@ def assert_can_touch_amounts(ctx: RequestContext, txn: Transaction) -> None:
         )
 
 
-def build_lines(payload_lines: list[TransactionLineInput]) -> list[TransactionLine]:
+def _sealed_line(key: LineKey, *, hidden, **fields) -> TransactionLine:
+    """A new line with its own id and its hidden part sealed under that id (never a copied blob)."""
+    line_id = uuid.uuid4()
+    line = TransactionLine(id=line_id, hidden_enc=seal(key, line_id, hidden), **fields)
+    line.remember_hidden(hidden)
+    return line
+
+
+def build_lines(payload_lines: list[TransactionLineInput], key: LineKey) -> list[TransactionLine]:
+    """The one write path for new lines: split, check, and seal the hidden part per line."""
     lines: list[TransactionLine] = []
     try:
         for idx, line_in in enumerate(payload_lines):
@@ -49,14 +61,17 @@ def build_lines(payload_lines: list[TransactionLineInput]) -> list[TransactionLi
                 percent=line_in.split_percent,
                 primary=line_in.split_primary,
             )
+            full = line_in.amount.quantize(QUANT, rounding=ROUND_HALF_UP)
+            if split.shadow_amount < 0 or split.primary_amount + split.shadow_amount != full:
+                raise SplitError("a line's visible and hidden parts don't add up to its amount")
             lines.append(
-                TransactionLine(
+                _sealed_line(
+                    key,
+                    hidden=split.shadow_amount,
                     account_id=line_in.account_id,
                     direction=line_in.direction,
-                    amount=line_in.amount,
                     split_mode=line_in.split_mode,
                     primary_amount=split.primary_amount,
-                    shadow_amount=split.shadow_amount,
                     memo=line_in.memo,
                     sort_order=idx,
                 )
@@ -139,18 +154,18 @@ async def assert_not_reversed(ctx: RequestContext, txn: Transaction) -> None:
         )
 
 
-def mirror_lines(txn: Transaction) -> list[TransactionLine]:
-    """Copy lines with the direction swapped; the full split is copied server-side."""
+def mirror_lines(txn: Transaction, key: LineKey) -> list[TransactionLine]:
+    """Copy lines with the direction swapped; each hidden part is sealed again for its new line."""
     return [
-        TransactionLine(
+        _sealed_line(
+            key,
+            hidden=ln.shadow_amount,
             account_id=ln.account_id,
             direction=(
                 EntryDirection.credit if ln.direction is EntryDirection.debit else EntryDirection.debit
             ),
-            amount=ln.amount,
             split_mode=ln.split_mode,
             primary_amount=ln.primary_amount,
-            shadow_amount=ln.shadow_amount,
             memo=ln.memo,
             sort_order=ln.sort_order,
         )

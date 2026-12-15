@@ -5,6 +5,11 @@ order. Restoring gives every row a new id and points every link (including ids i
 lines of a repeating entry) at the new rows. People are not part of a backup: rows that named who
 entered something are credited to the person restoring. Vault secrets are never included; they are
 encrypted with the original organization's own key.
+
+A transaction line's hidden part is stored encrypted for its own line and organization, so the
+file never carries ``hidden_enc``: it carries ``amount``, ``primary_amount`` and ``shadow_amount``
+in clear, as files always have. Restore checks that they add up and seals the hidden part again
+for the new organization and the new line id. Every older file restores the same way.
 """
 
 from __future__ import annotations
@@ -20,9 +25,13 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 import app.models  # noqa: F401  (register every table)
 from app.api.deps import RequestContext
 from app.db.base import Base
+from app.models.enums import SplitMode
 from app.models.household import Household
+from app.services.hidden_amounts import open_hidden, seal, session_key
 
 FORMAT = "worthwise-backup-2"
+LINES = "transaction_line"
+NOT_ADDING_UP = "a transaction line's amounts don't add up"
 # in the order they can be restored (each table only links to tables above it, or to itself)
 TABLES = [
     "project", "account", "rule", "payee", "exchange_rate", "instrument", "budget", "category_budget",
@@ -67,6 +76,8 @@ async def dump(ctx: RequestContext) -> dict:
         rows = [dict(r._mapping) for r in (await ctx.db.execute(stmt))]
         if "id" in t.c:
             ids[name] = {r["id"] for r in rows}
+        if name == LINES:
+            rows = [_line_in_clear(ctx, r) for r in rows]
         tables[name] = [{k: _plain(v) for k, v in r.items()} for r in rows]
     return {
         "format": FORMAT,
@@ -75,6 +86,39 @@ async def dump(ctx: RequestContext) -> dict:
                       "fiscal_year_start_month": hh.fiscal_year_start_month, "lock_date": _plain(hh.lock_date)},
         "tables": tables,
     }
+
+
+def _line_in_clear(ctx: RequestContext, row: dict) -> dict:
+    """A line as the file carries it: the hidden part in clear, never the sealed blob."""
+    row = dict(row)
+    stored = row.pop("hidden_enc", None)
+    hidden = Decimal("0.0000")
+    if stored is not None:
+        hidden = open_hidden(session_key(ctx.db), row["id"], stored)
+    row["amount"] = row["primary_amount"] + hidden
+    row["shadow_amount"] = hidden
+    return row
+
+
+def _sealed_line(ctx: RequestContext, new: dict, row: dict) -> dict:
+    """Check a file's line adds up and seal its hidden part for the new line id."""
+    try:
+        primary = Decimal(str(row["primary_amount"]))
+        hidden = Decimal(str(row.get("shadow_amount") or 0))
+        full = Decimal(str(row["amount"])) if row.get("amount") is not None else primary + hidden
+    except (KeyError, ArithmeticError, ValueError):
+        raise RestoreError(NOT_ADDING_UP) from None
+    if not (primary.is_finite() and hidden.is_finite() and full.is_finite()):
+        raise RestoreError(NOT_ADDING_UP)
+    if hidden < 0 or primary < 0 or primary + hidden != full:
+        raise RestoreError(NOT_ADDING_UP)
+    try:
+        new["hidden_enc"] = seal(session_key(ctx.db), new["id"], hidden)
+    except ArithmeticError:
+        raise RestoreError(NOT_ADDING_UP) from None
+    if new["hidden_enc"] is not None and new.get("split_mode", SplitMode.none) is SplitMode.none:
+        raise RestoreError("a transaction line has a hidden part but no split")
+    return new
 
 
 async def erase(session, household_id: uuid.UUID) -> None:
@@ -196,6 +240,9 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 elif col.type.__class__.__name__ in ("JSON", "JSONB"):
                     v = _remap_json(v, idmap)
                 new[col.name] = _convert(col, v)
+            if not skip and name == LINES:
+                new.pop("hidden_enc", None)  # never taken from a file: sealed again below
+                new = _sealed_line(ctx, new, row)
             if not skip:
                 rows_out.append(new)
         if rows_out:

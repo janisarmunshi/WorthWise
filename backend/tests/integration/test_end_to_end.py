@@ -27,11 +27,12 @@ from app.db.base import Base
 from app.db.rls import all_rls_statements
 from app.models.account import Account
 from app.models.enums import EntryDirection, SplitMode
-from app.models.transaction import Transaction, TransactionLine
+from app.models.transaction import Transaction
 from app.models.user import AppUser
-from app.schemas.transaction import TransactionRead
-from app.services.ledger import compute_split
+from app.schemas.transaction import TransactionLineInput, TransactionRead
+from app.services.hidden_amounts import attach_key, session_key
 from app.services.provisioning import create_household
+from app.services.txn_lifecycle import build_lines
 
 TEST_DB_URL = os.getenv("WW_TEST_DATABASE_URL")
 
@@ -111,7 +112,6 @@ async def test_full_flow_split_and_redaction(engine):
         await s.flush()
 
         amount = Decimal("100000")  # salary of 1,00,000; 70k on-book, 30k shadow
-        split = compute_split(amount, mode=SplitMode.percent, percent=Decimal("70"))
         txn = Transaction(
             household_id=household_id,
             project_id=project.id,
@@ -120,24 +120,16 @@ async def test_full_flow_split_and_redaction(engine):
             description="June salary",
             entered_by=owner_id,
         )
-        txn.lines.append(
-            TransactionLine(
-                account_id=bank,
-                direction=EntryDirection.debit,
-                amount=amount,
-                split_mode=SplitMode.percent,
-                primary_amount=split.primary_amount,
-                shadow_amount=split.shadow_amount,
-            )
-        )
-        txn.lines.append(
-            TransactionLine(
-                account_id=salary,
-                direction=EntryDirection.credit,
-                amount=amount,
-                split_mode=SplitMode.percent,
-                primary_amount=split.primary_amount,
-                shadow_amount=split.shadow_amount,
+        await attach_key(s, household_id)
+        split = {"amount": amount, "split_mode": SplitMode.percent, "split_percent": Decimal("70")}
+        debit, credit = EntryDirection.debit, EntryDirection.credit
+        txn.lines.extend(
+            build_lines(
+                [
+                    TransactionLineInput(account_id=bank, direction=debit, **split),
+                    TransactionLineInput(account_id=salary, direction=credit, **split),
+                ],
+                session_key(s),
             )
         )
         s.add(txn)
@@ -147,6 +139,7 @@ async def test_full_flow_split_and_redaction(engine):
     # --- read back and verify redaction both ways ---
     async with Session() as s, s.begin():
         await set_rls_context(s, household_id=str(household_id), user_id=str(owner_id))
+        await attach_key(s, household_id)
         loaded = (
             await s.execute(
                 Transaction.__table__.select().where(Transaction.id == txn_id)

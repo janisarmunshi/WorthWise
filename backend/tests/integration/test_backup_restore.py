@@ -213,3 +213,89 @@ async def test_backup_from_before_stopped_email_restores(env):
         n = (await s.execute(select(Lending).where(Lending.person == who, Lending.id != uuid.UUID(ln["id"])))).scalar_one()
     assert n.stopped_email is None and n.stopped_at is not None
     assert (await client.get(f"{API}/lendings/{n.id}", headers=o2)).json()["stopped"] is True
+
+
+async def _split_books(client, sys_sessions):
+    from tests.integration.test_hidden_at_rest_storage import split_book
+
+    h, b = await split_book(client, sys_sessions, currency="INR")
+    split = {"split_mode": "percent", "split_percent": "70"}
+    r = await client.post(f"{API}/transactions", headers=h, json={
+        "project_id": b["project"], "date": "2026-11-03", "currency": "INR", "status": "posted",
+        "description": "Split entry", "lines": [
+            {"account_id": b["expense"], "direction": "debit", "amount": "100", **split},
+            {"account_id": b["cash"], "direction": "credit", "amount": "100", **split}]})
+    assert r.status_code == 201, r.text
+    return h
+
+
+async def _restored_split_figures(client, h) -> list[tuple]:
+    from decimal import Decimal
+
+    txns = (await client.get(f"{API}/transactions", headers=h)).json()
+    [t] = [t for t in txns if t.get("description") == "Split entry"]
+    return [(Decimal(str(ln["amount"])), Decimal(str(ln["primary_amount"])), Decimal(str(ln["shadow_amount"])),
+             ln["split_mode"]) for ln in t["lines"]]
+
+
+async def _restore(client, content) -> tuple[dict, object]:
+    from tests.integration.helpers import make_org
+
+    o2, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=o2, files={"file": ("b.json", content, "application/json")})
+    return o2, r
+
+
+async def test_split_lines_survive_backup_and_restore(env):
+    from decimal import Decimal
+
+    client, sys_sessions, _ = env
+    own = await _split_books(client, sys_sessions)
+    raw = (await client.get(f"{API}/export/data", headers=own)).content
+    data = json.loads(raw)
+    assert data["format"] == "worthwise-backup-2"
+    lines = data["tables"]["transaction_line"]
+    assert len(lines) == 2 and b"hidden_enc" not in raw and b"enc1:" not in raw
+    for ln in lines:
+        assert ln["shadow_amount"] == "30.0000" and ln["amount"] == "100.0000" and ln["primary_amount"] == "70.0000"
+
+    o2, r = await _restore(client, raw)
+    assert r.status_code == 200, r.text
+    want = [(Decimal("100"), Decimal("70"), Decimal("30"), "percent")] * 2
+    assert await _restored_split_figures(client, o2) == want
+
+
+async def test_restore_old_file_with_split_lines(env):
+    """A file written before the hidden part was encrypted (the same fields, by hand) restores the same way."""
+    from decimal import Decimal
+
+    client, sys_sessions, _ = env
+    own = await _split_books(client, sys_sessions)
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    for ln in data["tables"]["transaction_line"]:  # an old file wrote the numbers, unquoted or quoted
+        ln["amount"], ln["primary_amount"], ln["shadow_amount"] = "100", "70", "30.0000"
+    o2, r = await _restore(client, json.dumps(data).encode())
+    assert r.status_code == 200, r.text
+    assert await _restored_split_figures(client, o2) == [(Decimal("100"), Decimal("70"), Decimal("30"), "percent")] * 2
+
+    # a file without shadow_amount at all reads as nothing hidden
+    for ln in data["tables"]["transaction_line"]:
+        ln.pop("shadow_amount")
+        ln["amount"] = ln["primary_amount"] = "100"
+        ln["split_mode"] = "none"
+    o3, r = await _restore(client, json.dumps(data).encode())
+    assert r.status_code == 200, r.text
+    assert await _restored_split_figures(client, o3) == [(Decimal("100"), Decimal("100"), Decimal("0"), "none")] * 2
+
+
+async def test_restore_refuses_lines_that_dont_add_up(env):
+    client, sys_sessions, _ = env
+    own = await _split_books(client, sys_sessions)
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    data["tables"]["transaction_line"][0]["amount"] = "123.4567"
+    o2, r = await _restore(client, json.dumps(data).encode())
+    assert r.status_code == 400, r.text
+    detail = r.json()["detail"]
+    assert "don't add up" in detail
+    assert not any(ch.isdigit() for ch in detail)
+    assert (await client.get(f"{API}/restore/possible", headers=o2)).json() == {"possible": True}
