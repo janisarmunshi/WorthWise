@@ -10,18 +10,19 @@ from __future__ import annotations
 
 import binascii
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import false, select, true
+from sqlalchemy import Select, false, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.core.crypto import decrypt_field, encrypt_field, unwrap_dek
 from app.models.household import Household
-from app.models.transaction import Transaction
+from app.models.transaction import Transaction, TransactionLine
 
 if TYPE_CHECKING:
     from app.services.balances import BalanceView
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 PREFIX = "enc1:"
 KEY_INFO = "ww_line_key"
 _QUANT = Decimal("0.0001")
+_ZERO = Decimal("0.0000")
+_CHUNK = 5000  # bound parameters per query stay well under the driver's limit
 
 
 class HiddenAmountError(RuntimeError):
@@ -101,3 +104,66 @@ def full_lines(view: BalanceView | None):
     if not ids:
         return false()
     return Transaction.project_id.in_(ids)
+
+
+def sees_no_hidden(view: BalanceView | None) -> bool:
+    """True when ``full_lines(view)`` is ``false()``: no hidden part counts for this caller."""
+    ids = None if view is None else view.full_amount_project_ids
+    return ids is not None and not ids
+
+
+async def hidden_sums(
+    db: AsyncSession, keyed: Select, *, view: BalanceView | None
+) -> dict[tuple, Decimal]:
+    """The raw (unsigned) hidden parts the caller may see, summed per tuple of ``keyed``'s columns.
+
+    ``keyed`` selects the group-key columns only, with its joins (``Transaction`` included) and
+    where-clause, no grouping. Key values come in the order of ``keyed``'s selected columns.
+    Callers apply direction or sign themselves.
+    """
+    if sees_no_hidden(view):
+        return {}
+    width = len(keyed.selected_columns)
+    stmt = keyed.add_columns(TransactionLine.id, TransactionLine.hidden_enc).where(
+        TransactionLine.hidden_enc.is_not(None), full_lines(view)
+    )
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        return {}
+    key = session_key(db)
+    out: dict[tuple, Decimal] = {}
+    for row in rows:
+        group = tuple(row[:width])
+        out[group] = out.get(group, _ZERO) + open_hidden(key, row[width], row[width + 1])
+    return out
+
+
+async def hidden_for_lines(
+    db: AsyncSession, line_ids: Iterable[uuid.UUID], *, view: BalanceView | None
+) -> dict[uuid.UUID, Decimal]:
+    """``{line_id: hidden part}`` for the given lines whose full amount the caller sees.
+
+    Lines without a hidden part, or in a project where the caller sees primary amounts only, are
+    left out.
+    """
+    if sees_no_hidden(view):
+        return {}
+    ids = list(dict.fromkeys(line_ids))
+    out: dict[uuid.UUID, Decimal] = {}
+    key: LineKey | None = None
+    for start in range(0, len(ids), _CHUNK):
+        rows = (
+            await db.execute(
+                select(TransactionLine.id, TransactionLine.hidden_enc)
+                .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+                .where(
+                    TransactionLine.id.in_(ids[start : start + _CHUNK]),
+                    TransactionLine.hidden_enc.is_not(None),
+                    full_lines(view),
+                )
+            )
+        ).all()
+        for line_id, stored in rows:
+            key = key or session_key(db)
+            out[line_id] = open_hidden(key, line_id, stored)
+    return out

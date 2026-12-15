@@ -18,7 +18,13 @@ from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_permission
 from app.models.account import Account
-from app.models.enums import AccountType, EntryDirection, NormalBalance, SplitMode, TransactionStatus
+from app.models.enums import (
+    AccountType,
+    EntryDirection,
+    NormalBalance,
+    SplitMode,
+    TransactionStatus,
+)
 from app.models.payee import Payee
 from app.models.project import Project
 from app.models.rule import Rule
@@ -31,6 +37,7 @@ from app.schemas.import_transactions import (
 )
 from app.services.currencies import assert_known_currency
 from app.services.headings import heading_detail, heading_ids
+from app.services.hidden_amounts import open_hidden, session_key
 from app.services.import_csv import ImportError_, ImportRow, parse_csv
 from app.services.import_statements import detect_format, parse_ofx, parse_qif
 from app.services.ledger import compute_split
@@ -43,7 +50,9 @@ from app.services.txn_lifecycle import assert_account_currencies
 router = APIRouter(tags=["import"])
 
 
-async def _resolve_payee_and_category(ctx: RequestContext, payee_name: str) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+async def _resolve_payee_and_category(
+    ctx: RequestContext, payee_name: str
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
     """Look up (or note as new) a payee, then run rules against it to suggest a category account."""
     rules_result = await ctx.db.execute(
         select(Rule).where(Rule.household_id == ctx.household_id, Rule.is_active.is_(True))
@@ -55,7 +64,9 @@ async def _resolve_payee_and_category(ctx: RequestContext, payee_name: str) -> t
     )
     payee = payee_result.scalar_one_or_none()
 
-    draft = {"payee_name": payee_name, "account_id": None, "category_account_id": None, "notes": None}
+    draft = {
+        "payee_name": payee_name, "account_id": None, "category_account_id": None, "notes": None
+    }
     resolved = apply_rules(draft, rules)
     return (payee.id if payee else None), resolved.get("category_account_id")
 
@@ -80,7 +91,14 @@ async def _mark_duplicates(
     if not rows:
         return []
     found = await ctx.db.execute(
-        select(Transaction.date, Transaction.reference_no, TransactionLine.direction, TransactionLine.amount)
+        select(
+            Transaction.date,
+            Transaction.reference_no,
+            TransactionLine.direction,
+            TransactionLine.id,
+            TransactionLine.primary_amount,
+            TransactionLine.hidden_enc,
+        )
         .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
         .where(
             Transaction.household_id == ctx.household_id,
@@ -91,7 +109,14 @@ async def _mark_duplicates(
             Transaction.date <= max(r.date for r in rows),
         )
     )
-    existing = list(found.all())
+    # the full amount, as the bank statement shows it (the check has always compared full amounts)
+    key = None
+    existing = []
+    for day, ref, direction, line_id, primary, stored in found.all():
+        if stored is not None:
+            key = key or session_key(ctx.db)
+            primary += open_hidden(key, line_id, stored)
+        existing.append((day, ref, direction, primary))
     refs = {ref for _d, ref, _dir, _amt in existing if ref}
     pool: Counter = Counter((d, direction, amt) for d, _ref, direction, amt in existing)
     seen_refs: set[str] = set()
@@ -134,11 +159,15 @@ async def preview_import(
     kind = detect_format(file.filename, content) if file_format == "auto" else file_format
     source = (
         await ctx.db.execute(
-            select(Account).where(Account.id == source_account_id, Account.household_id == ctx.household_id)
+            select(Account).where(
+                Account.id == source_account_id, Account.household_id == ctx.household_id
+            )
         )
     ).scalar_one_or_none()
     if source is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid source account")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="invalid source account"
+        )
     try:
         if kind == "ofx":
             parsed_rows = parse_ofx(content)
@@ -165,7 +194,7 @@ async def preview_import(
     duplicates = await _mark_duplicates(ctx, source, parsed_rows)
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     preview_rows = []
-    for row, is_duplicate in zip(parsed_rows, duplicates):
+    for row, is_duplicate in zip(parsed_rows, duplicates, strict=True):
         _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name)
         if category_account_id is not None and uuid.UUID(str(category_account_id)) in headings:
             category_account_id = None  # a rule pointing at a heading must not be suggested
@@ -223,7 +252,10 @@ async def confirm_import(
 
     source_account = accounts_by_id[payload.source_account_id]
     if source_account.type not in (AccountType.asset, AccountType.liability):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="source_account_id must be an asset or liability account")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="source_account_id must be an asset or liability account",
+        )
 
     # Validate every row before writing anything.
     lock_date = await get_lock_date(ctx.db, household_id=ctx.household_id)
@@ -237,7 +269,9 @@ async def confirm_import(
             )
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     if source_account.id in headings:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=heading_detail(source_account))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=heading_detail(source_account)
+        )
     on_heading = [
         (i, accounts_by_id[r.account_id])
         for i, r in enumerate(payload.rows, start=1)
@@ -257,7 +291,8 @@ async def confirm_import(
         book = await load_rate_book(ctx.db, ctx.household_id)
         rates = [book.lookup(currency, project.base_currency, r.date) for r in payload.rows]
         missing_rows = [
-            (i, r.date) for i, (r, rate) in enumerate(zip(payload.rows, rates), start=1)
+            (i, r.date)
+            for i, (r, rate) in enumerate(zip(payload.rows, rates, strict=True), start=1)
             if rate is None
         ]
         if missing_rows:
@@ -268,7 +303,7 @@ async def confirm_import(
             )
 
     created: list[Transaction] = []
-    for row, project_rate in zip(payload.rows, rates):
+    for row, project_rate in zip(payload.rows, rates, strict=True):
         category_account = accounts_by_id[row.account_id]
 
         # A positive amount is money in (source account debited if asset, credited if liability);
@@ -280,11 +315,17 @@ async def confirm_import(
             source_direction = EntryDirection.debit if money_in else EntryDirection.credit
         else:
             source_direction = EntryDirection.credit if money_in else EntryDirection.debit
-        category_direction = EntryDirection.credit if source_direction is EntryDirection.debit else EntryDirection.debit
+        category_direction = (
+            EntryDirection.credit
+            if source_direction is EntryDirection.debit
+            else EntryDirection.debit
+        )
 
         # Ensure a payee row exists so future rule-matching/renaming has a stable id to work with.
         payee_result = await ctx.db.execute(
-            select(Payee).where(Payee.household_id == ctx.household_id, Payee.name == row.payee_name)
+            select(Payee).where(
+                Payee.household_id == ctx.household_id, Payee.name == row.payee_name
+            )
         )
         payee = payee_result.scalar_one_or_none()
         if payee is None:

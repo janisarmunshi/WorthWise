@@ -1,13 +1,15 @@
 """Per-account ledger: posted entries with a running balance, in the caller's visible amounts.
 
-Every figure (opening, each entry, running balance, totals, closing) is derived from the same
-``visible_amount`` the chart balances use, so a restricted caller can never subtract their way to
-a hidden shadow figure. ``restricted`` only says a hidden part exists.
+Every figure (opening, each entry, running balance, totals, closing) is built from the same
+visible amounts the chart balances use (primary amounts in SQL, plus the decrypted hidden parts of
+lines whose full amount the caller sees), so a restricted caller can never subtract their way to a
+hidden figure. ``restricted`` only says the caller sees primary amounts on that project.
 """
 
 from __future__ import annotations
 
 import uuid
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -21,7 +23,8 @@ from app.models.enums import EntryDirection, NormalBalance, TransactionStatus
 from app.models.payee import Payee
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.ledger import LedgerEntry
-from app.services.balances import BalanceView, is_restricted, view_conditions, visible_amount
+from app.services.balances import BalanceView, is_restricted, view_conditions
+from app.services.hidden_amounts import full_lines, open_hidden, sees_no_hidden, session_key
 
 ZERO = Decimal("0")
 
@@ -39,6 +42,49 @@ def descendant_ids(accounts: list[Account], root_id: uuid.UUID) -> set[uuid.UUID
         if current not in out:
             out.add(current)
             stack.extend(children.get(current, []))
+    return out
+
+
+async def _hidden_lines(db: AsyncSession, joined, base: list, date_from, date_to, view):
+    """``[(order key, date, is debit, sign, hidden part)]`` in ledger order, for every line the
+    opening or the range covers whose full amount the caller sees. The sign turns a part into
+    movement on the line's own account in its normal direction."""
+    if sees_no_hidden(view):
+        return []
+    conditions = [*base, TransactionLine.hidden_enc.is_not(None), full_lines(view)]
+    if date_to is not None:
+        before = Transaction.date < date_from if date_from is not None else None
+        in_or_before = Transaction.date <= date_to
+        conditions.append(in_or_before if before is None else (before | in_or_before))
+    order = (
+        Transaction.date,
+        Transaction.created_at,
+        Transaction.id,
+        TransactionLine.sort_order,
+        TransactionLine.id,
+    )
+    rows = (
+        await db.execute(
+            joined(
+                select(
+                    *order,
+                    TransactionLine.direction,
+                    Account.normal_balance,
+                    TransactionLine.hidden_enc,
+                )
+            )
+            .where(*conditions)
+            .order_by(*order)
+        )
+    ).all()
+    if not rows:
+        return []
+    key = session_key(db)
+    out = []
+    for r in rows:
+        is_debit = r[5] is EntryDirection.debit
+        sign = 1 if is_debit == (r[6] is NormalBalance.debit) else -1
+        out.append((tuple(r[:5]), r[0], is_debit, sign, open_hidden(key, r[4], r[7])))
     return out
 
 
@@ -67,10 +113,11 @@ async def account_ledger(
     limit: int | None = None,
     offset: int = 0,
 ) -> LedgerData:
-    amount = visible_amount(view)
+    amount = TransactionLine.primary_amount
     debit_side = TransactionLine.direction == EntryDirection.debit
     # Movement on the line's own account in its normal direction.
-    signed = case((debit_side == (Account.normal_balance == NormalBalance.debit), amount), else_=-amount)
+    natural = debit_side == (Account.normal_balance == NormalBalance.debit)
+    signed = case((natural, amount), else_=-amount)
 
     base = [
         Transaction.household_id == household_id,
@@ -127,6 +174,29 @@ async def account_ledger(
         )
     ).one()
 
+    # Hidden parts the caller may see, in ledger order: added to the opening, the totals, each
+    # entry and the running balance on top of the primary-only SQL figures.
+    sql_opening = opening
+    hidden_opening = ZERO
+    in_range_keys: list[tuple] = []  # sorted: fetched in ledger order
+    prefix = [ZERO]  # prefix[i]: signed hidden movement of the first i in-range hidden lines
+    own_hidden: dict[uuid.UUID, Decimal] = {}
+    for key, day, is_debit, sign, value in await _hidden_lines(
+        db, joined, base, date_from, date_to, view
+    ):
+        if date_from is not None and day < date_from:
+            hidden_opening += sign * value
+            continue
+        in_range_keys.append(key)
+        prefix.append(prefix[-1] + sign * value)
+        own_hidden[key[-1]] = value
+        if is_debit:
+            total_debit += value
+        else:
+            total_credit += value
+        movement += sign * value
+    opening = sql_opening + hidden_opening
+
     other = aliased(TransactionLine)
     other_acc = aliased(Account)
     others = (
@@ -166,12 +236,14 @@ async def account_ledger(
                 others.c.names,
                 case((debit_side, amount), else_=0),
                 case((debit_side, 0), else_=amount),
-                func.sum(signed).over(order_by=order) + opening,
+                func.sum(signed).over(order_by=order) + sql_opening,
                 Transaction.reversal_of_id.is_not(None),
                 Transaction.replaces_id.is_not(None),
                 Transaction.is_opening,
                 is_restricted(view),
                 Transaction.currency,
+                *order,
+                TransactionLine.direction,
             )
         )
         .outerjoin(Payee, Payee.id == Transaction.payee_id)
@@ -183,28 +255,38 @@ async def account_ledger(
     if limit is not None:
         stmt = stmt.limit(limit)
 
-    entries = [
-        LedgerEntry(
-            transaction_id=r[0],
-            date=r[1],
-            project_id=r[2],
-            description=r[3],
-            payee_name=r[4],
-            reference_no=r[5],
-            account_id=r[6],
-            account_name=r[7],
-            other_accounts="Split" if r[8] > 1 else (r[9] or ""),
-            debit=r[10],
-            credit=r[11],
-            balance=None if mixed else r[12],
-            currency=r[17],
-            is_reversal=r[13],
-            is_replacement=r[14],
-            is_opening=r[15],
-            restricted=r[16],
+    entries = []
+    for r in (await db.execute(stmt)).all():
+        key = tuple(r[18:23])
+        debit, credit = r[10], r[11]
+        extra = own_hidden.get(key[-1])
+        if extra is not None:
+            if r[23] is EntryDirection.debit:
+                debit += extra
+            else:
+                credit += extra
+        balance = r[12] + hidden_opening + prefix[bisect_right(in_range_keys, key)]
+        entries.append(
+            LedgerEntry(
+                transaction_id=r[0],
+                date=r[1],
+                project_id=r[2],
+                description=r[3],
+                payee_name=r[4],
+                reference_no=r[5],
+                account_id=r[6],
+                account_name=r[7],
+                other_accounts="Split" if r[8] > 1 else (r[9] or ""),
+                debit=debit,
+                credit=credit,
+                balance=None if mixed else balance,
+                currency=r[17],
+                is_reversal=r[13],
+                is_replacement=r[14],
+                is_opening=r[15],
+                restricted=r[16],
+            )
         )
-        for r in (await db.execute(stmt)).all()
-    ]
     # amounts in different currencies are never added: no totals, no running balance
     return LedgerData(
         opening_balance=None if mixed else opening,

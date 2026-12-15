@@ -20,7 +20,7 @@ from app.schemas.report import (
     FxDifferenceReport,
     FxDifferenceRow,
 )
-from app.services.balances import visible_amount
+from app.services.hidden_amounts import hidden_for_lines
 from app.services.ledger_view import descendant_ids
 from app.services.reporting.context import Col, ReportContext, clean
 from app.services.reporting.query import has_line_on, ledger_rows, posted_conditions
@@ -87,7 +87,6 @@ def _payee_condition(key: str):
 async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
     _name_currency(rc, f)
     ids = _account_ids(rc, f)
-    amount = visible_amount(rc.view)
     types = {a.id: a.type for a in rc.accounts}
     names = {a.id: a.name for a in rc.accounts}
     projects = {p.id: p for p in rc.projects}
@@ -117,7 +116,9 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
         select(
             Transaction.id, Transaction.date, Transaction.project_id, Transaction.description,
             func.coalesce(Payee.name, Transaction.counterparty), TransactionLine.account_id,
-            Transaction.currency, Transaction.project_rate, TransactionLine.direction, amount,
+            Transaction.currency, Transaction.project_rate, TransactionLine.direction,
+            TransactionLine.primary_amount, TransactionLine.id,
+            TransactionLine.hidden_enc.is_not(None),
         )
         .select_from(TransactionLine)
         .join(Transaction, Transaction.id == TransactionLine.transaction_id)
@@ -129,11 +130,16 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
         )
     )
 
+    lines = (await rc.ctx.db.execute(stmt)).all()
+    hidden = await hidden_for_lines(
+        rc.ctx.db, [r[10] for r in lines if r[11]], view=rc.view
+    )
     found = []
     subtotals: dict[str, Decimal] = {}
     total = ZERO
     for (txn_id, day, project_id, description, payee, account_id, currency, rate, direction,
-         line_amount) in (await rc.ctx.db.execute(stmt)).all():
+         primary, line_id, _split) in lines:
+        line_amount = primary + hidden.get(line_id, ZERO)
         debit = direction is EntryDirection.debit
         debit_type = types[account_id] in DEBIT_TYPES
         value = line_amount if debit == debit_type else -line_amount

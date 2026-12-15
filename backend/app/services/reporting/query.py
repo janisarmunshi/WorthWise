@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Collection
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +15,8 @@ from app.models.account import Account
 from app.models.enums import AccountType, EntryDirection, TransactionStatus
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
-from app.services.balances import BalanceView, view_conditions, visible_amount
+from app.services.balances import BalanceView, view_conditions
+from app.services.hidden_amounts import hidden_sums
 from app.services.reporting.values import LedgerRow
 
 
@@ -61,7 +63,7 @@ async def ledger_rows(
 
     ``cash_account_ids`` restricts to the *other* lines of transactions that touch cash.
     """
-    amount = visible_amount(view)
+    amount = TransactionLine.primary_amount
     on_natural = (TransactionLine.direction == EntryDirection.debit) == (
         Account.type.in_([AccountType.asset, AccountType.expense])
     )
@@ -91,17 +93,29 @@ async def ledger_rows(
         conditions.append(has_line_on(cash_account_ids))
         conditions.append(TransactionLine.account_id.not_in(cash_account_ids))
 
-    stmt = (
-        select(*group, signed)
-        .select_from(TransactionLine)
-        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-        .join(Project, Project.id == Transaction.project_id)
-        .join(Account, Account.id == TransactionLine.account_id)
-        .where(*conditions)
-        .group_by(*group)
-    )
+    def joined(stmt):
+        return (
+            stmt.select_from(TransactionLine)
+            .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+            .join(Project, Project.id == Transaction.project_id)
+            .join(Account, Account.id == TransactionLine.account_id)
+            .where(*conditions)
+        )
+
+    sums = {
+        tuple(r[:-1]): r[-1]
+        for r in (await db.execute(joined(select(*group, signed)).group_by(*group))).all()
+    }
+    # the hidden parts the caller may see, signed per group like the primary sum
+    for key, hidden in (await hidden_sums(db, joined(select(*group)), view=view)).items():
+        direction, account_type = key[6], key[7]
+        natural = (direction is EntryDirection.debit) == (
+            account_type in (AccountType.asset, AccountType.expense)
+        )
+        sums[key] = sums.get(key, Decimal("0")) + (hidden if natural else -hidden)
+
     rows = []
-    for r in (await db.execute(stmt)).all():
+    for r, total in sums.items():
         account_id, project_id, currency, project_currency, day, rate = r[:6]
         rows.append(
             LedgerRow(
@@ -111,7 +125,7 @@ async def ledger_rows(
                 project_currency=project_currency,
                 date=day,
                 project_rate=rate,
-                amount=r[-1],
+                amount=total,
                 payee_key=payee_key(r[8], r[9]) if by_payee else None,
             )
         )

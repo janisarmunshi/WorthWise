@@ -14,12 +14,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import case, false, func, select
+from sqlalchemy import false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.enums import EntryDirection, NormalBalance, TransactionStatus
 from app.models.transaction import Transaction, TransactionLine
+from app.services.hidden_amounts import hidden_sums
 
 
 @dataclass(frozen=True)
@@ -27,21 +28,36 @@ class BalanceView:
     """What a caller may see. ``None`` means unrestricted on that axis.
 
     ``project_ids``: projects whose lines count (``None`` = all). ``full_amount_project_ids``:
-    projects where the full ``amount`` counts; elsewhere only ``primary_amount`` (``None`` = full
-    amounts everywhere).
+    projects where the full amount (primary plus the decrypted hidden part) counts; elsewhere only
+    ``primary_amount`` (``None`` = full amounts everywhere).
     """
 
     project_ids: frozenset[uuid.UUID] | None = None
     full_amount_project_ids: frozenset[uuid.UUID] | None = None
 
 
-def visible_amount(view: BalanceView | None):
-    if view is None or view.full_amount_project_ids is None:
-        return TransactionLine.amount
-    return case(
-        (Transaction.project_id.in_(view.full_amount_project_ids), TransactionLine.amount),
-        else_=TransactionLine.primary_amount,
+async def _visible_sums(
+    db: AsyncSession, keys: list, conditions: list, view: BalanceView | None
+) -> dict[tuple, Decimal]:
+    """``{key values: sum of visible amounts}`` of lines joined to their transaction.
+
+    Primary amounts are summed in SQL; the hidden parts the caller may see are added on top.
+    """
+    stmt = (
+        select(*keys, func.sum(TransactionLine.primary_amount))
+        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+        .where(*conditions)
+        .group_by(*keys)
     )
+    out = {tuple(row[:-1]): row[-1] or Decimal("0") for row in (await db.execute(stmt)).all()}
+    keyed = (
+        select(*keys)
+        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+        .where(*conditions)
+    )
+    for key, hidden in (await hidden_sums(db, keyed, view=view)).items():
+        out[key] = out.get(key, Decimal("0")) + hidden
+    return out
 
 
 def is_restricted(view: BalanceView | None):
@@ -105,27 +121,21 @@ async def compute_account_balances(
     if not account_ids:
         return {}
 
-    stmt = (
-        select(
-            TransactionLine.account_id,
-            TransactionLine.direction,
-            func.sum(visible_amount(view)),
-        )
-        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-        .where(
+    sums = await _visible_sums(
+        db,
+        [TransactionLine.account_id, TransactionLine.direction],
+        [
             Transaction.household_id == household_id,
             Transaction.status == TransactionStatus.posted,
             Transaction.deleted_at.is_(None),
             TransactionLine.account_id.in_(account_ids),
             *view_conditions(view),
-        )
-        .group_by(TransactionLine.account_id, TransactionLine.direction)
+        ],
+        view,
     )
-    result = await db.execute(stmt)
-
     net_by_account: dict[uuid.UUID, dict[EntryDirection, Decimal]] = {}
-    for account_id, direction, total in result.all():
-        net_by_account.setdefault(account_id, {})[direction] = total or Decimal("0")
+    for (account_id, direction), total in sums.items():
+        net_by_account.setdefault(account_id, {})[direction] = total
 
     balances: dict[uuid.UUID, Decimal] = {}
     for account in accounts:
@@ -149,26 +159,21 @@ async def compute_balances_by_currency(
     accounts = {a.id: a for a in accounts}
     if not accounts:
         return {}
-    stmt = (
-        select(
-            TransactionLine.account_id,
-            Transaction.currency,
-            TransactionLine.direction,
-            func.sum(visible_amount(view)),
-        )
-        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-        .where(
+    totals = await _visible_sums(
+        db,
+        [TransactionLine.account_id, Transaction.currency, TransactionLine.direction],
+        [
             Transaction.household_id == household_id,
             Transaction.status == TransactionStatus.posted,
             Transaction.deleted_at.is_(None),
             TransactionLine.account_id.in_(list(accounts)),
             *view_conditions(view),
-        )
-        .group_by(TransactionLine.account_id, Transaction.currency, TransactionLine.direction)
+        ],
+        view,
     )
     sums: dict[tuple[uuid.UUID, str], dict[EntryDirection, Decimal]] = {}
-    for account_id, currency, direction, total in (await db.execute(stmt)).all():
-        sums.setdefault((account_id, currency), {})[direction] = total or Decimal("0")
+    for (account_id, currency, direction), total in totals.items():
+        sums.setdefault((account_id, currency), {})[direction] = total
     out: dict[uuid.UUID, dict[str, Decimal]] = {}
     for (account_id, currency), by_direction in sums.items():
         out.setdefault(account_id, {})[currency] = _net_for_account(
@@ -213,23 +218,17 @@ async def compute_account_activity(
     if project_id is not None:
         conditions.append(Transaction.project_id == project_id)
 
-    stmt = (
-        select(
-            TransactionLine.account_id,
-            TransactionLine.direction,
-            func.sum(visible_amount(view)),
-        )
-        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-        .where(*conditions)
-        .group_by(TransactionLine.account_id, TransactionLine.direction)
+    sums = await _visible_sums(
+        db, [TransactionLine.account_id, TransactionLine.direction], conditions, view
     )
-    result = await db.execute(stmt)
-
     net_by_account: dict[uuid.UUID, dict[EntryDirection, Decimal]] = {}
-    for account_id, direction, total in result.all():
-        net_by_account.setdefault(account_id, {})[direction] = total or Decimal("0")
+    for (account_id, direction), total in sums.items():
+        net_by_account.setdefault(account_id, {})[direction] = total
 
-    return {account.id: _net_for_account(account, net_by_account.get(account.id, {})) for account in accounts}
+    return {
+        account.id: _net_for_account(account, net_by_account.get(account.id, {}))
+        for account in accounts
+    }
 
 
 async def compute_balances_as_of(
@@ -245,7 +244,8 @@ async def compute_balances_as_of(
     per sampled date).
     """
     accounts = list(accounts)
-    activity = await compute_account_activity(db, household_id=household_id, accounts=accounts, date_to=as_of, view=view
+    activity = await compute_account_activity(
+        db, household_id=household_id, accounts=accounts, date_to=as_of, view=view
     )
     return {a.id: activity.get(a.id, Decimal("0")) for a in accounts}
 
@@ -266,24 +266,20 @@ async def compute_opening_amounts(
     accounts = [a for a in accounts if a.id != equity_account_id]
     if not accounts:
         return {}
-    stmt = (
-        select(
-            TransactionLine.account_id,
-            TransactionLine.direction,
-            func.sum(visible_amount(view)),
-        )
-        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-        .where(
+    totals = await _visible_sums(
+        db,
+        [TransactionLine.account_id, TransactionLine.direction],
+        [
             Transaction.household_id == household_id,
             Transaction.is_opening.is_(True),
             Transaction.status == TransactionStatus.posted,
             Transaction.deleted_at.is_(None),
             TransactionLine.account_id.in_([a.id for a in accounts]),
             *view_conditions(view),
-        )
-        .group_by(TransactionLine.account_id, TransactionLine.direction)
+        ],
+        view,
     )
     sums: dict[uuid.UUID, dict[EntryDirection, Decimal]] = {}
-    for account_id, direction, total in (await db.execute(stmt)).all():
-        sums.setdefault(account_id, {})[direction] = total or Decimal("0")
+    for (account_id, direction), total in totals.items():
+        sums.setdefault(account_id, {})[direction] = total
     return {a.id: _net_for_account(a, sums.get(a.id, {})) for a in accounts}

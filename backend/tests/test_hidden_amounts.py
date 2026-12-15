@@ -114,3 +114,38 @@ async def test_attach_key_drops_a_stale_key():
     db = _Db()
     await attach_key(db, uuid.uuid4())
     assert KEY_INFO not in db.info
+
+
+@pytest.mark.parametrize("name", ["amount", "shadow_amount"])
+def test_amount_properties_are_not_columns(name):
+    """``TransactionLine.amount == x`` must not quietly become ``WHERE false``."""
+    from app.models.transaction import TransactionLine
+
+    with pytest.raises(AttributeError, match="not a column; use primary_amount / hidden_enc"):
+        getattr(TransactionLine, name)
+
+
+def test_amount_properties_still_work_on_a_line():
+    from app.models.transaction import TransactionLine
+
+    line = TransactionLine(id=uuid.uuid4(), primary_amount=D("70.0000"), hidden_enc=None)
+    assert line.shadow_amount == D("0.0000")
+    assert line.amount == D("70.0000")
+
+
+def test_migration_0027_keeps_its_own_copy_of_the_format():
+    """A later change to the app helper cannot change what revision 0027 writes or reads."""
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "migrations" / "versions" / "0027_hidden_amounts_at_rest.py"
+    source = path.read_text(encoding="utf-8")
+    assert "app.services.hidden_amounts import" not in source
+    spec = importlib.util.spec_from_file_location("_rev_0027", path)
+    rev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rev)
+    k, lid = _key(), uuid.uuid4()
+    stored = rev._seal((k.household_id, k.dek), lid, D("30"))
+    assert stored.startswith("enc1:")
+    assert open_hidden(k, lid, stored) == D("30.0000")  # same format as the app
+    assert rev._open((k.household_id, k.dek), lid, seal(k, lid, D("12.5"))) == D("12.5000")

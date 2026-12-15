@@ -18,16 +18,25 @@ from app.models.account import Account
 from app.models.enums import EntryDirection, NormalBalance, TransactionStatus
 from app.models.reconciliation import Reconciliation
 from app.models.transaction import Transaction, TransactionLine
+from app.services.hidden_amounts import hidden_sums
+
+
+def _own_side(account: Account) -> EntryDirection:
+    if account.normal_balance is NormalBalance.debit:
+        return EntryDirection.debit
+    return EntryDirection.credit
 
 
 def signed(account: Account, direction: EntryDirection, amount: Decimal) -> Decimal:
-    own = EntryDirection.debit if account.normal_balance is NormalBalance.debit else EntryDirection.credit
+    own = _own_side(account)
     return amount if direction is own else -amount
 
 
 def _signed_sql(account: Account):
-    own = EntryDirection.debit if account.normal_balance is NormalBalance.debit else EntryDirection.credit
-    return case((TransactionLine.direction == own, TransactionLine.amount), else_=-TransactionLine.amount)
+    """The primary amount signed to the account's side; hidden parts are added separately."""
+    own = _own_side(account)
+    primary = TransactionLine.primary_amount
+    return case((TransactionLine.direction == own, primary), else_=-primary)
 
 
 def live_lines(ctx: RequestContext, account_id: uuid.UUID, currency: str):
@@ -48,17 +57,29 @@ async def cleared_balance(ctx: RequestContext, account: Account, rec: Reconcilia
         Reconciliation.account_id == account.id,
         Reconciliation.completed_at.is_not(None),
     )
-    total = (
-        await ctx.db.execute(
-            select(func.coalesce(func.sum(_signed_sql(account)), 0))
-            .join(Transaction, Transaction.id == TransactionLine.transaction_id)
-            .where(
-                *live_lines(ctx, account.id, rec.currency),
-                (TransactionLine.reconciliation_id.in_(done)) | (TransactionLine.reconciliation_id == rec.id),
+    cleared = (
+        *live_lines(ctx, account.id, rec.currency),
+        TransactionLine.reconciliation_id.in_(done)
+        | (TransactionLine.reconciliation_id == rec.id),
+    )
+    total = Decimal(
+        (
+            await ctx.db.execute(
+                select(func.coalesce(func.sum(_signed_sql(account)), 0))
+                .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+                .where(*cleared)
             )
-        )
-    ).scalar_one()
-    return Decimal(total)
+        ).scalar_one()
+    )
+    # reconciling is open only to callers who see full amounts everywhere (see the API's gate)
+    keyed = (
+        select(TransactionLine.direction)
+        .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+        .where(*cleared)
+    )
+    for (direction,), hidden in (await hidden_sums(ctx.db, keyed, view=None)).items():
+        total += signed(account, direction, hidden)
+    return total
 
 
 async def assert_not_reconciled(ctx: RequestContext, txn: Transaction) -> None:
@@ -77,6 +98,7 @@ async def assert_not_reconciled(ctx: RequestContext, txn: Transaction) -> None:
     if found is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"this entry was reconciled with the statement of {found[0].isoformat()} and is locked; "
+            detail=f"this entry was reconciled with the statement of {found[0].isoformat()} "
+            "and is locked; "
             "reverse it to correct it, or reopen that reconciliation",
         )

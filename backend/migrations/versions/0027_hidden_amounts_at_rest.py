@@ -1,8 +1,9 @@
 """a line's hidden part is encrypted at rest
 
 * ``transaction_line.hidden_enc`` Text, nullable: ``enc1:`` + the hidden (shadow) part encrypted
-  with the household's data key, bound to the household and the line id
-  (``app.services.hidden_amounts``). NULL means nothing hidden.
+  with the household's data key, bound to the household and the line id (the format of
+  ``app.services.hidden_amounts``, copied below so this revision never changes). NULL means
+  nothing hidden.
 * Every household without a data key gets one (wrapped with ``WW_MASTER_KEY``, as
   ``services/provisioning.py`` does for new ones).
 * Every line with ``shadow_amount > 0`` is sealed, then every converted line is read back and
@@ -31,8 +32,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from app.core.config import settings
-from app.core.crypto import generate_dek, unwrap_dek, wrap_dek
-from app.services.hidden_amounts import LineKey, open_hidden, seal
+from app.core.crypto import decrypt_field, encrypt_field, generate_dek, unwrap_dek, wrap_dek
 
 revision = "0027_hidden_amounts_at_rest"
 down_revision = "0026_lending_stopped_email"
@@ -45,6 +45,31 @@ CK_SUM = "ck_transaction_line_split_sums_to_amount"
 CK_NON_NEGATIVE = "ck_transaction_line_amounts_non_negative"
 CK_HIDDEN = "ck_transaction_line_hidden_only_when_split"
 QUANT = Decimal("0.0001")
+
+# The stored format, frozen here so a later change to ``app.services.hidden_amounts`` cannot change
+# what this revision writes or reads: "enc1:" + AES-GCM of the 4-decimal amount, bound to
+# "line:{household_id}:{line_id}".
+PREFIX = "enc1:"
+
+
+def _aad(household_id: uuid.UUID, line_id: uuid.UUID) -> str:
+    return f"line:{household_id}:{line_id}"
+
+
+def _seal(key: tuple[uuid.UUID, bytes], line_id: uuid.UUID, hidden: Decimal) -> str:
+    household_id, dek = key
+    return PREFIX + encrypt_field(dek, str(hidden.quantize(QUANT)), aad=_aad(household_id, line_id))
+
+
+def _open(key: tuple[uuid.UUID, bytes], line_id: uuid.UUID, stored: str) -> Decimal:
+    household_id, dek = key
+    if not stored.startswith(PREFIX):
+        raise RuntimeError(f"hidden amount of line {line_id} is not in the expected format")
+    try:
+        text = decrypt_field(dek, stored[len(PREFIX):], aad=_aad(household_id, line_id))
+        return Decimal(text).quantize(QUANT)
+    except Exception:
+        raise RuntimeError(f"hidden amount of line {line_id} could not be read") from None
 
 
 def _require_master_key() -> None:
@@ -82,16 +107,16 @@ class _Keys:
 
     def __init__(self, bind) -> None:
         self._bind = bind
-        self._keys: dict[uuid.UUID, LineKey] = {}
+        self._keys: dict[uuid.UUID, tuple[uuid.UUID, bytes]] = {}
 
-    def __call__(self, household_id: uuid.UUID) -> LineKey:
+    def __call__(self, household_id: uuid.UUID) -> tuple[uuid.UUID, bytes]:
         if household_id not in self._keys:
             wrapped = self._bind.execute(
                 sa.text("SELECT wrapped_dek FROM household WHERE id = :h"), {"h": household_id}
             ).scalar_one()
             if wrapped is None:
                 raise RuntimeError(f"household {household_id} has no data key")
-            self._keys[household_id] = LineKey(household_id=household_id, dek=unwrap_dek(wrapped))
+            self._keys[household_id] = (household_id, unwrap_dek(wrapped))
         return self._keys[household_id]
 
 
@@ -124,7 +149,7 @@ def upgrade() -> None:
             raise RuntimeError(f"line {line_id} has a hidden part but no split; fix it first")
         bind.execute(
             sa.text("UPDATE transaction_line SET hidden_enc = :e WHERE id = :i"),
-            {"e": seal(keys(household_id), line_id, Decimal(shadow)), "i": line_id},
+            {"e": _seal(keys(household_id), line_id, Decimal(shadow)), "i": line_id},
         )
 
     # Every line reads back to what it held, before anything is dropped.
@@ -137,7 +162,7 @@ def upgrade() -> None:
     ).all()
     for line_id, household_id, shadow, stored in check:
         want = Decimal(shadow).quantize(QUANT)
-        if stored is None or open_hidden(keys(household_id), line_id, stored) != want:
+        if stored is None or _open(keys(household_id), line_id, stored) != want:
             raise RuntimeError(f"line {line_id} did not convert; nothing was changed")
 
     op.drop_constraint(op.f(CK_SUM), LINE, type_="check")
@@ -171,7 +196,7 @@ def downgrade() -> None:
         )
     ).all()
     for line_id, household_id, stored in sealed:
-        hidden = open_hidden(keys(household_id), line_id, stored)
+        hidden = _open(keys(household_id), line_id, stored)
         bind.execute(
             sa.text(
                 "UPDATE transaction_line SET shadow_amount = :s, amount = primary_amount + :s "

@@ -13,7 +13,8 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import ARRAY, any_, bindparam, exists, func, not_, or_, select
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import RequestContext, require_any_permission, require_household
@@ -34,23 +35,22 @@ from app.schemas.transaction import (
 )
 from app.services import attachments as att
 from app.services.currencies import assert_known_currency
-from app.services.balances import visible_amount
 from app.services.headings import assert_posting_accounts
-from app.services.hidden_amounts import session_key
-from app.services.reconciliation import assert_not_reconciled
+from app.services.hidden_amounts import full_lines, open_hidden, sees_no_hidden, session_key
 from app.services.ledger_view import descendant_ids
+from app.services.reconciliation import assert_not_reconciled
 from app.services.txn_audit import record, summarize
 from app.services.txn_lifecycle import (
+    assert_account_currencies,
     assert_balanced_or_422,
     assert_can_touch_amounts,
     assert_dates_unlocked,
-    assert_account_currencies,
     assert_not_reversed,
     build_lines,
     mirror_lines,
     payee_names,
-    replaced_by_ids,
     project_currency,
+    replaced_by_ids,
     require_status,
     reversed_by_ids,
     stamp_project_rate,
@@ -197,6 +197,54 @@ def _like_pattern(term: str) -> str:
     return f"%{escaped}%"
 
 
+async def _amount_match(
+    ctx: RequestContext, conditions: list, amount_min: Decimal | None, amount_max: Decimal | None
+):
+    """SQL: the entry has a line whose visible amount is in range.
+
+    The visible amount is the rule the balances use: the full amount where the caller sees it,
+    the primary amount elsewhere, so a hidden part can never decide whether an entry matches for
+    someone who may not see it. Lines without a hidden part, or seen as primary only, match in
+    SQL; split lines the caller sees in full are decrypted here and matched by entry id.
+    """
+    view = await ctx.balance_view()
+    primary = TransactionLine.primary_amount
+    sql_match = [
+        TransactionLine.transaction_id == Transaction.id,
+        or_(not_(full_lines(view)), TransactionLine.hidden_enc.is_(None)),
+    ]
+    if amount_min is not None:
+        sql_match.append(primary >= amount_min)
+    if amount_max is not None:
+        sql_match.append(primary <= amount_max)
+
+    ids: set[uuid.UUID] = set()
+    if not sees_no_hidden(view):
+        split = (
+            select(
+                TransactionLine.transaction_id,
+                TransactionLine.id,
+                primary,
+                TransactionLine.hidden_enc,
+            )
+            .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+            .where(*conditions, TransactionLine.hidden_enc.is_not(None), full_lines(view))
+        )
+        if amount_max is not None:  # the full amount is never below the primary part
+            split = split.where(primary <= amount_max)
+        key = None
+        for txn_id, line_id, part, stored in (await ctx.db.execute(split)).all():
+            key = key or session_key(ctx.db)
+            full = part + open_hidden(key, line_id, stored)
+            above = amount_min is None or full >= amount_min
+            if above and (amount_max is None or full <= amount_max):
+                ids.add(txn_id)
+    found = Transaction.id == any_(
+        bindparam("amount_split_ids", value=sorted(ids), type_=ARRAY(PG_UUID(as_uuid=True)))
+    )
+    return or_(exists().where(*sql_match), found)
+
+
 @router.get("/transactions", response_model=list[TransactionRead])
 async def list_transactions(
     response: Response,
@@ -256,17 +304,7 @@ async def list_transactions(
             )
         )
     if amount_min is not None or amount_max is not None:
-        # Matches when ANY line's visible amount is in range; the visible amount is the same rule
-        # the balances use (full amount, or primary only for a restricted member), so a hidden
-        # shadow part can never decide whether an entry matches.
-        view = await ctx.balance_view()
-        visible = visible_amount(view)
-        line_match = [TransactionLine.transaction_id == Transaction.id]
-        if amount_min is not None:
-            line_match.append(visible >= amount_min)
-        if amount_max is not None:
-            line_match.append(visible <= amount_max)
-        conditions.append(exists().where(*line_match))
+        conditions.append(await _amount_match(ctx, conditions, amount_min, amount_max))
 
     total = (
         await ctx.db.execute(select(func.count()).select_from(Transaction).where(*conditions))

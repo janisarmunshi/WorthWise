@@ -8,8 +8,9 @@ shadow** amount split:
 * ``hidden_enc``     — the hidden (shadow) portion, encrypted with the household's data key and
   bound to the line (see ``app.services.hidden_amounts``). NULL means the line has no hidden part.
   Members lacking ``transaction.view_shadow`` + ``can_view_shadow`` on the project never see it.
-* ``shadow_amount``  — read-only property: the decrypted hidden portion (``0.0000`` when NULL).
-* ``amount``         — read-only property: the total, ``primary_amount + shadow_amount``.
+* ``shadow_amount``  — read-only, instances only: the decrypted hidden portion (``0.0000`` when
+  NULL).
+* ``amount``         — read-only, instances only: the total, ``primary_amount + shadow_amount``.
 
 Reading ``shadow_amount`` / ``amount`` of a line with a hidden part needs the line key on the
 session (``attach_key``); without it they raise ``HiddenAmountError``. Hidden > 0 and the sum are
@@ -42,6 +43,33 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, SoftDeleteMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import EntryDirection, SplitMode, TransactionStatus
+
+
+class _LineValue:
+    """A read-only value of a loaded line that is not a column.
+
+    On an instance it works like ``property``. On the class it raises, so a query written against
+    it (``TransactionLine.amount == x``) fails at once instead of quietly matching nothing.
+    """
+
+    def __init__(self, fget) -> None:
+        self.fget = fget
+        self.__doc__ = fget.__doc__
+        self.name = fget.__name__
+
+    def __set_name__(self, owner, name: str) -> None:
+        self.name = name
+
+    def __get__(self, obj, owner=None):
+        if obj is None:
+            raise AttributeError(
+                f"TransactionLine.{self.name} is not a column; use primary_amount / hidden_enc "
+                "(app.services.hidden_amounts sums hidden parts)"
+            )
+        return self.fget(obj)
+
+    def __set__(self, obj, value) -> None:
+        raise AttributeError(f"{self.name} is read-only")
 
 
 class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
@@ -174,13 +202,16 @@ class TransactionLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     sort_order: Mapped[int] = mapped_column(default=0, nullable=False)
     # the reconciliation this line was ticked off in (reconciled once that pass is completed)
     reconciliation_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("reconciliation.id", ondelete="SET NULL"), nullable=True, index=True
+        UUID(as_uuid=True),
+        ForeignKey("reconciliation.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
 
     transaction: Mapped[Transaction] = relationship(back_populates="lines")
 
-    # Plain (un-annotated) properties, so the mapper leaves them alone.
-    @property
+    # Plain (un-annotated) descriptors, so the mapper leaves them alone.
+    @_LineValue
     def shadow_amount(self):
         """The hidden part, decrypted with the session's line key and cached on the instance."""
         stored = self.hidden_enc
@@ -197,7 +228,7 @@ class TransactionLine(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         self.__dict__[_HIDDEN_CACHE] = (stored, value)
         return value
 
-    @property
+    @_LineValue
     def amount(self):
         """The line's full amount: visible plus hidden."""
         return self.primary_amount + self.shadow_amount
