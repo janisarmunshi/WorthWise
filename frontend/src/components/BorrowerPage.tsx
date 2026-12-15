@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Wallet } from 'lucide-react'
-import { agreeWhatsapp, fetchBorrower, fullDate, GONE_TEXT, stopReminders, tokenFrom, type BorrowerView } from '@/lib/borrower'
+import { agreeWhatsapp, borrowerActions, fetchBorrower, fullDate, GONE_TEXT, stopReminders, tokenFrom, type BorrowerView } from '@/lib/borrower'
 import { formatMoney } from '@/lib/money'
 
 const button = 'w-full py-2.5 rounded-lg text-sm font-medium disabled:opacity-50'
@@ -29,6 +29,8 @@ export function BorrowerPage() {
     }
   }
 
+  const actions = view ? borrowerActions(view) : { stop: false, whatsapp: false }
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <main className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6">
@@ -50,12 +52,12 @@ export function BorrowerPage() {
               {view.due_on ? <>, due {fullDate(view.due_on)}</> : null}.
             </p>
             {view.stopped ? (
-              <p role="status" className="text-sm text-slate-700">Reminders stopped. {view.lender} has been told.</p>
-            ) : view.reminders_on ? (
+              <p role="status" className="text-sm text-slate-700">Reminders stopped. {view.lender} will see this in WorthWise.</p>
+            ) : actions.stop ? (
               <div className="space-y-2">
                 <button type="button" disabled={busy} onClick={() => act(stopReminders)}
                   className={`${button} bg-emerald-600 hover:bg-emerald-700 text-white`}>Stop these reminders</button>
-                {view.whatsapp_available && !view.whatsapp_agreed && (
+                {actions.whatsapp && (
                   <button type="button" disabled={busy} onClick={() => act(agreeWhatsapp)}
                     className={`${button} border border-slate-300 text-slate-800 hover:bg-slate-50`}>Get them on WhatsApp instead</button>
                 )}

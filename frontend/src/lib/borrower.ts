@@ -19,7 +19,16 @@ export function tokenFrom(search: string): string | null {
   return new URLSearchParams(search).get('token') || null
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** Which buttons the page offers: stopping whenever reminders are not stopped, whatever the method
+ *  (the owner may send them by hand too); WhatsApp only while automatic reminders run. */
+export function borrowerActions(view: BorrowerView): { stop: boolean; whatsapp: boolean } {
+  return {
+    stop: !view.stopped,
+    whatsapp: !view.stopped && view.reminders_on && view.whatsapp_available && !view.whatsapp_agreed,
+  }
+}
+
+const MONTHS =['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** "2026-12-20" -> "20 Dec 2026", without the browser's locale. */
 export function fullDate(iso: string): string {
