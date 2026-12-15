@@ -34,7 +34,7 @@ export function DocumentList({ docs, canRecord, hint, onOpen, onAdd, onRemove }:
             <li key={doc.id} className="flex items-center justify-between gap-2">
               <button type="button" className="text-left text-emerald-700 hover:underline truncate" onClick={() => onOpen(doc.id)}>{doc.name}</button>
               <span className="flex items-center gap-2 text-slate-400">{Math.max(1, Math.round(doc.size / 1024))} KB
-                {canRecord && <button type="button" className="text-rose-600" aria-label={`Remove ${doc.name}`} onClick={() => { if (window.confirm(`Remove "${doc.name}"?`)) onRemove(doc.id) }}>Remove</button>}
+                {canRecord && <button type="button" className="tap text-rose-600" aria-label={`Remove ${doc.name}`} onClick={() => { if (window.confirm(`Remove "${doc.name}"?`)) onRemove(doc.id) }}>Remove</button>}
               </span>
             </li>
           ))}

@@ -75,7 +75,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
     <div className="bg-white rounded-xl border border-slate-200 p-4 text-sm">
       <div className="flex items-center justify-between mb-2">
         <h2 className="font-semibold">Transaction</h2>
-        <button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700"><X className="h-4 w-4" /></button>
+        <button type="button" onClick={onClose} aria-label="Close" className="icon-btn -mr-2 -mt-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="h-4 w-4" /></button>
       </div>
       {txn.isLoading && <p className="text-slate-500">Loading…</p>}
       {txn.isError && <p className="text-rose-600">{errorText(txn.error, 'Could not load the transaction.')}</p>}

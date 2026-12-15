@@ -38,9 +38,9 @@ export function BillsCalendar() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Bills and renewals</h2>
         <div className="flex items-center gap-2 text-sm">
-          <button type="button" aria-label="Previous month" className="px-2 py-1 rounded-lg border border-slate-300 hover:bg-slate-100" onClick={() => shift(-1)}>‹</button>
+          <button type="button" aria-label="Previous month" className="icon-btn border border-slate-300 hover:bg-slate-100" onClick={() => shift(-1)}>‹</button>
           <span className="w-36 text-center font-medium">{title}</span>
-          <button type="button" aria-label="Next month" className="px-2 py-1 rounded-lg border border-slate-300 hover:bg-slate-100" onClick={() => shift(1)}>›</button>
+          <button type="button" aria-label="Next month" className="icon-btn border border-slate-300 hover:bg-slate-100" onClick={() => shift(1)}>›</button>
         </div>
       </div>
       <div className="flex flex-wrap gap-3 text-xs text-slate-600">

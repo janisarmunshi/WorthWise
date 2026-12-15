@@ -55,16 +55,18 @@ export function Hero({ slides }: { slides: Slide[] }) {
           </div>
           <p className="mt-5 text-sm text-white/65">Free for ever, every feature. No ads, and your data is never sold.</p>
           {many && (
-            <div className="mt-8 flex items-center gap-3">
+            <div className="mt-8 flex items-center gap-1">
               <button type="button" aria-label="Previous message" onClick={() => setI((i - 1 + slides.length) % slides.length)}
-                className="landing-focus-light rounded-full px-2 text-lg text-white/70 hover:text-white">‹</button>
+                className="landing-focus-light icon-btn rounded-full text-lg text-white/70 hover:text-white">‹</button>
               {slides.map((sl, n) => (
                 <button key={sl.headline} type="button" aria-label={`Message ${n + 1} of ${slides.length}`} aria-current={n === i}
                   onClick={() => setI(n)}
-                  className={`landing-focus-light h-2 rounded-full transition-all ${n === i ? 'w-8 bg-[#E8C47C]' : 'w-2 bg-white/40 hover:bg-white/70'}`} />
+                  className="landing-focus-light group icon-btn w-auto px-1 rounded-full">
+                  <span className={`block h-2 rounded-full transition-all ${n === i ? 'w-8 bg-[#E8C47C]' : 'w-2 bg-white/40 group-hover:bg-white/70'}`} />
+                </button>
               ))}
               <button type="button" aria-label="Next message" onClick={() => setI((i + 1) % slides.length)}
-                className="landing-focus-light rounded-full px-2 text-lg text-white/70 hover:text-white">›</button>
+                className="landing-focus-light icon-btn rounded-full text-lg text-white/70 hover:text-white">›</button>
             </div>
           )}
         </div>

@@ -5,6 +5,38 @@
 :root { color-scheme: light; }
 body { @apply bg-slate-50 text-slate-800; }
 
+/* Touch targets: on touch screens, controls get a 44px tap area; mouse layouts stay compact. */
+@layer base {
+  input[type='checkbox'], input[type='radio'] {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    accent-color: rgb(var(--c-emerald-600));
+  }
+  @media (pointer: coarse) {
+    input[type='checkbox'], input[type='radio'] { width: 1.375rem; height: 1.375rem; }
+    /* the label is the tap area; only labels laid out as block or flex take a height */
+    label:has(> input[type='checkbox']), label:has(> input[type='radio']) { min-height: 2.75rem; }
+    select, textarea,
+    input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']):not([type='hidden']) {
+      min-height: 2.75rem;
+    }
+    /* buttons inside table cells stay compact so data tables keep their density */
+    button:not(:is(td, th) button) { min-height: 2.75rem; }
+  }
+}
+
+@layer components {
+  /* icon-only buttons */
+  .icon-btn { @apply inline-flex items-center justify-center h-8 w-8 shrink-0 rounded-lg; }
+  /* text buttons and links that sit inline */
+  .tap { @apply inline-flex items-center; }
+  @media (pointer: coarse) {
+    .icon-btn { @apply h-11 w-11; }
+    .tap, .tap-field { min-height: 2.75rem; }
+  }
+}
+
 @media print {
   .no-print, header { display: none !important; }
   body { background: #fff; }

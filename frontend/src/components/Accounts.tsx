@@ -461,15 +461,17 @@ export function Accounts() {
               className="flex items-center gap-2 py-1.5 border-b border-slate-100 hover:bg-slate-50"
               style={{ paddingLeft: depth * 20 }}
             >
-              <span className="text-xs font-mono text-slate-400 w-12">{a.code}</span>
+              <span className="text-xs font-mono text-slate-400 w-12 shrink-0">{a.code}</span>
               <button
                 onClick={() => setLedgerId(a.id)}
                 className={`text-sm text-left hover:underline ${a.is_heading ? 'font-bold' : ''} ${a.is_active ? 'text-slate-800' : 'text-slate-400 line-through'}`}
               >
                 {a.name}
               </button>
-              {a.is_heading && <span className="text-xs text-slate-400">heading</span>}
-              <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${TYPE_COLOR[a.type] ?? 'bg-slate-100'}`}>
+              {/* on phones the bold name already marks a heading, and the row needs the room */}
+              {a.is_heading && <span className="hidden sm:inline text-xs text-slate-400">heading</span>}
+              {/* on phones the type shows on headings only; rows under a heading share its type */}
+              <span className={`${a.is_heading || depth === 0 ? '' : 'hidden sm:inline'} text-xs font-medium px-1.5 py-0.5 rounded ${TYPE_COLOR[a.type] ?? 'bg-slate-100'}`}>
                 {a.type}
               </span>
               <span className={`ml-auto text-sm font-mono text-slate-700 ${a.is_heading ? 'font-bold' : ''}`}>
@@ -479,7 +481,7 @@ export function Accounts() {
                 <button
                   onClick={() => setEditingId(a.id)}
                   title="Rename or edit this account"
-                  className="flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 rounded-md px-1.5 py-0.5"
+                  className="shrink-0 flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 rounded-md px-1.5 py-0.5"
                 >
                   <Pencil className="h-3 w-3" />Edit
                 </button>

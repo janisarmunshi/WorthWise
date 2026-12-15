@@ -218,7 +218,7 @@ export default function App() {
             {orgId && (
               <button
                 type="button"
-                className="md:hidden p-1 -ml-1 text-slate-600"
+                className="icon-btn md:hidden -ml-2 text-slate-600"
                 aria-label={menuOpen ? 'Close menu' : 'Open menu'}
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((o) => !o)}
@@ -233,7 +233,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setThemeMode(nextMode(themeMode))}
-              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              className="icon-btn text-slate-500 hover:bg-slate-100"
               title={`Colour theme: ${themeMode}. Click to change.`}
               aria-label={`Colour theme: ${themeMode}. Click to change.`}
             >

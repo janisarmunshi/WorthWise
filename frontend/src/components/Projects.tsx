@@ -161,7 +161,7 @@ function ProjectRow({ project }: { project: Project }) {
       </div>
       <span className="text-xs text-slate-500">{project.base_currency ?? '—'}</span>
       {!project.is_archived && (
-        <button onClick={() => setEditing(true)} title="Edit" className="text-slate-400 hover:text-slate-700">
+        <button type="button" onClick={() => setEditing(true)} title="Edit" aria-label={`Edit ${project.name}`} className="icon-btn text-slate-400 hover:bg-slate-100 hover:text-slate-700">
           <Pencil className="h-4 w-4" />
         </button>
       )}

@@ -58,7 +58,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
               placeholder="value"
               className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1 min-w-[8rem]"
             />
-            <button onClick={() => setConditions(conditions.filter((_, j) => j !== i))} aria-label="Remove" title="Remove" className="p-1.5 text-slate-400 hover:text-rose-600">
+            <button onClick={() => setConditions(conditions.filter((_, j) => j !== i))} type="button" aria-label="Remove" title="Remove" className="icon-btn text-slate-400 hover:bg-slate-100 hover:text-rose-600">
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
@@ -101,7 +101,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
                 className="text-sm border border-slate-300 rounded-lg px-2 py-1 flex-1 min-w-[8rem]"
               />
             )}
-            <button onClick={() => setActions(actions.filter((_, j) => j !== i))} aria-label="Remove" title="Remove" className="p-1.5 text-slate-400 hover:text-rose-600">
+            <button onClick={() => setActions(actions.filter((_, j) => j !== i))} type="button" aria-label="Remove" title="Remove" className="icon-btn text-slate-400 hover:bg-slate-100 hover:text-rose-600">
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
@@ -165,7 +165,7 @@ export function Rules() {
                 {rule.actions.map((a) => `${a.field} = ${accountName(a.value)}`).join(', ')}
               </span>
             </div>
-            <button onClick={() => remove.mutate(rule.id)} className="text-slate-400 hover:text-rose-600">
+            <button type="button" onClick={() => remove.mutate(rule.id)} title="Delete rule" aria-label="Delete rule" className="icon-btn text-slate-400 hover:bg-slate-100 hover:text-rose-600">
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
