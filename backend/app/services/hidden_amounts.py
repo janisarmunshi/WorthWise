@@ -49,10 +49,10 @@ def seal(key: LineKey, line_id: uuid.UUID, hidden: Decimal) -> str | None:
     """The stored form of a hidden part, or None when there is none."""
     if hidden < 0:
         raise ValueError("hidden amount cannot be negative")
-    if hidden == 0:
+    value = hidden.quantize(_QUANT)
+    if value == 0:  # a stored hidden part is always > 0
         return None
-    text = str(hidden.quantize(_QUANT))
-    return PREFIX + encrypt_field(key.dek, text, aad=line_aad(key.household_id, line_id))
+    return PREFIX + encrypt_field(key.dek, str(value), aad=line_aad(key.household_id, line_id))
 
 
 def open_hidden(key: LineKey, line_id: uuid.UUID, stored: str | None) -> Decimal:
@@ -67,11 +67,20 @@ def open_hidden(key: LineKey, line_id: uuid.UUID, stored: str | None) -> Decimal
         raise HiddenAmountError(f"hidden amount of line {line_id} could not be read") from None
 
 
-async def attach_key(db: AsyncSession, household_id: uuid.UUID) -> None:
-    """Make the household's line key available to every line loaded through this session."""
-    row = await db.execute(select(Household.wrapped_dek).where(Household.id == household_id))
+async def attach_key(
+    db: AsyncSession, household_id: uuid.UUID, *, source: AsyncSession | None = None
+) -> None:
+    """Make the household's line key available to every line loaded through this session.
+
+    ``source`` reads the household row instead of ``db``, for callers whose row-level security
+    does not show it (a nominee, an acting-as admin, a member on their first request).
+    """
+    row = await (source or db).execute(
+        select(Household.wrapped_dek).where(Household.id == household_id)
+    )
     wrapped = row.scalar_one_or_none()
     if wrapped is None:
+        db.info.pop(KEY_INFO, None)
         return
     db.info[KEY_INFO] = LineKey(household_id=household_id, dek=unwrap_dek(wrapped))
 

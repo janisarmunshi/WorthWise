@@ -89,3 +89,28 @@ def test_full_lines_cases():
     cond = full_lines(SimpleNamespace(full_amount_project_ids={uuid.uuid4()}))
     assert isinstance(cond, BinaryExpression)
     assert "project_id IN" in str(cond)
+
+
+def test_value_that_rounds_to_zero_is_none():
+    k, lid = _key(), uuid.uuid4()
+    assert seal(k, lid, D("0.00004")) is None
+    stored = seal(k, lid, D("0.00006"))  # rounds to 0.0001: still a hidden part
+    assert open_hidden(k, lid, stored) == D("0.0001")
+
+
+async def test_attach_key_drops_a_stale_key():
+    from app.services.hidden_amounts import attach_key
+
+    class _Result:
+        def scalar_one_or_none(self):
+            return None
+
+    class _Db:
+        info = {KEY_INFO: _key()}
+
+        async def execute(self, _stmt):
+            return _Result()
+
+    db = _Db()
+    await attach_key(db, uuid.uuid4())
+    assert KEY_INFO not in db.info
