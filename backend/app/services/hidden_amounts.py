@@ -1,7 +1,9 @@
 """A line's hidden part is encrypted with the household's data key before it reaches the database.
 
 A stored value reads ``enc1:`` followed by the AES-GCM ciphertext of the amount (four decimals),
-bound to the household and the line id, so a ciphertext copied elsewhere does not decrypt. NULL means the line has no hidden part. Nothing here ever puts an amount in an error text.
+bound to the household and the line id, so a ciphertext copied elsewhere does not decrypt.
+NULL means the line has no hidden part.
+Nothing here ever puts an amount in an error text.
 """
 
 from __future__ import annotations
