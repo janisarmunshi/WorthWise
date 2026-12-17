@@ -35,9 +35,10 @@ from app.schemas.import_transactions import (
     ImportPreviewResponse,
     ImportPreviewRow,
 )
+from app.services.balances import view_conditions
 from app.services.currencies import assert_known_currency
 from app.services.headings import heading_detail, heading_ids
-from app.services.hidden_amounts import open_hidden, session_key
+from app.services.hidden_amounts import full_lines, open_hidden, session_key
 from app.services.import_csv import ImportError_, ImportRow, parse_csv
 from app.services.import_statements import detect_format, parse_ofx, parse_qif
 from app.services.ledger import compute_split
@@ -87,9 +88,14 @@ async def _mark_duplicates(
     A row is a duplicate when the account already has a live entry with the same bank id, or with
     the same date, side and amount. Identical rows in one file are matched one for one, so two
     real coffees on the same day are not both flagged by a single earlier entry.
+
+    Only what the importer can see counts, by the same rules as their balances: entries in
+    projects they can open, at full amounts where they see full amounts and visible amounts
+    elsewhere. Otherwise a flag would tell them a hidden amount, or that an entry exists.
     """
     if not rows:
         return []
+    view = await ctx.balance_view()
     found = await ctx.db.execute(
         select(
             Transaction.date,
@@ -98,6 +104,7 @@ async def _mark_duplicates(
             TransactionLine.id,
             TransactionLine.primary_amount,
             TransactionLine.hidden_enc,
+            full_lines(view).label("full"),
         )
         .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
         .where(
@@ -107,13 +114,14 @@ async def _mark_duplicates(
             TransactionLine.account_id == source.id,
             Transaction.date >= min(r.date for r in rows),
             Transaction.date <= max(r.date for r in rows),
+            *view_conditions(view),
         )
     )
-    # the full amount, as the bank statement shows it (the check has always compared full amounts)
+    # the full amount where the importer sees it in full, as the bank statement shows it
     key = None
     existing = []
-    for day, ref, direction, line_id, primary, stored in found.all():
-        if stored is not None:
+    for day, ref, direction, line_id, primary, stored, full in found.all():
+        if full and stored is not None:
             key = key or session_key(ctx.db)
             primary += open_hidden(key, line_id, stored)
         existing.append((day, ref, direction, primary))

@@ -114,7 +114,7 @@ async def _world(client, sysdb):
     return {
         "own": own, "rm": rm, "mx": mx, "a": a, "b": b, "bank": bank, "income": income,
         "expense": expense, "e1": e1, "e2": e2, "e3": e3, "e4": e4, "e5": e5,
-        "household_id": household_id,
+        "household_id": household_id, "org": org,
         "callers": {"owner": own, "restricted": rm, "mixed": mx},
         "views": {
             "owner": None,
@@ -464,3 +464,59 @@ async def test_no_entry_rights_keeps_todays_error(env):
     assert today.status_code in (403, 404), today.text
     r = await _post_draft(client, w["mx"], split)
     assert (r.status_code, r.json()) == (today.status_code, today.json())
+
+
+async def _preview(client, headers, project, bank, csv, reference=False):
+    data = {"project_id": project, "source_account_id": bank, "currency": "INR",
+            "format": "csv", "date_column": "Date", "payee_column": "Payee",
+            "amount_column": "Amount"}
+    if reference:
+        data["reference_column"] = "Ref"
+    r = await client.post(f"{API}/transactions/import/preview", data=data,
+                          files={"file": ("s.csv", csv, "text/csv")}, headers=headers)
+    assert r.status_code == 200, r.text
+    return [row["duplicate"] for row in r.json()["rows"]]
+
+
+async def test_import_duplicates_restricted_compares_visible(env):
+    """A member without the shadow right matches on visible amounts, never on full ones."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    csv = b"Date,Payee,Amount\n2026-03-01,Sale,100\n2026-03-01,Other,70\n"
+    assert await _preview(client, w["rm"], w["a"], w["bank"], csv) == [False, True]
+
+
+async def test_import_duplicates_mixed_follows_project(env):
+    """Full amounts where the importer sees them in full, visible amounts elsewhere."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    r = await client.patch(f"{API}/members/mx/access", headers=w["own"], json={
+        "can_view_shadow": True,
+        "project_access": [
+            {"project_id": w["a"], "access_level": "editor"},
+            {"project_id": w["b"], "access_level": "editor", "can_view_shadow": False}]})
+    assert r.status_code == 200, r.text
+    mx, bank = w["mx"], w["bank"]
+    assert await _preview(client, mx, w["a"], bank, b"Date,Payee,Amount\n2026-03-01,x,100\n") \
+        == [True]
+    csv = b"Date,Payee,Amount\n2026-03-03,y,200\n2026-03-03,z,150\n"
+    assert await _preview(client, mx, w["b"], bank, csv) == [False, True]
+
+
+async def test_import_duplicates_ignore_projects_out_of_reach(env):
+    """An entry in a project the importer can't open never flags a row, by bank id or amount."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    r = await client.post(f"{API}/transactions", headers=w["own"], json={
+        "project_id": w["b"], "date": "2026-03-06", "currency": "INR", "status": "posted",
+        "reference_no": "BANK-REF-9",
+        "lines": [_line(w["bank"], "debit", "42"), _line(w["income"], "credit", "42")]})
+    assert r.status_code == 201, r.text
+    pa = auth(signed("pa", org_id=w["org"], org_role="editor", permissions=["transaction.create"]))
+    assert (await client.get(f"{API}/me", headers=pa)).status_code == 200
+    r = await client.patch(f"{API}/members/pa/access", headers=w["own"], json={
+        "project_access": [{"project_id": w["a"], "access_level": "editor"}]})
+    assert r.status_code == 200, r.text
+    csv = b"Date,Payee,Amount,Ref\n2026-03-06,q,42,BANK-REF-9\n"
+    assert await _preview(client, pa, w["a"], w["bank"], csv, reference=True) == [False]
+    assert await _preview(client, w["own"], w["a"], w["bank"], csv, reference=True) == [True]
