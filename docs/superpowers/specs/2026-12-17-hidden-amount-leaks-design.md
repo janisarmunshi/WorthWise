@@ -8,7 +8,7 @@ Hidden (shadow) amounts are now encrypted at rest. Two paths in the app still le
 
 ## Goals
 
-- **Posting a draft.** A member who can't see an entry's full amounts can't post it. They get the same 403 as for edit, void, correct and reverse: "this entry has amounts you can't see".
+- **Posting a draft.** A member who can't see an entry's full amounts can't post it. They get the same 403 as for edit, void, correct and reverse: "locked entries".
   - The "doesn't balance" error with totals then only reaches people who may see those totals.
 - **Import duplicate check.** It compares only what the importer can see, by the same rules as their balances (`ctx.balance_view()`):
   - only entries in projects the importer can access;
