@@ -131,10 +131,12 @@ async def test_editor_needs_editor_grant_to_write(env):
     await _grant(client, own, "ed", a, "editor")
     r = await client.post(f"{API}/transactions", json=_txn(a, acct1, acct2), headers=auth(ed))
     assert r.status_code == 201, r.text
+    # The entry has a shadow part the editor cannot see: post, void and reverse are refused
+    # (spec 9.2, ruling R16; posting since the hidden-amount-leaks fix).
     r = await client.post(f"{API}/transactions/{txn_id}/post", headers=auth(ed))
+    assert r.status_code == 403 and r.json()["detail"] == "locked entries", r.text
+    r = await client.post(f"{API}/transactions/{txn_id}/post", headers=auth(own))
     assert r.status_code == 200, r.text
-    # The entry has a shadow part the editor cannot see: void and reverse are refused (spec 9.2,
-    # ruling R16).
     r = await client.post(
         f"{API}/transactions/{txn_id}/void", json={"reason": "x"}, headers=auth(ed)
     )
