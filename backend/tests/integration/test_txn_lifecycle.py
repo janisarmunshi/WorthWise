@@ -161,7 +161,7 @@ async def test_restricted_member_cannot_void_correct_edit_or_reverse_hidden_entr
     )
     base = f"{API}/transactions/{hidden['id']}"
     r = await client.post(f"{base}/void", json={"reason": "x"}, headers=ed)
-    assert r.status_code == 403 and "amounts you" in r.json()["detail"]
+    assert r.status_code == 403 and r.json()["detail"] == "locked entries"
     r = await client.post(f"{base}/correct", json=_body(project, acc), headers=ed)
     assert r.status_code == 403
     r = await client.patch(
@@ -170,7 +170,7 @@ async def test_restricted_member_cannot_void_correct_edit_or_reverse_hidden_entr
     assert r.status_code == 403
     # Ruling R16: Reverse is refused too
     r = await client.post(f"{base}/reverse", json={}, headers=ed)
-    assert r.status_code == 403 and r.json()["detail"] == "this entry has amounts you can't see"
+    assert r.status_code == 403 and r.json()["detail"] == "locked entries"
     got = (await client.get(base, headers=own)).json()
     assert got["status"] == "posted" and got["reversed_by_id"] is None
 

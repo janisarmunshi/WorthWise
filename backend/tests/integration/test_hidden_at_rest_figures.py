@@ -399,3 +399,68 @@ async def test_amount_search_with_an_account_filter(env):
     assert await _search(client, mx, "100", "100", account_id=w["bank"]) == {w["e1"]["id"]}
     assert await _search(client, mx, "200", "200", account_id=w["bank"]) == set()
     assert await _search(client, mx, "150", "150", account_id=w["bank"]) == {w["e3"]["id"]}
+
+
+async def _draft(client, headers, project, lines):
+    r = await client.post(f"{API}/transactions", headers=headers, json={
+        "project_id": project, "date": "2026-03-10", "currency": "INR", "status": "draft",
+        "lines": lines,
+    })
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _post_draft(client, headers, txn_id):
+    return await client.post(f"{API}/transactions/{txn_id}/post", headers=headers)
+
+
+async def test_restricted_member_cannot_post_a_split_draft(env):
+    """Posting needs the right to see the entry's hidden amounts, balanced or not."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    own, rm = w["own"], w["rm"]
+    balanced = await _draft(client, own, w["a"], [
+        _line(w["bank"], "debit", "100", "70"), _line(w["income"], "credit", "100", "70")])
+    unbalanced = await _draft(client, own, w["a"], [
+        _line(w["bank"], "debit", "100", "70"), _line(w["income"], "credit", "90")])
+    for txn_id in (balanced, unbalanced):
+        r = await _post_draft(client, rm, txn_id)
+        assert r.status_code == 403, r.text
+        detail = r.json()["detail"]
+        assert detail == "locked entries"
+        assert not any(figure in detail for figure in ("100", "90", "30"))
+        read = await client.get(f"{API}/transactions/{txn_id}", headers=own)
+        assert read.json()["status"] == "draft"
+
+
+async def test_owner_still_posts_a_split_draft(env):
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    txn_id = await _draft(client, w["own"], w["a"], [
+        _line(w["bank"], "debit", "100", "70"), _line(w["income"], "credit", "100", "70")])
+    r = await _post_draft(client, w["own"], txn_id)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "posted"
+
+
+async def test_restricted_member_posts_a_plain_draft(env):
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    txn_id = await _draft(client, w["own"], w["a"], [
+        _line(w["expense"], "debit", "10"), _line(w["bank"], "credit", "10")])
+    r = await _post_draft(client, w["rm"], txn_id)
+    assert r.status_code == 200, r.text
+
+
+async def test_no_entry_rights_keeps_todays_error(env):
+    """A viewer who sees only visible amounts gets the entry-rights refusal, not the locked one."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    split = await _draft(client, w["own"], w["b"], [
+        _line(w["bank"], "debit", "100", "70"), _line(w["income"], "credit", "100", "70")])
+    plain = await _draft(client, w["own"], w["b"], [
+        _line(w["expense"], "debit", "10"), _line(w["bank"], "credit", "10")])
+    today = await _post_draft(client, w["mx"], plain)
+    assert today.status_code in (403, 404), today.text
+    r = await _post_draft(client, w["mx"], split)
+    assert (r.status_code, r.json()) == (today.status_code, today.json())

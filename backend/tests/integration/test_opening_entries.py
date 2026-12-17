@@ -433,7 +433,7 @@ async def test_opening_edit_refuses_hidden_amounts(env):
     r = await client.patch(
         f"{API}/accounts/{wallet['id']}", json={"opening_balance": "800"}, headers=mgr
     )
-    assert r.status_code == 403 and "amounts you" in r.json()["detail"], r.text
+    assert r.status_code == 403 and r.json()["detail"] == "locked entries", r.text
     (still,) = await _openings(client, own)
     assert still["id"] == hidden_id
     assert float((await _account(client, own, wallet["id"]))["opening_balance"]) == 500

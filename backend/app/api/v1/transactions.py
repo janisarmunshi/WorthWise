@@ -398,6 +398,8 @@ async def post_transaction(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
+    # Before the balance check: its error carries totals the caller may not see.
+    assert_can_touch_amounts(ctx, txn)
     if txn.status is TransactionStatus.void:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="cannot post a void txn")
     assert_balanced_or_422(txn.lines)
