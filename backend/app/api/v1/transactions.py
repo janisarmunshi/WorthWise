@@ -44,6 +44,7 @@ from app.services.txn_lifecycle import (
     assert_account_currencies,
     assert_balanced_or_422,
     assert_can_touch_amounts,
+    assert_may_hide,
     assert_dates_unlocked,
     assert_not_reversed,
     build_lines,
@@ -178,7 +179,9 @@ async def create_transaction(
         status=payload.status,
         entered_by=ctx.user.id,
     )
-    txn.lines.extend(build_lines(payload.lines, session_key(ctx.db)))
+    lines = build_lines(payload.lines, session_key(ctx.db))
+    assert_may_hide(ctx, payload.project_id, lines)
+    txn.lines.extend(lines)
 
     # Double-entry: a posted transaction must balance. Drafts may be unbalanced while editing.
     if payload.status is TransactionStatus.posted:
@@ -379,7 +382,9 @@ async def edit_transaction(
     if changes.get("currency"):
         txn.currency = await assert_known_currency(ctx.db, changes["currency"])
     if payload.lines is not None:
-        txn.lines = build_lines(payload.lines, session_key(ctx.db))
+        lines = build_lines(payload.lines, session_key(ctx.db))
+        assert_may_hide(ctx, txn.project_id, lines)
+        txn.lines = lines
     await assert_account_currencies(ctx, [ln.account_id for ln in txn.lines], txn.currency)
     txn.project_rate = None  # a draft has none; posting looks it up
     await ctx.db.flush()
@@ -489,7 +494,9 @@ async def correct_transaction(
         # Ruling R7: correcting an opening entry yields the new opening entry.
         is_opening=orig.is_opening,
     )
-    new.lines.extend(build_lines(payload.lines, session_key(ctx.db)))
+    lines = build_lines(payload.lines, session_key(ctx.db))
+    assert_may_hide(ctx, new.project_id, lines)
+    new.lines.extend(lines)
     att.copy_attachment_fields(orig, new)
     await stamp_project_rate(ctx, new)
     void_txn(ctx, orig, "corrected")
@@ -603,6 +610,7 @@ async def upload_attachment(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
+    assert_can_touch_amounts(ctx, txn)
     await _assert_attachment_editable(ctx, txn)
     key, ctype, size = await att.store_upload(ctx.household_id, file)
     txn.attachment_url = key
@@ -624,6 +632,8 @@ async def download_attachment(
     ctx: RequestContext = Depends(require_household),
 ) -> FileResponse:
     txn = await _load_transaction(ctx, txn_id)
+    # a receipt usually shows the full total
+    assert_can_touch_amounts(ctx, txn)
     path = att.resolve(txn.attachment_url) if txn.attachment_url else None
     if path is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no attachment")
@@ -645,6 +655,7 @@ async def delete_attachment(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
+    assert_can_touch_amounts(ctx, txn)
     if not txn.attachment_url:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no attachment")
     await _assert_attachment_editable(ctx, txn)

@@ -33,15 +33,24 @@ def has_hidden_amounts(txn: Transaction) -> bool:
     return any(ln.hidden_enc is not None for ln in txn.lines)
 
 
+LOCKED = "locked entries"
+
+
+def assert_may_hide(ctx: RequestContext, project_id, lines: list[TransactionLine]) -> None:
+    """403 when built ``lines`` carry a hidden part the caller may not see in ``project_id``."""
+    if any(ln.hidden_enc is not None for ln in lines) and not ctx.can_view_shadow(project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=LOCKED)
+
+
 def assert_can_touch_amounts(ctx: RequestContext, txn: Transaction) -> None:
     """403 when the entry carries amounts the caller may not see.
 
-    Used by edit, void, correct, reverse and post.
+    Used by edit, void, correct, reverse, post and the entry's receipt.
     """
     if has_hidden_amounts(txn) and not ctx.can_view_shadow(txn.project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="locked entries",
+            detail=LOCKED,
         )
 
 

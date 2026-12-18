@@ -2,7 +2,7 @@
 
 import json
 
-from tests.integration.helpers import API, auth, book, dev, make_org, post_lines
+from tests.integration.helpers import API, auth, book, dev, make_org, post_lines, signed
 
 
 async def _entry(client, own, b, amount="25"):
@@ -73,4 +73,11 @@ async def test_only_owners_and_admins_can_export(env):
         h = auth(dev(f"x-{role}", org, role))
         assert (await client.get(f"{API}/export/data", headers=h)).status_code == 403
         assert (await client.get(f"{API}/export/transactions.csv", headers=h)).status_code == 403
-    assert (await client.get(f"{API}/export/data", headers=auth(dev("adm", org, "admin")))).status_code == 200
+    adm = auth(signed("adm", org_id=org, org_role="admin",
+                      permissions=["transaction.create", "report.view", "transaction.view_shadow"]))
+    # an admin needs full amounts in every project: the export carries them
+    assert (await client.get(f"{API}/me", headers=adm)).status_code == 200
+    assert (await client.get(f"{API}/export/data", headers=adm)).status_code == 403
+    r = await client.patch(f"{API}/members/adm/access", json={"can_view_shadow": True}, headers=own)
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{API}/export/data", headers=adm)).status_code == 200
