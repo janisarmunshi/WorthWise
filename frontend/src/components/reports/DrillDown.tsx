@@ -7,14 +7,14 @@ import type { ReportQuery } from '@/lib/reportParams'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { MissingRates } from './MissingRates'
 import { ReportTable } from './ReportTable'
-import { amount } from './format'
+import { amount, drillCurrencyView } from './format'
 
 const PAGE = 50
 
 /** The drill link's own dates and filters on top of the report's view, projects and amounts. */
 function params(query: ReportQuery, ref: DrillRef) {
   const out: Record<string, unknown> = {
-    currency_view: query.currency_view,
+    currency_view: drillCurrencyView(query.currency_view, ref.project_id),
     currency: query.currency,
     project_ids: query.project_ids,
     primary_only: query.primary_only,
@@ -66,7 +66,7 @@ function Surplus({
   const p = {
     date_from: drill.date_from ?? undefined,
     date_to: drill.date_to,
-    currency_view: query.currency_view,
+    currency_view: drillCurrencyView(query.currency_view, drill.project_id),
     currency: query.currency,
     project_ids: drill.project_id ? [drill.project_id] : query.project_ids,
     primary_only: query.primary_only,
