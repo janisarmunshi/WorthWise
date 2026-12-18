@@ -12,7 +12,12 @@ export function cellText(report: ReportData, row: ReportRow, index: number): str
 }
 
 export function columnHeading(report: ReportData, column: ReportColumn): string {
-  if (!column.currency || column.kind === 'currency' || report.currency) return column.label
+  if (report.currency) {
+    // projects side by side in one currency: say each is converted, so they add up to the Total
+    if (!report.columns.some((c) => c.kind === 'project')) return column.label
+    return column.kind === 'project' ? `${column.label} (in ${report.currency})` : `${column.label} (${report.currency})`
+  }
+  if (!column.currency || column.kind === 'currency') return column.label
   return `${column.label} (${column.currency})`
 }
 
