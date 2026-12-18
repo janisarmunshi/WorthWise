@@ -129,7 +129,13 @@ async def test_editor_needs_editor_grant_to_write(env):
         assert r.status_code == 403, action
 
     await _grant(client, own, "ed", a, "editor")
+    # an editor who can't see hidden amounts can't enter a split, only a plain entry
     r = await client.post(f"{API}/transactions", json=_txn(a, acct1, acct2), headers=auth(ed))
+    assert r.status_code == 403 and r.json()["detail"] == "locked entries", r.text
+    plain = _txn(a, acct1, acct2)
+    for ln in plain["lines"]:
+        ln.pop("split_mode"), ln.pop("split_percent")
+    r = await client.post(f"{API}/transactions", json=plain, headers=auth(ed))
     assert r.status_code == 201, r.text
     # The entry has a shadow part the editor cannot see: post, void and reverse are refused
     # (spec 9.2, ruling R16; posting since the hidden-amount-leaks fix).
