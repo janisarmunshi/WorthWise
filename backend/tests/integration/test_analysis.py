@@ -86,7 +86,7 @@ async def test_analysis_groupings_agree_with_profit_and_loss(env):
     assert all(amount == 0 for _month, amount in monthly[2:])  # quiet months stay on the trend
 
 
-async def test_net_worth_by_project_keeps_each_project_in_its_currency(env):
+async def test_net_worth_by_project_in_one_currency_adds_up_to_the_total(env):
     client, _, _ = env
     own, _ = await make_org(client, currency="INR")
     gh = await book(client, own, "Ghana", "GHS")
@@ -100,11 +100,9 @@ async def test_net_worth_by_project_keeps_each_project_in_its_currency(env):
     rep = await report(client, own, "net-worth", date_from="2025-03-01", date_to="2025-03-05",
                        columns="project")
     assert rep["currency"] == "INR"
-    # each project in its own currency; the total converted (100 GHS at 7 + 10 AED at 20)
-    assert value(rep, "net_worth", f"{gh['project']}:end") == 100
-    assert value(rep, "net_worth", f"{ae['project']}:end") == 10
+    assert value(rep, "net_worth", f"{gh['project']}:end") == 700
+    assert value(rep, "net_worth", f"{ae['project']}:end") == 200
     assert value(rep, "net_worth", "total:end") == 900
-    assert [s["currency"] for s in rep["series"]] == ["GHS", "AED", "INR"]
     assert [s["key"] for s in rep["series"]] == [gh["project"], ae["project"], "total"]
     # without project columns the report is unchanged: one total
     one = await report(client, own, "net-worth", date_from="2025-03-01", date_to="2025-03-05")

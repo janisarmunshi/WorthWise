@@ -44,7 +44,7 @@ def _balances_at(rc: ReportContext, rows: list[LedgerRow], col: Col, points: lis
     for point in points:
         while at < len(pending) and pending[at].date <= point:
             row = pending[at]
-            target = rc.row_target(col, row)
+            target = rc.converter.target_for(row.currency, row.project_currency)
             key = (row.account_id, row.currency, target)
             held[key] = held.get(key, ZERO) + row.amount
             at += 1
@@ -75,9 +75,9 @@ async def net_worth(rc: ReportContext) -> NetWorthReport:
     else:
         bases = []
         if rc.params.columns == "project":
-            # each project in its own currency, then the combined total in the view's currency
+            # one currency for everything: each project converted, then the combined total
             bases = [Col(key=str(p.id), label=p.name, kind="project", date_from=start,
-                         date_to=rc.params.date_to, project_id=p.id, currency=p.base_currency)
+                         date_to=rc.params.date_to, project_id=p.id, currency=rc.currency)
                      for p in rc.projects]
         bases.append(Col(key="total", label="Total", kind="total", date_from=start,
                          date_to=rc.params.date_to, currency=rc.currency))

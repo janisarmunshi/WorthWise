@@ -59,11 +59,10 @@ class Converter:
             self.missing[key] = min(on, self.missing.get(key, on))
         return rate
 
-    def movement(self, row: LedgerRow, target: str | None = None) -> Decimal | None:
-        """``target``: the currency to show it in, when not the view's own (a project's column)."""
+    def movement(self, row: LedgerRow) -> Decimal | None:
         if row.amount == 0:
             return ZERO
-        target = target or self.target_for(row.currency, row.project_currency)
+        target = self.target_for(row.currency, row.project_currency)
         if target == row.currency:
             return row.amount
         if row.currency == row.project_currency:

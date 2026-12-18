@@ -171,10 +171,9 @@ class ReportContext:
                     kind="compare", date_from=cmp_from, date_to=cmp_to, currency=self.currency),
             ]
         if p.columns == "project":
-            # side by side: each project in its own currency, then the total in the view's currency
             cols = [
                 Col(key=str(pr.id), label=pr.name, kind="project", date_from=start, date_to=end,
-                    project_id=pr.id, currency=pr.base_currency)
+                    project_id=pr.id, currency=self.currency)
                 for pr in self.projects
             ]
         else:
@@ -196,13 +195,6 @@ class ReportContext:
         assert col.currency is not None
         return col.currency
 
-    def row_target(self, col: Col, row: LedgerRow) -> str:
-        """The currency ``row`` is shown in within ``col``: a project's own column keeps the
-        project's currency even when the view converts everything else."""
-        if col.kind == "project":
-            return row.project_currency
-        return self.converter.target_for(row.currency, row.project_currency)
-
     def movement(
         self, rows: Iterable[LedgerRow], col: Col, *, since: bool = True
     ) -> dict[uuid.UUID, Decimal]:
@@ -210,7 +202,7 @@ class ReportContext:
         out: dict[uuid.UUID, Decimal] = {}
         for row in rows:
             if col.covers(row, since=since):
-                value = self.converter.movement(row, self.row_target(col, row))
+                value = self.converter.movement(row)
                 out[row.account_id] = out.get(row.account_id, ZERO) + (value or ZERO)
         return {a: clean(v) for a, v in out.items()}
 
@@ -219,7 +211,7 @@ class ReportContext:
         held: dict[tuple[uuid.UUID, str, str], Decimal] = {}
         for row in rows:
             if col.covers(row, since=False):
-                target = self.row_target(col, row)
+                target = self.converter.target_for(row.currency, row.project_currency)
                 key = (row.account_id, row.currency, target)
                 held[key] = held.get(key, ZERO) + row.amount
         out: dict[uuid.UUID, Decimal] = {}

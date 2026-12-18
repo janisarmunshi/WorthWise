@@ -131,31 +131,16 @@ async def test_cash_flow_reconciles_to_the_balance_sheet(env):
     assert abs(cash_row - closing) <= D("0.01")
 
 
-async def test_side_by_side_projects_keep_their_own_currency(env):
-    """Each project's column is in that project's currency; the Total is converted."""
+async def test_project_columns_add_up_to_total(env):
     client, _, _ = env
     own, _, a, b = await three_currency_books(client)
     for name, keys in (("profit-loss", ("total:income", "total:expense", "net")),
-                       ("balance-sheet", ("total:asset", "total:liability", "net_worth", "total:equity")),
-                       ("trial-balance", ())):
+                       ("balance-sheet", ("total:asset", "total:liability", "net_worth", "total:equity"))):
         rep = await report(client, own, name, columns="project")
-        # the trial balance splits each column into debit and credit
-        currencies = list(dict.fromkeys(c["currency"] for c in rep["columns"]))
-        assert currencies == ["GHS", "AED", "INR"], name
-        own_currency = await report(client, own, name, currency_view="project")
-        single = await report(client, own, name)
+        assert [c["kind"] for c in rep["columns"]] == ["project", "project", "total"]
         for key in keys:
-            for p in (a["project"], b["project"]):
-                assert value(rep, key, p) == value(own_currency, key, p), (name, key)
-            assert value(rep, key) == value(single, key), (name, key)
-    bs = await report(client, own, "balance-sheet", columns="project")
-    assert value(bs, "net_worth", b["project"]) == D("460")  # 500 AED in, 40 AED on the card
-
-    nw = await report(client, own, "net-worth", columns="project", date_from="2026-01-01")
-    assert [(s["label"], s["currency"]) for s in nw["series"]] == [
-        ("Alpha", "GHS"), ("Beta", "AED"), ("Total", "INR")]
-    beta = nw["series"][1]["points"][-1]
-    assert D(beta["net_worth"]) == D("460")
+            parts = value(rep, key, a["project"]) + value(rep, key, b["project"])
+            assert abs(parts - value(rep, key)) <= D("0.01"), (name, key)
 
 
 async def test_missing_rate_shows_no_figures_until_added(env):

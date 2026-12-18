@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
 import { visibleRows } from '@/lib/rows'
-import { amountsNote, cellText, columnHeading } from './format'
+import { cellText, columnHeading } from './format'
 
 interface Props {
   report: ReportData
@@ -37,7 +37,7 @@ export function ReportTable({ report, onDrill, hide, collapsible }: Props) {
       <table className="w-full text-sm">
         <thead>
           <tr className="text-xs text-slate-500 border-b border-slate-200">
-            <th className="py-1 pr-2 text-left font-medium sticky left-0 bg-white">{amountsNote(report)}</th>
+            <th className="py-1 pr-2 text-left font-medium sticky left-0 bg-white">{report.currency ? `Amounts in ${report.currency}` : ''}</th>
             {report.columns.map((c) => (
               <th key={c.key} className="py-1 pl-3 text-right font-medium whitespace-nowrap">{columnHeading(report, c)}</th>
             ))}
