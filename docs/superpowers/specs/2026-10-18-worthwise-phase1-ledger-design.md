@@ -227,7 +227,7 @@ Statuses stay `draft`, `posted` and `void`.
    - Report totals elsewhere (net worth, cash flow) stay as they are until Phase 8.
    - Projects are isolated ledgers by design, so a member without access to the project holding an account's opening entry doesn't see that opening balance. This is accepted.
 2. **Entries with hidden amounts (user decision, 2026-10-18).**
-   - If an entry has a non-zero shadow amount on any line, only callers who can see shadow amounts on that project may Edit, Void, Correct or Reverse it. Others get 403 with "this entry has amounts you can't see".
+   - If an entry has a non-zero shadow amount on any line, only callers who can see shadow amounts on that project may Edit, Void, Correct, Reverse or Post it, or reach its receipt. Others get 403 with "locked entries" (wording changed 2026-12-17).
    - Duplicate stays available: it creates a new entry from the visible amounts only.
 3. **3100 Opening Balance.**
    - Uses the existing `account.system_locked` flag: it can't be deactivated, re-parented or renamed.

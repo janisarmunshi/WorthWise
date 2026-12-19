@@ -144,6 +144,23 @@ async def _mark_duplicates(
     return out
 
 
+async def _project_for_import(ctx: RequestContext, project_id: uuid.UUID) -> Project:
+    """The project an import goes into: it exists, and the caller may write to it."""
+    project = (
+        await ctx.db.execute(
+            select(Project).where(
+                Project.id == project_id,
+                Project.household_id == ctx.household_id,
+                Project.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
+    ctx.require_project_write(project.id)
+    return project
+
+
 @router.post("/transactions/import/preview", response_model=ImportPreviewResponse)
 async def preview_import(
     project_id: uuid.UUID = Form(...),
@@ -163,6 +180,7 @@ async def preview_import(
     file: UploadFile = File(...),
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> ImportPreviewResponse:
+    await _project_for_import(ctx, project_id)
     content = await file.read()
     kind = detect_format(file.filename, content) if file_format == "auto" else file_format
     source = (
@@ -233,18 +251,7 @@ async def confirm_import(
     payload: ImportConfirmRequest,
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> ImportConfirmResponse:
-    project = (
-        await ctx.db.execute(
-            select(Project).where(
-                Project.id == payload.project_id,
-                Project.household_id == ctx.household_id,
-                Project.deleted_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if project is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
-    ctx.require_project_write(project.id)
+    project = await _project_for_import(ctx, payload.project_id)
 
     account_ids = {payload.source_account_id} | {r.account_id for r in payload.rows}
     accounts_result = await ctx.db.execute(

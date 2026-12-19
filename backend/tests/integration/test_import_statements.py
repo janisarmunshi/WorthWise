@@ -157,3 +157,25 @@ async def test_csv_preview_with_debit_and_credit_columns(env):
     assert [Decimal(x["amount"]) for x in r.json()["rows"]] == [Decimal("-10.00"), Decimal("50.00")]
     bad = await client.post(f"{API}/transactions/import/preview", data=_form(b, date_column="Date", payee_column="Narration"), files={"file": ("a.csv", data, "text/csv")}, headers=own)
     assert bad.status_code == 400 and "amount column" in bad.json()["detail"]
+
+
+async def test_preview_checks_the_project_like_confirm(env):
+    """Previewing an import into a project needs the same right as confirming it."""
+    import uuid
+
+    from tests.integration.helpers import auth, signed
+
+    client, _, _ = env
+    own, org = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ed = auth(signed(f"imp-{uuid.uuid4().hex[:6]}", org_id=org, org_role="editor",
+                     permissions=["transaction.create", "report.view"]))
+    assert (await client.get(f"{API}/me", headers=ed)).status_code == 200
+    ofx = {"file": ("s.ofx", OFX, "application/x-ofx")}
+    r = await client.post(f"{API}/transactions/import/preview", data=_form(b), files=ofx, headers=ed)
+    assert r.status_code == 403 and r.json()["detail"] == "no write access to this project", r.text
+    gone = _form(b) | {"project_id": str(uuid.uuid4())}
+    r = await client.post(f"{API}/transactions/import/preview", data=gone, files=ofx, headers=own)
+    assert r.status_code == 400 and r.json()["detail"] == "invalid project", r.text
+    r = await client.post(f"{API}/transactions/import/preview", data=_form(b), files=ofx, headers=own)
+    assert r.status_code == 200, r.text
