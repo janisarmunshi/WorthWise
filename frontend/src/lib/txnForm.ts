@@ -114,7 +114,7 @@ const plainAmount = (u: bigint) => unitsToString(u).replace(/\.?0+$/, '')
 
 /**
  * Template lines from form rows. A split row stores only its primary part: a template never
- * carries a split's full amount (the server also refuses amounts from restricted members).
+ * carries a split's full amount, so its amounts can be shown to everyone who uses it.
  */
 export function templateLines(rows: FormRow[]): TemplateLine[] {
   return rows.filter((r) => r.account_id).map((r) => {
