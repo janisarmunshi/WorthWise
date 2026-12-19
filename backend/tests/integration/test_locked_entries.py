@@ -7,7 +7,10 @@ E1 (project A) is split, E4 (project A) is plain.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
+from sqlalchemy import text
 
 from app.core.config import settings
 from tests.integration.helpers import API, TEST_DB_URL
@@ -103,4 +106,77 @@ async def test_owner_still_enters_a_split(env):
     client, sysdb, _ = env
     w = await _world(client, sysdb)
     r = await client.post(f"{API}/transactions", json=_split_body(w), headers=w["own"])
+    assert r.status_code == 201, r.text
+
+
+async def test_an_owner_sees_everything_despite_an_old_project_setting(env):
+    """An owner who was once an admin may still have a per-project "no hidden sight" row."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    async with sysdb() as s:
+        await s.execute(text(
+            "INSERT INTO member_project_access "
+            "(id, member_id, project_id, access_level, can_view_shadow) "
+            "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'viewer', false "
+            "FROM household_member m "
+            "JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = 'own'"
+        ), {"p": w["a"]})
+        await s.commit()
+    own = w["own"]
+    assert (await client.get(f"{API}/export/transactions.csv", headers=own)).status_code == 200
+    read = (await client.get(f"{API}/transactions/{w['e1']['id']}", headers=own)).json()
+    assert {ln["shadow_amount"] for ln in read["lines"]} == {"30.0000"}
+
+
+async def test_a_receipt_stays_behind_when_a_split_is_corrected_into_a_plain_entry(env):
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    own, rm = w["own"], w["rm"]
+    split = w["e1"]["id"]
+    assert (await _upload(client, own, split)).status_code == 200
+    r = await client.post(f"{API}/transactions/{split}/correct", json=_plain_body(w), headers=own)
+    assert r.status_code == 201, r.text
+    plain = r.json()
+    assert plain["attachment_name"] is None
+    r = await client.get(f"{API}/transactions/{plain['id']}/attachment", headers=rm)
+    assert r.status_code == 404
+    # the receipt is still on the voided original, out of the restricted member's reach
+    assert _refused(await client.get(f"{API}/transactions/{split}/attachment", headers=rm))
+    g = await client.get(f"{API}/transactions/{split}/attachment", headers=own)
+    assert g.status_code == 200 and g.content == PDF
+
+
+async def test_a_receipt_follows_a_correction_that_stays_split_or_stays_plain(env):
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    own = w["own"]
+    for txn_id, body in ((w["e1"]["id"], _split_body(w)), (w["e4"]["id"], _plain_body(w))):
+        assert (await _upload(client, own, txn_id)).status_code == 200
+        r = await client.post(f"{API}/transactions/{txn_id}/correct", json=body, headers=own)
+        assert r.status_code == 201, r.text
+        assert r.json()["attachment_name"] == "r.pdf"
+
+
+def _rule(w, amount="25"):
+    return {"name": "Rent", "project_id": w["a"], "currency": "INR", "mode": "draft",
+            "frequency": "monthly", "interval": 1, "start_date": "2030-01-01",
+            "lines": [{"account_id": w["expense"], "direction": "debit", "amount": amount},
+                      {"account_id": w["bank"], "direction": "credit", "amount": amount}]}
+
+
+async def test_recurring_amounts_are_plain_like_the_entries_they_make(env):
+    """A rule can't hold a split, so its entries are plain; its amounts are shown to everyone."""
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+    own, rm = w["own"], w["rm"]
+    r = await client.post(f"{API}/recurring", json=_rule(w), headers=own)
+    assert r.status_code == 201, r.text
+    rule = r.json()
+    listed = (await client.get(f"{API}/recurring", headers=rm)).json()
+    read = next(x for x in listed if x["id"] == rule["id"])
+    assert [Decimal(ln["amount"]) for ln in read["lines"]] == [Decimal(25), Decimal(25)]
+    r = await client.patch(f"{API}/recurring/{rule['id']}",
+                           json={"lines": _rule(w, "30")["lines"]}, headers=rm)
+    assert r.status_code == 200, r.text
+    r = await client.post(f"{API}/recurring", json=_rule(w, "40"), headers=rm)
     assert r.status_code == 201, r.text

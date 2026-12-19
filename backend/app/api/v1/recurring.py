@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_permission
-from app.api.v1.templates import AMOUNTS_REFUSED, HIDDEN_TEMPLATE, _check_lines, _check_project, _dump_lines
+from app.api.v1.templates import _check_lines, _check_project, _dump_lines
 from app.models.recurring_entry import RecurringEntry
 from app.schemas.recurring import RecurringIn, RecurringRead, RecurringUpdate, RunResult
 from app.schemas.template import TemplateLine
@@ -47,9 +47,9 @@ async def _get(ctx: RequestContext, entry_id: uuid.UUID) -> RecurringEntry:
 
 
 def _read(ctx: RequestContext, entry: RecurringEntry) -> RecurringRead:
+    # A rule can't hold a split: the entries it makes are plain and everyone on the project sees
+    # them in full, so its amounts are shown to everyone too.
     lines = [TemplateLine(**ln) for ln in entry.lines]
-    if not ctx.sees_full_amounts(entry.project_id):
-        lines = [ln.model_copy(update={"amount": None}) for ln in lines]
     return RecurringRead(
         id=entry.id, name=entry.name, project_id=entry.project_id, currency=entry.currency,
         description=entry.description, notes=entry.notes, payee_id=entry.payee_id, lines=lines,
@@ -61,10 +61,8 @@ def _read(ctx: RequestContext, entry: RecurringEntry) -> RecurringRead:
     )
 
 
-def _check_amounts(ctx: RequestContext, project_id: uuid.UUID, mode: str, lines: list[TemplateLine]) -> None:
+def _check_amounts(mode: str, lines: list[TemplateLine]) -> None:
     given = [ln for ln in lines if ln.amount is not None]
-    if given and not ctx.sees_full_amounts(project_id):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=AMOUNTS_REFUSED)
     if mode != "post":
         return
     if len(given) != len(lines) or any(ln.amount == 0 for ln in lines):
@@ -87,7 +85,7 @@ async def _validate(ctx: RequestContext, project_id, currency, payee_id, lines, 
     await _check_lines(ctx, lines)
     code = await assert_known_currency(ctx.db, currency)
     await assert_account_currencies(ctx, [ln.account_id for ln in lines], code)
-    _check_amounts(ctx, project_id, mode, lines)
+    _check_amounts(mode, lines)
     return code
 
 
@@ -138,10 +136,6 @@ async def update_recurring(
     entry = await _get(ctx, entry_id)
     ctx.require_project_write(entry.project_id)
     data = payload.model_dump(exclude_unset=True)
-    if any(ln.get("amount") is not None for ln in entry.lines) and not ctx.sees_full_amounts(entry.project_id):
-        if {"lines", "project_id"} & data.keys():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=HIDDEN_TEMPLATE)
-
     project_id = data.get("project_id") or entry.project_id
     lines = payload.lines if payload.lines is not None else [TemplateLine(**ln) for ln in entry.lines]
     mode = data.get("mode") or entry.mode

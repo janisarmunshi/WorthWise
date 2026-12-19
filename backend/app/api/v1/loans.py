@@ -57,6 +57,13 @@ def _visible(ctx: RequestContext, loan: Loan) -> bool:
     return ctx.has_permission("transaction.create") or ctx.sees_full_amounts(loan.project_id)
 
 
+def _require_full_write(ctx: RequestContext, project_id: uuid.UUID) -> None:
+    """Creating, prepaying, skipping or deleting a loan: write access and its full amounts."""
+    ctx.require_project_write(project_id)
+    if not ctx.sees_full_amounts(project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="loans need access to the full amounts of the project")
+
+
 async def _installments(ctx: RequestContext, loan: Loan) -> list[LoanInstallment]:
     return list(
         (
@@ -127,9 +134,7 @@ async def create_loan(
     ).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
-    ctx.require_project_write(project.id)
-    if not ctx.sees_full_amounts(project.id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="loans need access to the full amounts of the project")
+    _require_full_write(ctx, project.id)
     currency = await assert_known_currency(ctx.db, payload.currency)
     await _check_accounts(ctx, payload, currency)
     emi = money(payload.emi) if payload.emi else emi_for(payload.principal, payload.annual_rate, payload.tenure_months)
@@ -203,7 +208,7 @@ async def prepay(
     from app.api.v1.transactions import create_transaction
 
     loan = await _get(ctx, loan_id)
-    ctx.require_project_write(loan.project_id)
+    _require_full_write(ctx, loan.project_id)
     rows = await _installments(ctx, loan)
     scheduled = [r for r in rows if r.status == "scheduled"]
     done = [r for r in rows if r.status in ("posted", "skipped")]
@@ -253,7 +258,7 @@ async def skip_installment(
 ) -> LoanDetail:
     """Mark the next installment as handled outside WorthWise (already in the books another way)."""
     loan = await _get(ctx, loan_id)
-    ctx.require_project_write(loan.project_id)
+    _require_full_write(ctx, loan.project_id)
     rows = await _installments(ctx, loan)
     nxt = next((r for r in rows if r.status == "scheduled"), None)
     if nxt is None or nxt.id != installment_id:
@@ -272,7 +277,7 @@ async def run_due(ctx: RequestContext = Depends(require_permission("transaction.
 async def delete_loan(loan_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> Response:
     """Remove a loan and its schedule. Entries already posted stay in the books."""
     loan = await _get(ctx, loan_id)
-    ctx.require_project_write(loan.project_id)
+    _require_full_write(ctx, loan.project_id)
     await ctx.db.delete(loan)
     await ctx.db.flush()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

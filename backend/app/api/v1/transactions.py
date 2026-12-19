@@ -48,6 +48,7 @@ from app.services.txn_lifecycle import (
     assert_may_hide,
     assert_not_reversed,
     build_lines,
+    has_hidden_amounts,
     mirror_lines,
     payee_names,
     project_currency,
@@ -497,7 +498,9 @@ async def correct_transaction(
     lines = build_lines(payload.lines, session_key(ctx.db))
     assert_may_hide(ctx, new.project_id, lines)
     new.lines.extend(lines)
-    att.copy_attachment_fields(orig, new)
+    if not has_hidden_amounts(orig) or has_hidden_amounts(new):
+        # a split entry's receipt usually shows the full total; it stays on the original
+        att.copy_attachment_fields(orig, new)
     await stamp_project_rate(ctx, new)
     void_txn(ctx, orig, "corrected")
     ctx.db.add(new)

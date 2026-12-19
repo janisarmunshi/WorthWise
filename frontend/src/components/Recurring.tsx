@@ -97,7 +97,6 @@ function RecurringList() {
       <ul className="space-y-2">
         {rows.map((e) => {
           const st = STATUS[e.status]
-          const hiddenAmounts = e.lines.some((l) => l.amount == null) && e.mode === 'post'
           return (
             <li key={e.id} className="bg-white border border-slate-200 rounded-xl p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -145,7 +144,6 @@ function RecurringList() {
                 <EditPanel
                   e={e}
                   accountName={accountName}
-                  hiddenAmounts={hiddenAmounts}
                   busy={act.isPending}
                   onSave={(body) => { act.mutate(() => wwApi.updateRecurring(e.id, body)); setEditing(null) }}
                 />
@@ -158,10 +156,9 @@ function RecurringList() {
   )
 }
 
-function EditPanel({ e, accountName, hiddenAmounts, busy, onSave }: {
+function EditPanel({ e, accountName, busy, onSave }: {
   e: RecurringEntry
   accountName: (id: string) => string
-  hiddenAmounts: boolean
   busy: boolean
   onSave: (body: RecurringUpdate) => void
 }) {
@@ -184,19 +181,17 @@ function EditPanel({ e, accountName, hiddenAmounts, busy, onSave }: {
   else if (!start) problem = 'Choose the first date.'
   else if (endKind === 'on' && (!endDate || endDate < start)) problem = 'Choose an end date after the first entry.'
   else if (endKind === 'after' && !/^[1-9]\d{0,3}$/.test(count.trim())) problem = 'Enter how many entries to make.'
-  else if (mode === 'post' && !hiddenAmounts && !filled) problem = 'Posting automatically needs an amount on every line.'
-  else if (mode === 'post' && !hiddenAmounts && dr !== cr) problem = 'Debits and credits must be equal.'
+  else if (mode === 'post' && !filled) problem = 'Posting automatically needs an amount on every line.'
+  else if (mode === 'post' && dr !== cr) problem = 'Debits and credits must be equal.'
 
   const save = () => {
     const body: RecurringUpdate = {
       name: name.trim(), mode, frequency, interval: Number(interval), start_date: start,
       end_date: endKind === 'on' ? endDate : null, max_count: endKind === 'after' ? Number(count) : null,
     }
-    if (!hiddenAmounts) {
-      body.lines = e.lines.map((l, i) => ({
-        ...l, amount: amounts[i].trim() && toUnits(amounts[i]) > 0n ? normalizeAmount(amounts[i]) ?? amounts[i].trim() : null,
-      }))
-    }
+    body.lines = e.lines.map((l, i) => ({
+      ...l, amount: amounts[i].trim() && toUnits(amounts[i]) > 0n ? normalizeAmount(amounts[i]) ?? amounts[i].trim() : null,
+    }))
     onSave(body)
   }
 
@@ -233,26 +228,22 @@ function EditPanel({ e, accountName, hiddenAmounts, busy, onSave }: {
         <label className="flex items-center gap-1.5"><input type="radio" name={`mode-${e.id}`} checked={mode === 'post'} onChange={() => setMode('post')} />Post automatically</label>
         <label className="flex items-center gap-1.5"><input type="radio" name={`mode-${e.id}`} checked={mode === 'draft'} onChange={() => setMode('draft')} />Draft for me to check</label>
       </div>
-      {hiddenAmounts ? (
-        <p className="text-xs text-slate-500">Amounts on this entry are hidden from you, so they cannot be changed here.</p>
-      ) : (
-        <div className="space-y-1">
-          {e.lines.map((l, i) => (
-            <label key={i} className="flex flex-wrap items-center gap-2">
-              <span className="w-28 text-xs text-slate-600">{l.direction === 'debit' ? 'Dr' : 'Cr'}</span>
-              <span className="text-xs flex-1 min-w-[10rem]">{accountName(l.account_id)}</span>
-              <input
-                aria-label={`Amount for ${accountName(l.account_id)}`}
-                inputMode="decimal"
-                value={amounts[i]}
-                placeholder={mode === 'draft' ? 'amount (optional)' : 'amount'}
-                onChange={(x) => { const next = x.target.value; setAmounts((a) => a.map((v, j) => (j === i ? next : v))) }}
-                className={`${field} w-32 text-right`}
-              />
-            </label>
-          ))}
-        </div>
-      )}
+      <div className="space-y-1">
+        {e.lines.map((l, i) => (
+          <label key={i} className="flex flex-wrap items-center gap-2">
+            <span className="w-28 text-xs text-slate-600">{l.direction === 'debit' ? 'Dr' : 'Cr'}</span>
+            <span className="text-xs flex-1 min-w-[10rem]">{accountName(l.account_id)}</span>
+            <input
+              aria-label={`Amount for ${accountName(l.account_id)}`}
+              inputMode="decimal"
+              value={amounts[i]}
+              placeholder={mode === 'draft' ? 'amount (optional)' : 'amount'}
+              onChange={(x) => { const next = x.target.value; setAmounts((a) => a.map((v, j) => (j === i ? next : v))) }}
+              className={`${field} w-32 text-right`}
+            />
+          </label>
+        ))}
+      </div>
       {problem && <p className="text-xs text-slate-500" role="status">{problem}</p>}
       <div className="flex justify-end">
         <button type="button" disabled={problem !== null || busy} onClick={save} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg">Save changes</button>

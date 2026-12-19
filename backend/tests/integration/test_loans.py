@@ -165,3 +165,37 @@ async def test_account_types_are_checked(env, monkeypatch):
     assert bad.status_code == 422 and "liability" in bad.json()["detail"]
     bad2 = await client.post(f"{API}/loans", json=_body(b, loan_acc, interest, interest_account_id=b["income"]), headers=own)
     assert bad2.status_code == 422 and "expense" in bad2.json()["detail"]
+
+
+async def test_changing_a_loan_needs_its_full_amounts_like_creating_one(env, monkeypatch):
+    client, sysdb, _ = env
+    monkeypatch.setattr(loans_api, "_today", lambda: date(2026, 12, 6))
+    own, org = await make_org(client, currency="USD")
+    b = await book(client, own)
+    codes = await accounts_by_code(client, own)
+    loan_acc = await make_account(client, own, "Car loan", parent_account_id=codes["2200"]["id"])
+    interest = await make_account(client, own, "Car loan interest", parent_account_id=codes["5700"]["id"])
+    loan = (await client.post(f"{API}/loans", json=_body(b, loan_acc, interest), headers=own)).json()
+    sub = f"loan-editor-{uuid.uuid4().hex[:6]}"
+    editor = auth(signed(sub, org_id=org, org_role="editor", permissions=["transaction.create", "report.view"]))
+    assert (await client.get(f"{API}/me", headers=editor)).status_code == 200
+    async with sysdb() as s:
+        await s.execute(text(
+            "INSERT INTO member_project_access (id, member_id, project_id, access_level) "
+            "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'editor' FROM household_member m "
+            "JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = :s"
+        ), {"p": b["project"], "s": sub})
+        await s.commit()
+    refused = "loans need access to the full amounts of the project"
+    nxt = (await client.get(f"{API}/loans/{loan['id']}", headers=own)).json()["installments"][0]["id"]
+    calls = (
+        client.post(f"{API}/loans/{loan['id']}/prepay", headers=editor,
+                    json={"amount": "1000", "mode": "reduce_emi", "on": "2026-12-06"}),
+        client.post(f"{API}/loans/{loan['id']}/installments/{nxt}/skip", headers=editor),
+        client.delete(f"{API}/loans/{loan['id']}", headers=editor),
+    )
+    for call in calls:
+        r = await call
+        assert r.status_code == 403 and r.json()["detail"] == refused, r.text
+    detail = (await client.get(f"{API}/loans/{loan['id']}", headers=own)).json()
+    assert detail["installments"][0]["status"] == "scheduled" and D(detail["emi"]) == D(loan["emi"])

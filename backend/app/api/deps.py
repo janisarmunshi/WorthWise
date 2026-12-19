@@ -222,6 +222,9 @@ class RequestContext:
             return False
         if not self.has_permission("transaction.view_shadow"):
             return False
+        if self.member.org_role == "owner":
+            # owners always see everything; an old per-project row from an earlier role is ignored
+            return True
         # Per-project override takes precedence over the household-wide default.
         if project_id is not None:
             for access in self.member.project_access:
@@ -264,6 +267,8 @@ class RequestContext:
             return True
         if self.member is None or not self.can_view_shadow():
             return False
+        if self.member.org_role == "owner":
+            return True
         return all(a.can_view_shadow is not False for a in self.member.project_access)
 
 
