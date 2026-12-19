@@ -22,7 +22,15 @@ from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
-from app.services.lending_reminders import EMAIL, is_stopped, lender_for, next_stage_on, render, totals
+from app.services.lending_reminders import (
+    EMAIL,
+    is_stopped,
+    lender_for,
+    next_stage_on,
+    render,
+    stopped_on,
+    totals,
+)
 from app.services.portfolio import money
 
 router = APIRouter(tags=["lendings"])
@@ -103,7 +111,7 @@ def _read(ln: Lending, entries: list[LendingEntry], today: date, sent: set[tuple
         last_activity=max((e.on for e in entries), default=ln.lent_on),
         contact_phone=ln.contact_phone, contact_email=ln.contact_email, reminder_mode=ln.reminder_mode,
         stopped=is_stopped(ln),
-        stopped_on=ln.stopped_at.astimezone(UTC).date() if is_stopped(ln) else None,
+        stopped_on=stopped_on(ln),
         whatsapp_agreed=ln.whatsapp_consent_at is not None, whatsapp_available=bool(settings.whatsapp_enabled),
         next_reminder_on=_next_reminder_on(ln, owed, today, sent or set()),
     )
@@ -186,12 +194,10 @@ def _check_mode(ln: Lending) -> None:
 
 def _set_email(ln: Lending, new: str | None) -> None:
     """A really different address (or none) retires the old borrower link. A borrower's stop stays tied
-    to the address it came from (see `is_stopped`): it no longer applies to the new address and holds
-    again if the old one comes back. A stop recorded without its address is lifted."""
+    to the address it came from (see `is_stopped`): it doesn't apply to a new address and holds again
+    whenever a stopped address comes back."""
     if (new or None) == (ln.contact_email or None):
         return
-    if ln.stopped_at is not None and ln.stopped_email is None:
-        ln.stopped_at = None
     ln.contact_email = new
     ln.borrower_link_version = (ln.borrower_link_version or 0) + 1
 

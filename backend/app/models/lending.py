@@ -13,7 +13,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, Numeric, SmallInteger, String, Text, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -46,9 +46,11 @@ class Lending(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     reminder_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="manual", server_default="manual")
     # bumping this invalidates every borrower link issued for the loan
     borrower_link_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # the contact email the stop was asked from; the stop holds while the contact email is this one
-    stopped_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    # every address the borrower stopped reminders from: {email: ISO time of the stop}. A stop
+    # holds while the contact email is one of these, so going back to one never restarts reminders.
+    stops: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     whatsapp_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

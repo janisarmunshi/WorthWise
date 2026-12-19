@@ -962,3 +962,57 @@ def test_0027_refuses_a_master_key_that_does_not_open_stored_keys(db_url, monkey
     finally:
         eng.dispose()
         _drop_db_and_owner(db_url, owner)
+
+
+REV_0027 = "0027_hidden_amounts_at_rest"
+REV_0028 = "0028_lending_stops"
+
+
+def test_0028_keeps_each_stop_under_its_address_and_downgrades(db_url):
+    """A stop with its address, a stop from before 0026 (no address: the contact email is used), a
+    stop with no address at all (dropped), and no stop."""
+    seeded, _, _ = _seed_0026_with_split(db_url)
+    hid, codes = seeded["household"], seeded["codes"]
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0027)
+    eng = create_engine(db_url)
+    loans = {k: uuid.uuid4() for k in ("addressed", "legacy", "nowhere", "never")}
+    rows = {
+        "addressed": ("now@x.com", "2026-12-01 10:00+00", "old@x.com"),
+        "legacy": ("ravi@x.com", "2026-12-02 10:00+00", None),
+        "nowhere": (None, "2026-12-03 10:00+00", None),
+        "never": ("asha@x.com", None, None),
+    }
+    try:
+        with eng.begin() as c:
+            for key, (email, at, stopped_email) in rows.items():
+                c.execute(
+                    text("INSERT INTO lending (id, household_id, project_id, account_id, person, currency, lent_on, "
+                         "contact_email, stopped_at, stopped_email) "
+                         "VALUES (:i, :h, :p, :a, :n, 'INR', '2026-01-01', :e, :t, :s)"),
+                    {"i": loans[key], "h": hid, "p": seeded["project"], "a": codes["1110"], "n": key,
+                     "e": email, "t": at, "s": stopped_email},
+                )
+        command.upgrade(cfg, REV_0028)
+        with eng.connect() as c:
+            stops = dict(c.execute(text("SELECT person, stops FROM lending WHERE household_id = :h"), {"h": hid}).all())
+            assert "stopped_at" not in {col["name"] for col in inspect(eng).get_columns("lending")}
+        assert set(stops["addressed"]) == {"old@x.com"}
+        assert stops["addressed"]["old@x.com"].startswith("2026-12-01T10:00:00")
+        assert set(stops["legacy"]) == {"ravi@x.com"}
+        assert stops["nowhere"] == {} and stops["never"] == {}
+
+        with eng.begin() as c:   # a second stop on the first loan, for the current address
+            c.execute(text("""UPDATE lending SET stops = stops || '{"now@x.com": "2026-12-05T10:00:00+00:00"}'::jsonb
+                              WHERE id = :i"""), {"i": loans["addressed"]})
+        command.downgrade(cfg, REV_0027)
+        with eng.connect() as c:
+            back = {r[0]: (r[1], r[2]) for r in c.execute(text(
+                "SELECT person, stopped_email, stopped_at FROM lending WHERE household_id = :h"), {"h": hid})}
+        assert back["addressed"][0] == "now@x.com"          # the current address wins
+        assert back["legacy"][0] == "ravi@x.com" and back["legacy"][1] is not None
+        assert back["never"] == (None, None)
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+    finally:
+        eng.dispose()

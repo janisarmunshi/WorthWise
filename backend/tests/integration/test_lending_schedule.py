@@ -239,7 +239,7 @@ async def test_stop_between_plan_and_claim_sends_nothing(env, mails, monkeypatch
         plan = await real_plan(now)
         assert {str(d.lending_id) for d in plan} == {stopped["id"], manual["id"]}
         async with sys_sessions() as s:
-            await s.execute(update(Lending).where(Lending.id == uuid.UUID(stopped["id"])).values(stopped_at=now))
+            await s.execute(update(Lending).where(Lending.id == uuid.UUID(stopped["id"])).values(stops={"ravi@example.com": now.isoformat()}))
             await s.execute(update(Lending).where(Lending.id == uuid.UUID(manual["id"])).values(reminder_mode="manual"))
             await s.commit()
         return plan
@@ -582,3 +582,32 @@ async def test_template_parameters_are_one_line_and_never_empty(monkeypatch):
     await whatsapp.send_template("+442079460958", ["Ravi\n\tKumar ", "", "  ", "Asha  Rao"])
     params = [p["text"] for p in seen["body"]["template"]["components"][0]["parameters"]]
     assert params == ["Ravi Kumar", "-", "-", "Asha Rao"]
+
+
+async def test_every_address_that_stopped_stays_stopped(env, mails):
+    """Stop on A, change to B and stop there too: going back to A, or to B again, stays stopped;
+    a new address C is reminded."""
+    client, sys_sessions, _ = env
+    own, _, ln, _ = await _auto_loan(client, sys_sessions)
+    lid = ln["id"]
+
+    async def email(address):
+        r = await client.patch(f"{API}/lendings/{lid}", json={"contact_email": address}, headers=own)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def stop(version):
+        r = await client.post(f"{API}/borrower/{lr.borrower_token(uuid.UUID(lid), version)}/stop")
+        assert r.status_code == 200 and r.json()["stopped"] is True, r.text
+
+    await stop(0)                                   # ravi@example.com
+    assert (await email("other@example.com"))["stopped"] is False
+    await stop(1)                                   # other@example.com
+    back = await email("ravi@example.com")
+    assert back["stopped"] is True and back["stopped_on"] is not None
+    assert (await email("other@example.com"))["stopped"] is True
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 0
+    fresh = await email("third@example.com")
+    assert fresh["stopped"] is False and fresh["stopped_on"] is None
+    assert await lr.run_lending_reminders(at(DUE, 9, 30)) == 1
+    assert [m["to"] for m in mails] == ["third@example.com"]

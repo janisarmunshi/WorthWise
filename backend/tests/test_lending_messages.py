@@ -226,8 +226,11 @@ def test_clean_name_and_is_stopped():
 
     assert clean_name("Ravi https://x.example/a?b  WWW.y.example\r\nKumar", "there") == "Ravi Kumar"
     assert clean_name("http://only.example", "there") == "there"
-    t = datetime.now(UTC)
-    assert is_stopped(Lending(stopped_at=t, stopped_email="a@x.com", contact_email="a@x.com"))
-    assert not is_stopped(Lending(stopped_at=t, stopped_email="a@x.com", contact_email="b@x.com"))
-    assert is_stopped(Lending(stopped_at=t, stopped_email=None, contact_email="b@x.com"))
-    assert not is_stopped(Lending(stopped_at=None, contact_email="a@x.com"))
+    t = datetime.now(UTC).isoformat()
+    both = {"a@x.com": t, "b@x.com": t}
+    assert is_stopped(Lending(stops={"a@x.com": t}, contact_email="a@x.com"))
+    assert not is_stopped(Lending(stops={"a@x.com": t}, contact_email="c@x.com"))
+    assert is_stopped(Lending(stops=both, contact_email="a@x.com"))
+    assert is_stopped(Lending(stops=both, contact_email="b@x.com"))
+    assert not is_stopped(Lending(stops=both, contact_email=None))
+    assert not is_stopped(Lending(stops={}, contact_email="a@x.com"))

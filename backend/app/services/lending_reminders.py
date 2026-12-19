@@ -73,10 +73,22 @@ async def lender_for(session, ln: Lending) -> Lender:
 
 
 def is_stopped(ln: Lending) -> bool:
-    """The borrower asked to stop, from the address the loan still has. A stop is kept when the email
-    changes and holds again if it changes back; a stop with no recorded address (before stopped_email
-    existed) holds until the email changes, when it is lifted."""
-    return ln.stopped_at is not None and (ln.stopped_email is None or ln.stopped_email == ln.contact_email)
+    """The borrower asked to stop from the address the loan has now. Every address that ever stopped
+    is kept, so changing the email back to one of them never restarts reminders."""
+    return ln.contact_email is not None and ln.contact_email in (ln.stops or {})
+
+
+def stopped_on(ln: Lending) -> date | None:
+    """The day the current address stopped reminders (UTC), or None."""
+    if not is_stopped(ln):
+        return None
+    return datetime.fromisoformat(ln.stops[ln.contact_email]).astimezone(UTC).date()
+
+
+def record_stop(ln: Lending, at: datetime) -> None:
+    """The borrower stops reminders to the address the loan has now (kept with the others)."""
+    if ln.contact_email is not None and not is_stopped(ln):
+        ln.stops = {**(ln.stops or {}), ln.contact_email: at.astimezone(UTC).isoformat()}
 
 
 _URLISH = re.compile(r"(?i)\b(?:https?://|www\.)\S+")

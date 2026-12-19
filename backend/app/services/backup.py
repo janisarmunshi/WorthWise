@@ -184,6 +184,15 @@ async def is_empty(ctx: RequestContext) -> bool:
     return True
 
 
+def _lending_stops(row: dict) -> dict:
+    """A backup from before 0028 has one stop (``stopped_at``, ``stopped_email``): keep it under the
+    address it came from, or, from before 0026, under the loan's contact email."""
+    if "stops" in row or not row.get("stopped_at"):
+        return row
+    address = row.get("stopped_email") or row.get("contact_email")
+    return {**row, "stops": {address: row["stopped_at"]}} if address else row
+
+
 async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
         raise RestoreError("this is not a WorthWise backup file")
@@ -211,6 +220,8 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
         t = _table(name)
         rows_out = []
         for row in data["tables"].get(name, []) or []:
+            if name == "lending":
+                row = _lending_stops(row)
             new: dict[str, Any] = {}
             skip = False
             for col in t.columns:

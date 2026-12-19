@@ -127,7 +127,8 @@ async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_pat
     stamp = datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
     async with sys_sessions() as s:
         await s.execute(update(Lending).where(Lending.id == uuid.UUID(lid)).values(
-            stopped_at=stamp, stopped_email="ravi@example.com", whatsapp_consent_at=stamp, borrower_link_version=2))
+            stops={"ravi@example.com": stamp.isoformat(), "old@example.com": stamp.isoformat()},
+            whatsapp_consent_at=stamp, borrower_link_version=2))
         hh = (await s.execute(select(Lending.household_id).where(Lending.id == uuid.UUID(lid)))).scalar_one()
         s.add(LendingReminder(household_id=hh, lending_id=uuid.UUID(lid), channel="email", how="auto", stage="due",
                               overdue_number=None, status="sent", for_due_on=date(2027, 6, 1), created_at=stamp))
@@ -152,8 +153,8 @@ async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_pat
 
     o2, new, rems = await restore_into_fresh(backup)
     assert (new.contact_phone, new.contact_email, new.reminder_mode) == ("+442079460958", "ravi@example.com", "auto")
-    assert new.stopped_at == stamp and new.whatsapp_consent_at == stamp and new.borrower_link_version == 2
-    assert new.stopped_email == "ravi@example.com"
+    assert new.whatsapp_consent_at == stamp and new.borrower_link_version == 2
+    assert set(new.stops) == {"ravi@example.com", "old@example.com"}
     assert sorted((r.channel, r.how, r.status) for r in rems) == [("email", "auto", "sent"), ("email", "manual", "prepared")]
     auto = next(r for r in rems if r.how == "auto")
     assert (auto.stage, auto.for_due_on, auto.created_at) == ("due", date(2027, 6, 1), stamp)
@@ -165,7 +166,7 @@ async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_pat
     old = json.loads(backup)
     old["tables"].pop("lending_reminder")
     for row in old["tables"]["lending"]:
-        for k in ("contact_phone", "contact_email", "reminder_mode", "borrower_link_version", "stopped_at", "stopped_email",
+        for k in ("contact_phone", "contact_email", "reminder_mode", "borrower_link_version", "stops",
                   "whatsapp_consent_at"):
             row.pop(k)
     # the first restored copy is now the one to tell apart: delete it from the query by id
@@ -179,16 +180,14 @@ async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_pat
         assert len(rows) == 1
         n = rows[0]
         assert n.reminder_mode == "manual" and n.borrower_link_version == 0
-        assert n.contact_phone is None and n.contact_email is None and n.stopped_at is None and n.whatsapp_consent_at is None
-        assert n.stopped_email is None
+        assert n.contact_phone is None and n.contact_email is None and n.stops == {} and n.whatsapp_consent_at is None
         assert (await s.execute(select(LendingReminder).where(LendingReminder.lending_id == n.id))).first() is None
 
 
-async def test_backup_from_before_stopped_email_restores(env):
-    """A backup made before migration 0026 (no stopped_email) restores, and its stop still holds."""
-    from datetime import UTC, datetime
-
-    from sqlalchemy import select, update
+async def test_backups_from_before_the_list_of_stops_restore_their_stop(env):
+    """Backups from before 0028 carry one stop: ``stopped_at`` with ``stopped_email`` (0026-0027), or
+    ``stopped_at`` alone (before 0026, under the loan's contact email). Each restores as a stop."""
+    from sqlalchemy import select
 
     from app.models.lending import Lending
     from tests.integration.helpers import book, make_org
@@ -199,20 +198,23 @@ async def test_backup_from_before_stopped_email_restores(env):
     b = await book(client, own)
     who = f"Old-{uuid.uuid4().hex[:6]}"
     ln = await _lend(client, own, b, person=who, contact_email="ravi@example.com")
-    async with sys_sessions() as s:
-        await s.execute(update(Lending).where(Lending.id == uuid.UUID(ln["id"])).values(
-            stopped_at=datetime(2026, 12, 1, tzinfo=UTC), stopped_email="ravi@example.com"))
-        await s.commit()
     data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
-    for row in data["tables"]["lending"]:
-        row.pop("stopped_email")
-    o2, _ = await make_org(client, currency=None)
-    r = await client.post(f"{API}/restore", headers=o2, files={"file": ("b.json", json.dumps(data).encode(), "application/json")})
-    assert r.status_code == 200, r.text
-    async with sys_sessions() as s:
-        n = (await s.execute(select(Lending).where(Lending.person == who, Lending.id != uuid.UUID(ln["id"])))).scalar_one()
-    assert n.stopped_email is None and n.stopped_at is not None
-    assert (await client.get(f"{API}/lendings/{n.id}", headers=o2)).json()["stopped"] is True
+    seen = {uuid.UUID(ln["id"])}
+    for old in ({"stopped_email": "ravi@example.com"}, {}):
+        for row in data["tables"]["lending"]:
+            row.pop("stops", None)
+            row.pop("stopped_email", None)
+            row |= {"stopped_at": "2026-12-01T00:00:00+00:00", **old}
+        o2, _ = await make_org(client, currency=None)
+        r = await client.post(f"{API}/restore", headers=o2,
+                              files={"file": ("b.json", json.dumps(data).encode(), "application/json")})
+        assert r.status_code == 200, r.text
+        async with sys_sessions() as s:
+            rows = (await s.execute(select(Lending).where(Lending.person == who))).scalars().all()
+        (n,) = [x for x in rows if x.id not in seen]
+        seen.add(n.id)
+        got = (await client.get(f"{API}/lendings/{n.id}", headers=o2)).json()
+        assert got["stopped"] is True and got["stopped_on"] == "2026-12-01", old
 
 
 async def _split_books(client, sys_sessions):

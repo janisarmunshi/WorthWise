@@ -28,7 +28,7 @@ async def test_new_columns_default_for_existing_loans(env):
         ln = (await s.execute(select(Lending).where(Lending.id == uuid.UUID(r.json()["id"])))).scalar_one()
     assert ln.reminder_mode == "manual"
     assert ln.borrower_link_version == 0
-    assert ln.stopped_at is None and ln.contact_phone is None
+    assert ln.stops == {} and ln.contact_phone is None
     assert ln.contact_email is None and ln.whatsapp_consent_at is None
 
     assert "lending_reminder" in HOUSEHOLD_SCOPED_TABLES
@@ -100,7 +100,7 @@ async def test_auto_needs_due_date_and_email(env):
     assert r.json()["reminder_mode"] == "auto"
 
 
-async def test_changing_email_bumps_link_and_clears_stop(env):
+async def test_changing_email_bumps_link_and_leaves_the_stop_with_its_address(env):
     client, sys_sessions, _ = env
     own, _ = await make_org(client, currency="USD")
     b = await book(client, own)
@@ -112,9 +112,10 @@ async def test_changing_email_bumps_link_and_clears_stop(env):
             row = (await s.execute(select(Lending).where(Lending.id == lid))).scalar_one()
             return row.borrower_link_version
 
-    async def stop():
+    async def stop(address="ravi@example.com"):
         async with sys_sessions() as s:
-            await s.execute(update(Lending).where(Lending.id == lid).values(stopped_at=datetime(2026, 12, 1, 10, tzinfo=UTC), borrower_link_version=0))
+            when = datetime(2026, 12, 1, 10, tzinfo=UTC).isoformat()
+            await s.execute(update(Lending).where(Lending.id == lid).values(stops={address: when}, borrower_link_version=0))
             await s.commit()
 
     async def patch(**body):
@@ -129,7 +130,7 @@ async def test_changing_email_bumps_link_and_clears_stop(env):
     assert got["stopped"] is True and await state() == 0
     got = await patch(contact_email="new@example.com")
     assert got["stopped"] is False and got["stopped_on"] is None and await state() == 1
-    await stop()
+    await stop("new@example.com")
     got = await patch(contact_email=None)
     assert got["stopped"] is False and got["contact_email"] is None and await state() == 1
 

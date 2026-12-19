@@ -89,10 +89,7 @@ async def borrower_stop(token: str) -> BorrowerView:
     ln = await _found(token)
 
     def stop(row: Lending) -> None:
-        # the stop belongs to the address the reminders go to now (see lr.is_stopped)
-        if not lr.is_stopped(row):
-            row.stopped_at = datetime.now(UTC)
-            row.stopped_email = row.contact_email
+        lr.record_stop(row, datetime.now(UTC))
 
     await _write(ln, stop)
     return await _view(ln)
