@@ -10,8 +10,10 @@ from app.api.deps import RequestContext
 HH = uuid.uuid4()
 
 
-def _member(*, can_view_shadow: bool, access: list | None = None):
-    return SimpleNamespace(can_view_shadow=can_view_shadow, project_access=access or [])
+def _member(*, can_view_shadow: bool, access: list | None = None, org_role: str = "admin"):
+    return SimpleNamespace(
+        can_view_shadow=can_view_shadow, project_access=access or [], org_role=org_role
+    )
 
 
 def _ctx(perms: set[str], *, member=None, acting_as: bool = False) -> RequestContext:
