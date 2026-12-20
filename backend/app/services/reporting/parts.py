@@ -9,10 +9,13 @@ without secondary access gets 0 in every Secondary cell, so their Total equals t
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy import select
+
+from app.models.currency import Currency
 from app.schemas.report import DrillRef, ReportColumn, ReportResponse, ReportRow
-from app.services.reporting.context import ReportContext, clean
+from app.services.reporting.context import ReportContext
 from app.services.reporting.values import ZERO, Part
 
 #: comparison columns stay single and are worked out on Total
@@ -52,8 +55,18 @@ def _ref(row: ReportRow | None, j: int) -> DrillRef | None:
     return None if row is None else row.drill[j]
 
 
-def merge_parts[R: ReportResponse](primary: R, secondary: R, total: R) -> R:
-    """The three runs of one report side by side. Pure."""
+def _round(value: Decimal, places: int) -> Decimal:
+    return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+
+
+def merge_parts[R: ReportResponse](
+    primary: R, secondary: R, total: R, decimals: dict[str, int] | None = None
+) -> R:
+    """The three runs of one report side by side. Pure.
+
+    Each part is rounded to its currency's places (2 when unknown) and Total is the sum of the
+    two rounded parts, so what is shown always adds up across. Percent rows are left as they are."""
+    decimals = decimals or {}
     if not total.complete:
         return total
     keys = [c.key for c in total.columns]
@@ -74,14 +87,16 @@ def merge_parts[R: ReportResponse](primary: R, secondary: R, total: R) -> R:
         drill: list[DrillRef | None] = []
         merged_total: dict[int, Decimal | None] = {}
         for j in figures:
+            places = decimals.get(total.columns[j].currency or total.currency or "", 2)
             p, s, t = _cell(p_row, j), _cell(s_row, j), _cell(t_row, j)
             if p is None and s is None and t is None:
                 trio = [None, None, None]
             elif percent:
                 trio = [p, s, t]
             else:
-                p, s = (ZERO if p is None else p), (ZERO if s is None else s)
-                trio = [p, s, clean(p + s)]
+                p = _round(ZERO if p is None else p, places)
+                s = _round(ZERO if s is None else s, places)
+                trio = [p, s, p + s]
             merged_total[j] = trio[2]
             link = next(
                 (r for r in (_ref(t_row, j), _ref(p_row, j), _ref(s_row, j)) if r is not None), None
@@ -116,6 +131,7 @@ async def split_parts[R: ReportResponse](
 
     The three runs share ``rc``'s cached ledger read; total runs last, so its ``complete`` counts
     every rate any of them needed."""
+    decimals = dict((await rc.ctx.db.execute(select(Currency.code, Currency.decimals))).all())
     runs = []
     try:
         for part in PARTS:
@@ -123,4 +139,4 @@ async def split_parts[R: ReportResponse](
             runs.append(await build(rc))
     finally:
         rc.part = "total"
-    return merge_parts(*runs)
+    return merge_parts(*runs, decimals=decimals)

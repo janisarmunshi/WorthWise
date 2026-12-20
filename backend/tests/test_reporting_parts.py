@@ -161,3 +161,22 @@ def test_merge_of_an_incomplete_report_shows_nothing():
     merged = merge_parts(_rep(cols, [_row("a", [D(1)])]), _rep(cols, []), empty)
     assert merged.columns == [] and merged.rows == []
     assert merged.complete is False
+
+
+def test_merge_total_is_the_sum_of_the_rounded_parts():
+    cols = [_col("total")]
+    merged = merge_parts(_rep(cols, [_row("a", [D("0.005")])]), _rep(cols, [_row("a", [D("0.005")])]),
+                         _rep(cols, [_row("a", [D("0.01")])]))
+    assert merged.rows[0].values == [D("0.01"), D("0.01"), D("0.02")]
+
+
+def test_merge_rounds_to_the_currency_places_and_leaves_percent_rows_alone():
+    cols = [_col("total")]
+    merged = merge_parts(
+        _rep(cols, [_row("a", [D("0.4")]), _row("pct", [D("33.333")], percent=True)]),
+        _rep(cols, [_row("a", [D("0.4")]), _row("pct", [D("66.666")], percent=True)]),
+        _rep(cols, [_row("a", [D("0.8")]), _row("pct", [D("100")], percent=True)]),
+        decimals={"INR": 0},
+    )
+    assert _get(merged, "a").values == [D(0), D(0), D(0)]
+    assert _get(merged, "pct").values == [D("33.333"), D("66.666"), D("100")]
