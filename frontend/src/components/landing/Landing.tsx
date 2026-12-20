@@ -3,6 +3,7 @@ import { startLogin } from '@/lib/auth'
 import links from './content.json'
 import { FeatureBoard } from './FeatureBoard'
 import { Hero } from './Hero'
+import { TileDemo } from './TileDemo'
 import { Playground } from './PlaygroundPanel'
 import { AUDIENCES, type Audience } from './audiences'
 
@@ -68,7 +69,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
           </section>
         )}
 
-        <FeatureBoard />
+        <FeatureBoard renderDemo={(id) => <TileDemo id={id} />} />
 
         <section className="bg-white">
           <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
