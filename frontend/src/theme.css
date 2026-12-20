@@ -183,8 +183,13 @@ h1, h2, h3 { font-family: var(--font-heading); }
 
 /* public landing page: its own type and a visible keyboard focus on its two backgrounds */
 .landing { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
-.landing-display { font-family: 'Bricolage Grotesque', 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.015em; }
-.landing-figure { font-variant-numeric: tabular-nums; color: #8a6118; font-weight: 500; }
+.landing-display { font-family: 'Libre Caslon Display', 'Libre Caslon Text', Georgia, serif; font-weight: 400; letter-spacing: -0.01em; }
+.landing-figure { font-variant-numeric: tabular-nums; font-weight: 600; }
+/* the passbook page: paper with a gold offset edge, dashed ruled lines, and a rubber stamp */
+.landing-passbook { box-shadow: 6px 6px 0 #C9A227; }
+.landing-passbook-row { border-bottom: 1px dashed #B8A88E; }
+.landing-stamp { display: inline-block; border: 2px solid #B3261E; color: #B3261E; transform: rotate(-4deg); padding: 3px 9px; font-size: 0.8rem; font-weight: 700; border-radius: 2px; }
+.landing-stamp-big { font-size: 1rem; padding: 6px 14px; transform: rotate(-8deg); border-width: 3px; max-width: 80%; text-align: center; }
 .landing-focus:focus-visible { outline: 3px solid #B07D22; outline-offset: 2px; }
 .landing-focus-light:focus-visible { outline: 3px solid #E8C47C; outline-offset: 2px; }
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }

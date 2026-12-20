@@ -14,6 +14,8 @@ export interface CountrySet {
   home: string
   /** The currencies named in the headline, e.g. 'GH₵, £ and $'. */
   symbols: string
+  /** The sample family's surname, for the book's title. */
+  family: string
   you: string
   sibling: string
   nominee: string
@@ -41,7 +43,7 @@ const LAND_CARD = {
 export const COUNTRY_SETS: Record<Country, CountrySet> = {
   gh: {
     country: 'gh', name: 'Ghana', path: '/ghana', home: 'GHS', symbols: 'GH₵, £ and $',
-    you: 'Ama', sibling: 'Kwame', nominee: 'Abena', homeland: 'Ghana', abroad: 'London',
+    family: 'Mensah', you: 'Ama', sibling: 'Kwame', nominee: 'Abena', homeland: 'Ghana', abroad: 'London',
     rows: [
       { who: 'Ama', label: 'Salary, London', currency: 'GBP', amount: 18400, scope: 'mine' },
       { who: 'Ama', label: 'My private savings', currency: 'GBP', amount: 6000, scope: 'private' },
@@ -60,7 +62,7 @@ export const COUNTRY_SETS: Record<Country, CountrySet> = {
   },
   ng: {
     country: 'ng', name: 'Nigeria', path: '/nigeria', home: 'NGN', symbols: '₦, £ and $',
-    you: 'Adaeze', sibling: 'Chidi', nominee: 'Ngozi', homeland: 'Nigeria', abroad: 'London',
+    family: 'Okafor', you: 'Adaeze', sibling: 'Chidi', nominee: 'Ngozi', homeland: 'Nigeria', abroad: 'London',
     rows: [
       { who: 'Adaeze', label: 'Salary, London', currency: 'GBP', amount: 15000, scope: 'mine' },
       { who: 'Adaeze', label: 'My private savings', currency: 'GBP', amount: 5000, scope: 'private' },
@@ -79,7 +81,7 @@ export const COUNTRY_SETS: Record<Country, CountrySet> = {
   },
   in: {
     country: 'in', name: 'India', path: '/india', home: 'INR', symbols: '₹, AED and $',
-    you: 'Ayesha', sibling: 'Rahul', nominee: 'Sara', homeland: 'India', abroad: 'Dubai',
+    family: 'Khan', you: 'Ayesha', sibling: 'Rahul', nominee: 'Sara', homeland: 'India', abroad: 'Dubai',
     rows: [
       { who: 'Ayesha', label: 'Salary, Dubai', currency: 'AED', amount: 42000, scope: 'mine' },
       { who: 'Ayesha', label: 'My private savings', currency: 'AED', amount: 15000, scope: 'private' },

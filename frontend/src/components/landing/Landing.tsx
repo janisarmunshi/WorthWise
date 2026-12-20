@@ -4,7 +4,8 @@ import links from './content.json'
 import { FeatureBoard } from './FeatureBoard'
 import { Hero } from './Hero'
 import { TileDemo } from './TileDemo'
-import { Playground } from './PlaygroundPanel'
+import { PassbookHero } from './PassbookHero'
+import { COUNTRY_SETS, chosenCountry } from './countries'
 import { AUDIENCES, type Audience } from './audiences'
 
 const selfHostMail = () =>
@@ -51,7 +52,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
       </header>
 
       <main>
-        {audience === 'home' ? <Playground /> : <Hero page={page} />}
+        {audience === 'home' ? <PassbookHero set={COUNTRY_SETS[chosenCountry()]} /> : <Hero page={page} />}
 
         {page.highlights && (
           <section>
