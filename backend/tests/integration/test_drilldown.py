@@ -102,7 +102,10 @@ async def test_restricted_member_sees_primary_amounts_and_no_balances(env):
     pl = await report(client, admin, "profit-loss")
     found = await entries(client, admin, pl, "total:expense")
     assert found["restricted"] and D(found["total"]) == 300
-    assert "500" not in str(found["entries"]) + str(found["subtotals"])
+    # Only the amount fields: ids are random and may contain "500".
+    money = ("primary", "secondary", "amount", "converted_primary", "converted_secondary", "converted")
+    shown = [row[k] for row in found["entries"] + found["subtotals"] for k in money if row.get(k) is not None]
+    assert shown and all(D(v) != 500 for v in shown)
     full = await report(client, own, "profit-loss")
 
     editor = auth(signed("ed", org_id=org, org_role="editor", permissions=("report.view",)))
