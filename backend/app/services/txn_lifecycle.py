@@ -51,7 +51,9 @@ def assert_secondary_even(lines: list[TransactionLine]) -> None:
     for ln in lines:
         totals[ln.direction] += ln.shadow_amount
     if totals["debit"] != totals["credit"]:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNEVEN_SECONDARY)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNEVEN_SECONDARY
+        )
 
 
 def assert_can_touch_amounts(ctx: RequestContext, txn: Transaction) -> None:

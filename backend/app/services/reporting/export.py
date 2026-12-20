@@ -65,7 +65,10 @@ def _column_heads(report: ReportResponse) -> list[str]:
         f"{c.label} ({c.currency})" if c.currency and c.kind != "currency" else c.label
         for c in report.columns
     ]
-    return [h if c.part is None else f"{h}: {PART_LABEL[c.part]}" for h, c in zip(heads, report.columns)]
+    return [
+        h if c.part is None else f"{h}: {PART_LABEL[c.part]}"
+        for h, c in zip(heads, report.columns, strict=True)
+    ]
 
 
 def _places(report: ReportResponse, row: ReportRow, index: int, decimals: dict[str, int]) -> int:

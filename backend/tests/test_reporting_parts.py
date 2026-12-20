@@ -165,8 +165,11 @@ def test_merge_of_an_incomplete_report_shows_nothing():
 
 def test_merge_total_is_the_sum_of_the_rounded_parts():
     cols = [_col("total")]
-    merged = merge_parts(_rep(cols, [_row("a", [D("0.005")])]), _rep(cols, [_row("a", [D("0.005")])]),
-                         _rep(cols, [_row("a", [D("0.01")])]))
+    merged = merge_parts(
+        _rep(cols, [_row("a", [D("0.005")])]),
+        _rep(cols, [_row("a", [D("0.005")])]),
+        _rep(cols, [_row("a", [D("0.01")])]),
+    )
     assert merged.rows[0].values == [D("0.01"), D("0.01"), D("0.02")]
 
 
