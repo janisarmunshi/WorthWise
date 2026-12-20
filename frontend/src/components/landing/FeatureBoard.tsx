@@ -28,6 +28,7 @@ const STRIP = [
 export function FeatureBoard({ renderDemo }: { renderDemo?: (id: DemoId) => ReactNode }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [guide, setGuide] = useState<Guide | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const chips = useRef<(HTMLButtonElement | null)[]>([])
   const counts = countByStatus(FEATURES)
   const shown = filterFeatures(FEATURES, filter)
@@ -91,9 +92,9 @@ export function FeatureBoard({ renderDemo }: { renderDemo?: (id: DemoId) => Reac
                           <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${PILL[f.status]}`}>{STATUS_LABEL[f.status]}</span>
                         </div>
                         <p className="mt-2 text-sm leading-relaxed">{f.line}</p>
-                        {f.demo && renderDemo?.(f.demo)}
-                        {g && (
-                          <button type="button" onClick={() => setGuide(g)}
+                        {f.status !== 'planned' && f.demo && renderDemo?.(f.demo)}
+                        {g && f.status !== 'planned' && (
+                          <button type="button" onClick={(e) => { opener.current = e.currentTarget; setGuide(g) }}
                             className="landing-focus mt-3 self-start rounded text-sm font-medium text-[#0E3B39] underline">
                             How it works<span className="sr-only">: {f.title}</span>
                           </button>
@@ -107,7 +108,7 @@ export function FeatureBoard({ renderDemo }: { renderDemo?: (id: DemoId) => Reac
           })}
         </div>
       </section>
-      {guide && <GuidePanel guide={guide} onClose={() => setGuide(null)} />}
+      {guide && <GuidePanel guide={guide} opener={opener.current} onClose={() => setGuide(null)} />}
     </>
   )
 }
