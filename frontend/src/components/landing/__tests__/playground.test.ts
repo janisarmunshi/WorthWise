@@ -24,6 +24,13 @@ describe('playground books', () => {
     expect(at({ privatePct: 0 }).netWorth.secondary).toBe(0)
     expect(at({ privatePct: 60 }).salaryPrimary).toBe(40000)
   })
+  it('takes only plain digits with comma or space separators', () => {
+    expect(parseSalary('1e9')).toBe(0)
+    expect(parseSalary('9e99')).toBe(0)
+    expect(parseSalary('0x10')).toBe(0)
+    expect(parseSalary('100 000')).toBe(100000)
+    expect(parseSalary(' 1,234.6 ')).toBe(1235)
+  })
   it('ignores what is not a number', () => {
     expect(parseSalary('1,00,000')).toBe(100000)
     expect(parseSalary('abc')).toBe(0)

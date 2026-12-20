@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { startLogin } from '@/lib/auth'
 import { AUDIENCES } from './audiences'
 import { parseSalary, playgroundBooks, type Viewer } from './playground'
@@ -19,12 +19,25 @@ function Segmented<T extends string>({ label, value, options, onChange }: {
   options: { value: T; label: string }[]
   onChange: (v: T) => void
 }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  // a radio group: one tab stop, arrows move and choose (the same keys as the feature filters)
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const last = options.length - 1
+    const next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i === last ? 0 : i + 1)
+      : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (i === 0 ? last : i - 1)
+      : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1
+    if (next < 0) return
+    e.preventDefault()
+    onChange(options[next].value)
+    refs.current[next]?.focus()
+  }
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
-      {options.map((o) => {
+      {options.map((o, i) => {
         const on = o.value === value
         return (
-          <button key={o.value} type="button" role="radio" aria-checked={on} onClick={() => onChange(o.value)}
+          <button key={o.value} ref={(el) => { refs.current[i] = el }} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
+            onClick={() => onChange(o.value)} onKeyDown={(e) => onKey(e, i)}
             className={`landing-focus rounded-full border border-[#0E3B39] px-3 py-1.5 text-sm ${on ? 'bg-[#0E3B39] text-white' : 'text-[#0E3B39] hover:bg-[#0E3B39]/10'}`}>
             {o.label}
           </button>
@@ -84,6 +97,7 @@ export function Playground() {
                 <input id="play-pct" type="range" min={0} max={60} step={5} value={pct} onChange={(e) => setPct(Number(e.target.value))}
                   aria-valuetext={`${pct} percent secondary`}
                   className="landing-focus mt-2 w-full accent-[#0E3B39]" />
+                {viewer === 'member' && <p className="mt-1 text-xs font-medium text-[#5b6763]">Your split (only you see this)</p>}
                 <div className="mt-1 flex flex-wrap justify-between gap-x-3 text-sm">
                   <span>Primary <b className="tabular-nums">{aed.format(books.salaryPrimary)}</b> AED</span>
                   <span className="text-[#8a6118]">Secondary <b className="tabular-nums">{aed.format(books.salarySecondary)}</b> AED</span>

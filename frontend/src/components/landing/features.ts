@@ -31,7 +31,8 @@ export const AREAS: { id: Area; title: string }[] = [
 export const STATUS_LABEL: Record<Status, string> = { built: 'Built', progress: 'In progress', planned: 'Planned' }
 
 type Extra = { guide?: GuideId; demo?: DemoId }
-const B = 'built', W = 'progress', P = 'planned'
+// statuses: B built, P planned; an item in progress uses 'progress'
+const B = 'built', P = 'planned'
 const f = (id: string, area: Area, status: Status, title: string, line: string, extra: Extra = {}): Feature =>
   ({ id, area, status, title, line, ...extra })
 
@@ -45,7 +46,7 @@ export const FEATURES: Feature[] = [
   f('opening-balances', 'ledger', B, 'Opening balances as dated entries', 'Start from what you had on a given day.'),
   f('lock-books', 'ledger', B, 'Lock the books up to a date', 'Close a period so old entries cannot be changed by accident.'),
   f('transfers', 'ledger', B, 'Transfers between your own accounts', 'Move money from one of your accounts to another in one entry.', { guide: 'entries' }),
-  f('primary-secondary', 'ledger', W, 'Primary and secondary amounts side by side', 'Split an amount into a part everyone sees and a private part.'),
+  f('primary-secondary', 'ledger', B, 'Primary and secondary amounts side by side', 'Split an amount into a part everyone sees and a private part.'),
 
   f('multi-currency', 'currencies', B, 'Any currency per account, dated rates, reports in any currency', 'Each account keeps its own currency, and reports convert to the one you choose.', { guide: 'currencies' }),
   f('unrealised-fx', 'currencies', B, 'Unrealised gain or loss on foreign balances', 'See what your money in other currencies has gained or lost on paper.', { guide: 'currencies' }),

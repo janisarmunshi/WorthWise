@@ -11,7 +11,10 @@ const SALARY_CURRENCY = 'AED'
 
 /** Reads a typed salary: commas are ignored, anything that is not a non-negative number becomes 0. */
 export function parseSalary(raw: string): number {
-  const n = Number(raw.replace(/,/g, '').trim())
+  // plain digits, with comma or space thousands separators and an optional decimal part; nothing else (no 1e9, no 0x10)
+  const t = raw.trim()
+  if (!/^\d+(?:[ ,]\d+)*(?:\.\d+)?$/.test(t)) return 0
+  const n = Number(t.replace(/[ ,]/g, ''))
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0
 }
 
