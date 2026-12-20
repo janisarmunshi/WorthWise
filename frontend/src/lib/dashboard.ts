@@ -1,4 +1,5 @@
-import type { Account, Budget, LoanSummary, RecurringEntry, ReportData } from './api'
+import type { Account, Budget, Goal, LoanSummary, RecurringEntry, ReportData } from './api'
+import type { GoalProgress } from './plan'
 import { toUnits } from './txnForm'
 
 /** One figure of a report: a row by key, a column by key. */
@@ -95,4 +96,98 @@ export function budgetFlags(budgets: Budget[], period: string, nearAt = 80): Bud
     })
     .filter((f) => f.over || f.percent >= nearAt)
     .sort((a, b) => b.percent - a.percent)
+}
+
+// ---- the "on track" dashboard -------------------------------------------------------------
+
+export type Range = '1M' | '3M' | '1Y' | '5Y'
+export type Point = { date: string; assets: string; liabilities: string; net_worth: string }
+
+/** Signed money in 1/10000 units, and back to a plain decimal string without trailing zeros. */
+const units = (v: string | null | undefined): bigint => {
+  const t = (v ?? '').trim()
+  return t.startsWith('-') ? -toUnits(t.slice(1)) : toUnits(t)
+}
+const text = (u: bigint): string => {
+  const neg = u < 0n
+  const s = (neg ? -u : u).toString().padStart(5, '0')
+  const frac = s.slice(-4).replace(/0+$/, '')
+  return `${neg ? '-' : ''}${s.slice(0, -4)}${frac ? `.${frac}` : ''}`
+}
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** The first day of a chart range ending today: whole months back, clamped to the month's end. */
+export function rangeStart(today: string, range: Range): string {
+  const months = { '1M': 1, '3M': 3, '1Y': 12, '5Y': 60 }[range]
+  const [y, m, d] = today.split('-').map(Number)
+  const total = y * 12 + (m - 1) - months
+  const ty = Math.floor(total / 12), tm = (total % 12) + 1
+  const last = new Date(Date.UTC(ty, tm, 0)).getUTCDate()
+  return `${ty}-${pad(tm)}-${pad(Math.min(d, last))}`
+}
+
+/** How net worth moved from the first to the last point of a series. */
+export function seriesChange(points: Point[]): { start: string; end: string; change: string; percent: number | null } {
+  if (!points.length) return { start: '0', end: '0', change: '0', percent: null }
+  const a = units(points[0].net_worth), b = units(points[points.length - 1].net_worth)
+  const percent = points.length < 2 || a <= 0n ? null : Number(((b - a) * 1000n) / a) / 10
+  return { start: text(a), end: text(b), change: text(b - a), percent }
+}
+
+/** What is owed now, and how much less than when the month began (negative: more debt). */
+export function debtChange(points: Point[], monthStart: string): { owed: string; paidDown: string } {
+  if (!points.length) return { owed: '0', paidDown: '0' }
+  const before = points.filter((p) => p.date < monthStart)
+  const from = units((before.length ? before[before.length - 1] : points[0]).liabilities)
+  const now = units(points[points.length - 1].liabilities)
+  return { owed: text(now), paidDown: text(from - now) }
+}
+
+/** Money in, out and kept per month, from a profit-and-loss report split by month. */
+export function monthFlows(report: ReportData | undefined): { month: string; income: string; spent: string; saved: string }[] {
+  if (!report) return []
+  const get = (key: string, i: number) => report.rows.find((r) => r.key === key)?.values[i] ?? '0'
+  return report.columns.flatMap((c, i) =>
+    c.key !== 'total' && c.date_from && c.date_to && c.date_from.slice(0, 7) === c.date_to.slice(0, 7)
+      ? [{ month: c.date_from.slice(0, 7), income: text(units(get('total:income', i))), spent: text(units(get('total:expense', i))), saved: text(units(get('net', i))) }]
+      : [])
+}
+
+/** The share of income kept, in whole percent; unknown without income. */
+export function savingsRate(income: string, saved: string): number | null {
+  const i = units(income)
+  return i <= 0n ? null : Number((units(saved) * 100n) / i)
+}
+
+/** This month's budgets in the main currency as one ring, with a daily allowance for the rest of the month. */
+export function budgetRing(budgets: Budget[], period: string, currency: string, today: string) {
+  const mine = budgets.filter((b) => b.period === period && b.spent !== null && b.currency === currency)
+  const limit = mine.reduce((s, b) => s + units(b.limit_amount), 0n)
+  const spent = mine.reduce((s, b) => s + units(b.spent), 0n)
+  const left = limit - spent
+  const [y, m, d] = today.split('-').map(Number)
+  const daysLeft = new Date(Date.UTC(y, m, 0)).getUTCDate() - d + 1
+  const pct = (b: Budget) => (units(b.limit_amount) > 0n ? Number((units(b.spent) * 100n) / units(b.limit_amount)) : 0)
+  const over = mine.filter((b) => b.is_over_budget).length
+  const near = mine.filter((b) => !b.is_over_budget && pct(b) >= 80).length
+  return {
+    limit: text(limit), spent: text(spent), left: text(left),
+    perDay: left > 0n ? text(left / BigInt(daysLeft)) : null,
+    over, near, onTrack: mine.length - over - near,
+    others: budgets.filter((b) => b.period === period && b.currency !== currency),
+  }
+}
+
+/** Open goals nearest their date first (undated after), reached goals last. */
+export function goalOrder<T extends { goal: Goal; progress: GoalProgress }>(items: T[], n = 3): T[] {
+  const rank = (x: T) => `${x.progress.reached ? 1 : 0}${x.goal.target_date ?? '9999-99-99'}`
+  return [...items].sort((a, b) => rank(a).localeCompare(rank(b))).slice(0, n)
+}
+
+/** The latest net worth of each project in a net-worth report split by project, largest first. */
+export function projectValues(report: ReportData | undefined): { key: string; label: string; value: string }[] {
+  return (report?.series ?? [])
+    .filter((s) => s.key !== 'total' && s.points.length > 0)
+    .map((s) => ({ key: s.key, label: s.label, value: text(units(s.points[s.points.length - 1].net_worth)) }))
+    .sort((a, b) => (units(b.value) > units(a.value) ? 1 : units(b.value) < units(a.value) ? -1 : 0))
 }
