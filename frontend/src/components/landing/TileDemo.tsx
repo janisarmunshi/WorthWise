@@ -86,14 +86,14 @@ function Investment() {
   const gain = `${sign}${rupees(Math.abs(g.amount))} (${sign}${Math.abs(g.pct).toFixed(0)}%)`
   return (
     <div className={box}>
-      <label htmlFor="demo-price" className="flex justify-between text-xs font-semibold uppercase tracking-wide text-[#5b6763]">
-        <span>Price now</span><span className="tabular-nums">{rupees(now)}</span>
-      </label>
+      <div className="flex justify-between text-xs font-semibold uppercase tracking-wide text-[#5b6763]">
+        <label htmlFor="demo-price">Price now</label><span className="tabular-nums" aria-hidden="true">{rupees(now)}</span>
+      </div>
       <input id="demo-price" type="range" min={80} max={160} step={1} value={now} aria-valuetext={rupees(now)}
         onChange={(e) => setNow(Number(e.target.value))} className="landing-focus mt-1 w-full accent-[#0E3B39]" />
       <p className="mt-1 text-xs text-[#5b6763]">100 units bought at ₹100</p>
       <Live>
-        <p key={now} className="landing-total">Gain: {gain}</p>
+        <p key={Math.sign(g.amount)} className="landing-total">Gain: {gain}</p>
       </Live>
     </div>
   )
