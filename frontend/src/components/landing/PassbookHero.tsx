@@ -52,7 +52,7 @@ export function PassbookHero({ set }: { set: CountrySet }) {
             <label className="text-sm text-[#CDBFAA]">
               <span className="mr-2">Total in</span>
               <select value={shownCurrency} onChange={(e) => setCurrency(e.target.value)}
-                className="landing-focus-light rounded-[3px] border border-[#C9A227]/60 bg-[#2B1D16] px-2 py-1.5 text-[#EFE6D8]">
+                className="landing-focus-light landing-on-cocoa rounded-[3px] border border-[#C9A227]/60 bg-[#2B1D16] px-2 py-1.5 text-[#EFE6D8]">
                 {currencies.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </label>

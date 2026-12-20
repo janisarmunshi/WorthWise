@@ -190,25 +190,24 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .landing-passbook-row { border-bottom: 1px dashed #B8A88E; }
 .landing-stamp { display: inline-block; border: 2px solid #B3261E; color: #B3261E; transform: rotate(-4deg); padding: 3px 9px; font-size: 0.8rem; font-weight: 700; border-radius: 2px; }
 .landing-stamp-big { font-size: 1rem; padding: 6px 14px; transform: rotate(-8deg); border-width: 3px; max-width: 80%; text-align: center; }
-.landing-focus:focus-visible { outline: 3px solid #B07D22; outline-offset: 2px; }
-.landing-focus-light:focus-visible { outline: 3px solid #E8C47C; outline-offset: 2px; }
+.landing-focus:focus-visible { outline: 3px solid #8A6A12; outline-offset: 2px; }
+.landing-focus-light:focus-visible { outline: 3px solid #C9A227; outline-offset: 2px; }
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }
 @keyframes landing-total-in { from { opacity: 0.2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .landing-total { animation: none; } }
 /* the landing page stays light under the app's dark theme: undo the global dark overrides it would catch */
 .dark .landing { color-scheme: light; }
 .dark .landing .bg-white { background-color: #fff; }
-.dark .landing input, .dark .landing select, .dark .landing textarea { background-color: transparent; color: #0E3B39; }
-.dark .landing input::placeholder, .dark .landing textarea::placeholder { color: #5b6763; }
-.dark .landing ::selection { background: rgb(232 196 124 / 0.5); }
-/* the playground's net worth never breaks inside the number: it scales with the width of its card instead */
-.landing-networth-card { container-type: inline-size; }
-.landing-networth { font-size: clamp(1rem, 7.5cqi, 1.875rem); line-height: 1.15; }
+.dark .landing input, .dark .landing select, .dark .landing textarea { background-color: transparent; color: #2B1D16; }
+.dark .landing input::placeholder, .dark .landing textarea::placeholder { color: #5E4A3C; }
+.dark .landing ::selection { background: rgb(201 162 39 / 0.5); }
+/* controls on the cocoa hero keep their cocoa background and paper text in the dark theme too */
+.dark .landing .landing-on-cocoa { background-color: #2B1D16; color: #EFE6D8; }
 /* the promises as a ledger: hairline between lines, a double rule under the last, like a closed account */
-.landing-ledger { border-top: 1px solid rgb(14 59 57 / 0.15); border-bottom: 3px double #B07D22; }
-.landing-ledger > div + div { border-top: 1px solid rgb(14 59 57 / 0.15); }
+.landing-ledger { border-top: 1px solid rgb(43 29 22 / 0.15); border-bottom: 3px double #8A6A12; }
+.landing-ledger > div + div { border-top: 1px solid rgb(43 29 22 / 0.15); }
 /* the steps as one numbered line: down the left on a phone, across the top from md up */
-.landing-step::before { content: ''; position: absolute; background: rgb(176 125 34 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
+.landing-step::before { content: ''; position: absolute; background: rgb(138 106 18 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
 .landing-step:last-child::before { display: none; }
 @media (min-width: 768px) {
   .landing-step::before { left: 40px; right: -2.5rem; top: 19px; bottom: auto; width: auto; height: 2px; }

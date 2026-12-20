@@ -14,7 +14,7 @@ import { goToTab } from '@/lib/nav'
 import { wwApi } from '@/lib/api'
 import { Login } from '@/components/Login'
 import { Landing } from '@/components/landing/Landing'
-import { audienceFromPath } from '@/components/landing/audiences'
+import { resolvePublicPath } from '@/components/landing/audiences'
 import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
@@ -106,8 +106,8 @@ export default function App() {
     captureSource(window.location.search)
     captureReferrer(window.location.search)
     // no tagged link: credit the audience page they arrived on, so each page's sign-ups can be compared
-    const page = audienceFromPath(window.location.pathname)
-    if (page !== 'home') captureSource(`?src=page-${page}`)
+    const { audience, source } = resolvePublicPath(window.location.pathname)
+    if (audience !== 'home') captureSource(`?src=${source}`)
   }, [])
   useEffect(() => {
     if (!claims || !orgId) return
@@ -200,7 +200,10 @@ export default function App() {
   if (!claims) {
     if (wantsAutoSignIn(window.location.search)) return <Login />
     if (hasNomineeToken()) return <NomineeWelcome />
-    return <Landing audience={audienceFromPath(window.location.pathname)} />
+    const publicPage = resolvePublicPath(window.location.pathname)
+    // old addresses (/families, /business) move to their new pages; the sign-up source was kept above
+    if (publicPage.redirectTo) window.history.replaceState(null, '', publicPage.redirectTo + window.location.search + window.location.hash)
+    return <Landing audience={publicPage.audience} />
   }
 
   const limitedNominee = viewingAs != null && viewingAs.allProjects === false
