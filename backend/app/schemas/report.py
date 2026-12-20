@@ -24,6 +24,10 @@ class ReportColumn(BaseModel):
     date_from: date | None = None
     date_to: date | None = None
     project_id: uuid.UUID | None = None
+    #: which part of the amounts the column shows; ``None`` for change columns
+    part: str | None = None  # primary | secondary | total
+    #: the key of the column the part belongs to
+    group: str | None = None
 
 
 class DrillRef(BaseModel):
@@ -50,6 +54,8 @@ class ReportRow(BaseModel):
     depth: int = 1
     account_id: uuid.UUID | None = None
     has_children: bool = False
+    #: the values are percentages
+    percent: bool = False
     values: list[Decimal | None]
     drill: list[DrillRef | None]
 

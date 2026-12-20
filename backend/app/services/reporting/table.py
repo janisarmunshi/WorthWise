@@ -92,6 +92,7 @@ def build_response(
                 depth=line.depth,
                 account_id=line.account_id,
                 has_children=line.has_children,
+                percent=line.is_percent,
                 values=values,
                 drill=drill,
             )

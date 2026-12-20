@@ -18,18 +18,19 @@ from app.api.deps import RequestContext, require_household
 from app.models.currency import Currency
 from app.models.enums import AccountType
 from app.schemas.report import (
-    RevaluationReport,
-    RevaluationRow,
     AnalysisReport,
     CalendarReport,
     EntriesReport,
     FxDifferenceReport,
     NetWorthReport,
     ReportResponse,
+    RevaluationReport,
+    RevaluationRow,
 )
 from app.services.reporting import analysis, drilldown, export, revaluation, statements
 from app.services.reporting.columns import month_end
 from app.services.reporting.context import ReportContext, ReportParams, build_context
+from app.services.reporting.parts import split_parts
 
 router = APIRouter(tags=["reports"])
 
@@ -102,7 +103,7 @@ async def trial_balance_report(
     ctx: RequestContext = Depends(require_household),
 ):
     rc = await _context(ctx, params, "trial balance")
-    return await _deliver(rc, await statements.trial_balance(rc), fmt)
+    return await _deliver(rc, await split_parts(rc, statements.trial_balance), fmt)
 
 
 @router.get("/reports/profit-loss", response_model=ReportResponse)
@@ -112,7 +113,7 @@ async def profit_loss_report(
     ctx: RequestContext = Depends(require_household),
 ):
     rc = await _context(ctx, params)
-    return await _deliver(rc, await statements.profit_loss(rc), fmt)
+    return await _deliver(rc, await split_parts(rc, statements.profit_loss), fmt)
 
 
 @router.get("/reports/balance-sheet", response_model=ReportResponse)
@@ -122,7 +123,7 @@ async def balance_sheet_report(
     ctx: RequestContext = Depends(require_household),
 ):
     rc = await _context(ctx, params, "balance sheet")
-    return await _deliver(rc, await statements.balance_sheet(rc), fmt)
+    return await _deliver(rc, await split_parts(rc, statements.balance_sheet), fmt)
 
 
 @router.get("/reports/revaluation", response_model=RevaluationReport)
@@ -156,7 +157,7 @@ async def cash_flow_statement_report(
     ctx: RequestContext = Depends(require_household),
 ):
     rc = await _context(ctx, params, "cash flow statement")
-    return await _deliver(rc, await statements.cash_flow_statement(rc), fmt)
+    return await _deliver(rc, await split_parts(rc, statements.cash_flow_statement), fmt)
 
 
 @router.get("/reports/net-worth", response_model=NetWorthReport)
@@ -166,7 +167,7 @@ async def net_worth_report(
     ctx: RequestContext = Depends(require_household),
 ):
     rc = await _context(ctx, params, "net worth")
-    return await _deliver(rc, await analysis.net_worth(rc), fmt)
+    return await _deliver(rc, await split_parts(rc, analysis.net_worth), fmt)
 
 
 @router.get("/reports/analysis", response_model=AnalysisReport)

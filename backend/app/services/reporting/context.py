@@ -111,9 +111,7 @@ class ReportContext:
                 return tuple(sorted(value, key=str))
             return value
 
-        key = tuple(sorted((k, freeze(v)) for k, v in kwargs.items() if k != "view")) + (
-            ("view", id(kwargs["view"])),
-        )
+        key = tuple(sorted(((k, freeze(v)) for k, v in kwargs.items()), key=lambda kv: kv[0]))
         if key not in self._raw_rows:
             self._raw_rows[key] = await ledger_rows(self.ctx.db, **kwargs)
         return [r.only(self.part) for r in self._raw_rows[key]]

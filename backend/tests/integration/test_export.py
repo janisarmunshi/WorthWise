@@ -67,7 +67,8 @@ async def test_csv_and_excel_have_header_numbers_and_escaped_text(env):
         assert cells[1][:2] == ("Report", title)
         wanted = "Total expenses" if name == "profit-loss" else "Total assets"
         row = next(r for r in cells if r[0] == wanted)
-        assert isinstance(row[1], float) and row[1] == total
+        # Primary, Secondary, then Total
+        assert isinstance(row[3], float) and row[3] == total
         if name == "profit-loss":
             assert f"'{EVIL}" in [r[0] for r in cells]
             assert any(r and r[0].strip() == f"'{EVIL}" for r in rows if r)

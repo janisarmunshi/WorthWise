@@ -33,6 +33,11 @@ def value(rep, key, column="total"):
     return D("0")
 
 
+def unsplit(rep):
+    """The report's columns without the Primary and Secondary parts beside each one."""
+    return [c for c in rep["columns"] if c.get("part") in (None, "total")]
+
+
 async def ok(response):
     r = await response
     assert r.status_code == 201, r.text
@@ -137,7 +142,7 @@ async def test_project_columns_add_up_to_total(env):
     for name, keys in (("profit-loss", ("total:income", "total:expense", "net")),
                        ("balance-sheet", ("total:asset", "total:liability", "net_worth", "total:equity"))):
         rep = await report(client, own, name, columns="project")
-        assert [c["kind"] for c in rep["columns"]] == ["project", "project", "total"]
+        assert [c["kind"] for c in unsplit(rep)] == ["project", "project", "total"]
         for key in keys:
             parts = value(rep, key, a["project"]) + value(rep, key, b["project"])
             assert abs(parts - value(rep, key)) <= D("0.01"), (name, key)
@@ -224,15 +229,15 @@ async def test_currency_views(env):
     own, org, a, b = await three_currency_books(client)
 
     entered = await report(client, own, "profit-loss", currency_view="entered", columns="month")
-    assert [c["key"] for c in entered["columns"]] == ["AED", "GHS", "USD"]
+    assert [c["key"] for c in unsplit(entered)] == ["AED", "GHS", "USD"]
     assert value(entered, "total:expense", "GHS") == 100
     assert value(entered, "total:expense", "USD") == 3
     assert value(entered, "total:expense", "AED") == 40
     assert entered["currency"] is None
 
     by_project = await report(client, own, "profit-loss", currency_view="project")
-    assert [c["kind"] for c in by_project["columns"]] == ["project", "project"]
-    assert [c["currency"] for c in by_project["columns"]] == ["GHS", "AED"]
+    assert [c["kind"] for c in unsplit(by_project)] == ["project", "project"]
+    assert [c["currency"] for c in unsplit(by_project)] == ["GHS", "AED"]
     assert value(by_project, "total:expense", a["project"]) == 130  # 100 GHS + 3 USD at 10
     assert value(by_project, "total:expense", b["project"]) == 40
 
@@ -258,7 +263,7 @@ async def test_comparison_columns_and_limit(env):
     await ok(post_txn(client, own, b, "15", day="2026-03-05"))
     pl = await report(client, own, "profit-loss", date_from="2026-03-01", date_to="2026-03-31",
                       compare="previous")
-    assert [c["kind"] for c in pl["columns"]] == ["total", "compare", "change", "change_pct"]
+    assert [c["kind"] for c in unsplit(pl)] == ["total", "compare", "change", "change_pct"]
     assert value(pl, "total:expense", "compare") == 10
     assert value(pl, "total:expense", "change") == 5
     assert value(pl, "total:expense", "change_pct") == 50
