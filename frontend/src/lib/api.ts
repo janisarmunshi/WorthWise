@@ -430,8 +430,86 @@ export interface Holding {
   depreciation_rate: string | null
   nominee_name: string | null
   price_source: PriceSource | null
+  deposit: DepositRead | null
 }
 export type PriceSource = 'amfi' | 'coingecko'
+export type DepositCompounding = 'monthly' | 'quarterly' | 'half_yearly' | 'yearly'
+export type DepositInterestMode = 'kept' | 'paid_monthly' | 'paid_quarterly'
+export interface DepositIn {
+  deposit_ref?: string | null
+  start_date: string
+  maturity_date: string
+  rate: string
+  compounding?: DepositCompounding
+  interest_mode?: DepositInterestMode
+  /** the FD's principal, or the RD's first instalment; for a running deposit, today's balance */
+  amount: string
+  instalment?: string | null
+  pay_account_id?: string | null
+  /** a deposit already under way: `amount` is today's balance */
+  running?: boolean
+}
+export interface DepositTermsUpdate {
+  deposit_ref?: string | null
+  rate?: string
+  maturity_date?: string
+  compounding?: DepositCompounding
+  interest_mode?: DepositInterestMode
+  instalment?: string | null
+  pay_account_id?: string | null
+}
+export interface DepositEvent {
+  id: string
+  kind: 'instalment' | 'interest' | 'maturity'
+  due_date: string
+  expected: string
+  status: 'waiting' | 'confirmed' | 'skipped'
+  amount: string | null
+  tds: string | null
+  transaction_id: string | null
+  last_error: string | null
+  /** waiting and past its due date */
+  overdue: boolean
+}
+export interface DepositRead {
+  deposit_ref: string | null
+  start_date: string | null
+  maturity_date: string | null
+  schedule_from: string | null
+  rate: string | null
+  compounding: DepositCompounding | null
+  interest_mode: DepositInterestMode | null
+  instalment: string | null
+  pay_account_id: string | null
+  book_balance: string
+  principal: string
+  closed_on: string | null
+  renewed_from_id: string | null
+  next_event: DepositEvent | null
+  /** waiting interest or maturity events that are due today or earlier */
+  waiting_to_confirm: number
+}
+export interface DepositUpcoming {
+  holding_id: string
+  holding_name: string
+  event_id: string
+  kind: 'instalment' | 'interest' | 'maturity'
+  due_date: string
+  expected: string
+  currency: string
+  overdue: boolean
+  last_error: string | null
+}
+export interface DepositConfirm {
+  on?: string | null
+  amount: string
+  tds?: string
+  pay_account_id?: string | null
+  renew?: string
+  /** the renewed deposit; its amount, start date and pay account are ignored by the server */
+  new_terms?: DepositIn | null
+}
+export interface DepositClose extends DepositConfirm { on: string }
 export interface RevaluationReport {
   currency: string
   date_to: string
@@ -447,6 +525,8 @@ export interface HoldingSettings {
   depreciation_rate?: string | null
   nominee_name?: string | null
   price_source?: PriceSource | null
+  /** the terms of a deposit; on update only the fields sent change */
+  deposit?: DepositTermsUpdate | null
 }
 export interface HoldingDocument { id: string; name: string; content_type: string; size: number; created_at: string }
 export interface PortfolioHistory {
@@ -514,6 +594,7 @@ export interface HoldingDetail extends Holding {
   trades: HoldingTrade[]
   prices: { id: string; as_of: string; price: string; source: string | null }[]
   documents: HoldingDocument[]
+  events: DepositEvent[]
 }
 export interface Portfolio {
   currency: string
@@ -1017,11 +1098,15 @@ export const wwApi = {
   deleteAttachment: (id: string) => api.delete(`/transactions/${id}/attachment`).then(() => undefined),
   listHoldings: () => api.get<Holding[]>('/holdings').then((r) => r.data),
   getHolding: (id: string) => api.get<HoldingDetail>(`/holdings/${id}`).then((r) => r.data),
-  createHolding: (body: { name: string; kind: HoldingKind; project_id: string; currency: string; symbol?: string | null } & HoldingSettings) =>
+  createHolding: (body: { name: string; kind: HoldingKind; project_id: string; currency: string; symbol?: string | null; deposit?: DepositIn | null } & HoldingSettings) =>
     api.post<Holding>('/holdings', body).then((r) => r.data),
   addTrade: (id: string, body: { kind: string; on: string; units?: string; amount?: string; pay_account_id?: string | null; note?: string | null }) =>
     api.post<HoldingDetail>(`/holdings/${id}/trades`, body).then((r) => r.data),
   addPrice: (id: string, body: { as_of: string; price: string }) => api.post<HoldingDetail>(`/holdings/${id}/prices`, body).then((r) => r.data),
+  confirmDepositEvent: (id: string, eventId: string, body: DepositConfirm) => api.post<HoldingDetail>(`/holdings/${id}/events/${eventId}/confirm`, body).then((r) => r.data),
+  skipDepositEvent: (id: string, eventId: string) => api.post<HoldingDetail>(`/holdings/${id}/events/${eventId}/skip`).then((r) => r.data),
+  closeDeposit: (id: string, body: DepositClose) => api.post<HoldingDetail>(`/holdings/${id}/close`, body).then((r) => r.data),
+  depositUpcoming: (days = 30) => api.get<DepositUpcoming[]>('/deposits/upcoming', { params: { days } }).then((r) => r.data),
   deleteHolding: (id: string) => api.delete(`/holdings/${id}`).then(() => undefined),
   updateHolding: (id: string, body: HoldingSettings) => api.patch<HoldingDetail>(`/holdings/${id}`, body).then((r) => r.data),
   addHoldingDocument: (id: string, file: File) => {

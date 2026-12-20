@@ -34,6 +34,10 @@ export interface Upcoming {
   currency: string
   mode: 'post' | 'draft'
   overdue: boolean
+  /** Why the last attempt to post it failed, when it did. */
+  error?: string
+  /** The amount is an estimate, shown with ≈. */
+  estimate?: boolean
 }
 
 const addDays = (day: string, n: number): string => {

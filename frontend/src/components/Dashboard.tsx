@@ -15,6 +15,7 @@ import { wwApi, type ReportData } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { goToTab } from '@/lib/nav'
+import { depositUpcoming } from '@/lib/deposits'
 import { cashAccounts, cell, loanUpcoming, rangeStart, upcoming, type Range } from '@/lib/dashboard'
 import { cardDues } from '@/lib/accountDetails'
 
@@ -76,6 +77,7 @@ export function Dashboard() {
   const budgets = useQuery({ queryKey: k('budgets'), queryFn: wwApi.listBudgets })
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const loans = useQuery({ queryKey: k('loans'), queryFn: wwApi.listLoans })
+  const deposits = useQuery({ queryKey: k('deposits', 'upcoming'), queryFn: () => wwApi.depositUpcoming(30) })
   const orgId = useSession((s) => s.orgId)
   const isOwner = useSession((s) => s.orgRole) === 'owner'
   const startGuide = useOnboarding((s) => s.set)
@@ -85,7 +87,7 @@ export function Dashboard() {
   const totalPoints = (trend.data?.series?.find((s) => s.key === 'total') ?? trend.data?.series?.[0])?.points ?? []
 
   const cash = accounts.data ? cashAccounts(accounts.data) : []
-  const coming = [...(recurring.data ? upcoming(recurring.data, today, 30, 20) : []), ...(loans.data ? loanUpcoming(loans.data, today) : [])]
+  const coming = [...(recurring.data ? upcoming(recurring.data, today, 30, 20) : []), ...(loans.data ? loanUpcoming(loans.data, today) : []), ...(deposits.data ? depositUpcoming(deposits.data) : [])]
     .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
     .slice(0, 8)
   const draftsDue = coming.filter((u) => u.mode === 'draft').length
@@ -167,8 +169,9 @@ export function Dashboard() {
                     <span className={`text-xs mr-2 ${u.overdue ? 'text-rose-600 font-medium' : 'text-slate-500'}`}>{u.date}</span>
                     {u.name}
                     {u.mode === 'draft' && <span className="ml-1 text-xs text-slate-500">(you check it)</span>}
+                    {u.error && <span className="block text-xs text-rose-600" role="alert">{u.error}</span>}
                   </span>
-                  <span className="font-mono">{u.amount ? formatMoney(u.amount, u.currency) : '—'}</span>
+                  <span className="font-mono">{u.amount ? `${u.estimate ? '≈ ' : ''}${formatMoney(u.amount, u.currency)}` : '—'}</span>
                 </li>
               ))}
             </ul>

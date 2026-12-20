@@ -12,7 +12,9 @@ import { errorText } from '@/components/TransactionForm'
 import { HOLDING_KINDS, TRADE_LABELS, financialYear, gainClass, gainPercent, kindLabel, percentText, tradeProblem, type TradeForm } from '@/lib/investments'
 import { trendPoints } from '@/lib/reportLook'
 import { Sparkline } from '@/components/reports/Sparkline'
-import { normalizeAmount } from '@/lib/txnForm'
+import { normalizeAmount, toUnits } from '@/lib/txnForm'
+import { DepositFields, DepositPanel } from '@/components/Deposits'
+import { emptyDeposit, isDepositKind, toDepositIn, validateDeposit } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -32,12 +34,16 @@ export function Investments() {
   const [projectId, setProjectId] = useState('')
   const [currency, setCurrency] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts, enabled: adding })
+  const [dep, setDep] = useState(() => emptyDeposit(localToday()))
+  const isDeposit = isDepositKind(kind)
+  const depositReady = !isDeposit || (validateDeposit(kind, dep) === null && Number(normalizeAmount(dep.rate) ?? 0) > 0 && (kind === 'recurring_deposit' && !dep.running ? true : toUnits(dep.amount) > 0n))
 
-  const refresh = () => { for (const key of ['holdings', 'holding', 'portfolio', 'portfolio-history', 'gains', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
+  const refresh = () => { for (const key of ['holdings', 'holding', 'portfolio', 'portfolio-history', 'gains', 'accounts', 'transactions', 'deposits']) void qc.invalidateQueries({ queryKey: k(key) }) }
   const fail = (e: unknown) => setError(errorText(e, 'That did not work.'))
   const create = useMutation({
-    mutationFn: () => wwApi.createHolding({ name: name.trim(), kind, project_id: projectId, currency: currency || projects.data?.find((p) => p.id === projectId)?.base_currency || '' }),
-    onSuccess: (h) => { setError(null); setAdding(false); setName(''); setOpen(h.id); refresh() },
+    mutationFn: () => wwApi.createHolding({ name: name.trim(), kind, project_id: projectId, currency: currency || projects.data?.find((p) => p.id === projectId)?.base_currency || '', ...(isDeposit ? { deposit: toDepositIn(kind, dep) } : {}) }),
+    onSuccess: (h) => { setError(null); setAdding(false); setName(''); setDep(emptyDeposit(localToday())); setOpen(h.id); refresh() },
     onError: fail,
   })
   const p = pf.data
@@ -89,9 +95,10 @@ export function Investments() {
             </select>
             <CurrencySelect value={currency} onChange={setCurrency} title="Holding currency" />
           </div>
+          {isDeposit && <DepositFields kind={kind} value={dep} onChange={setDep} accounts={accounts.data ?? []} today={localToday()} />}
           <div className="flex justify-end gap-2">
             <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={() => setAdding(false)}>Cancel</button>
-            <button type="button" className={primary} disabled={!name.trim() || !projectId || !currency || create.isPending} onClick={() => create.mutate()}>Save</button>
+            <button type="button" className={primary} disabled={!name.trim() || !projectId || !currency || !depositReady || create.isPending} onClick={() => create.mutate()}>Save</button>
           </div>
         </section>
       )}
@@ -138,6 +145,15 @@ function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: str
   const pay = (accounts.data ?? []).filter((a) => a.is_active && !a.is_heading && (a.type === 'asset' || a.type === 'liability') && a.id !== detail.data?.account_id)
   const d = detail.data
   if (!d) return <p className="text-sm text-slate-500 mt-2">Loading…</p>
+  if (d.deposit) {
+    return (
+      <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
+        <DepositPanel d={d} accounts={accounts.data ?? []} canRecord={canRecord} onChanged={onChanged} onError={onError} />
+        {canRecord ? <HoldingSettingsForm d={d} onSaved={onChanged} onError={onError} /> : <HoldingFacts d={d} />}
+        <Documents d={d} canRecord={canRecord} onChanged={onChanged} onError={onError} />
+      </div>
+    )
+  }
   const set = (patch: Partial<TradeForm>) => setT((x) => ({ ...x, ...patch }))
   const px = normalizeAmount(price)
   return (
