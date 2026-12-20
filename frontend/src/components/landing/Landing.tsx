@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { InstallButton } from '@/components/InstallButton'
 import { startLogin } from '@/lib/auth'
 import links from './content.json'
 import { FeatureBoard } from './FeatureBoard'
@@ -58,6 +59,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
               </a>
             ))}
             <a href="#features" className="landing-focus-light hidden rounded-md px-3 py-2 text-sm text-[#EFE6D8]/80 hover:text-[#EFE6D8] md:inline">Features</a>
+            <span className="hidden md:inline"><InstallButton tone="cocoa" /></span>
             <span className="hidden md:inline"><CountrySwitcher value={fixed ?? picked} onChange={pickCountry} /></span>
             <button onClick={() => void startLogin()} className="landing-focus-light whitespace-nowrap rounded-md px-1.5 py-2 text-[13px] font-medium sm:text-sm text-[#EFE6D8] hover:underline sm:px-3">Sign in</button>
             <button onClick={() => void startLogin({ signup: true })} className="landing-focus-light whitespace-nowrap rounded-md bg-[#C9A227] px-2.5 py-2 text-[13px] font-semibold sm:text-sm text-[#2B1D16] hover:bg-[#d9b443] sm:px-4">
@@ -65,8 +67,9 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
             </button>
           </nav>
         </div>
-        <div className="flex justify-end border-t border-[#EFE6D8]/10 px-4 py-1.5 md:hidden">
-          <CountrySwitcher value={fixed ?? picked} onChange={pickCountry} />
+        <div className="flex items-center justify-between gap-3 border-t border-[#EFE6D8]/10 px-4 py-1.5 md:hidden">
+          <InstallButton tone="cocoa" />
+          <span className="ml-auto"><CountrySwitcher value={fixed ?? picked} onChange={pickCountry} /></span>
         </div>
       </header>
 

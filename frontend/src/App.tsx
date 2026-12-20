@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
+import { InstallButton } from '@/components/InstallButton'
 import { Logo } from '@/components/brand/Logo'
 import { Menu, Monitor, Moon, Sun, X } from 'lucide-react'
 import { useSession, useTxnNav } from '@/lib/store'
@@ -233,6 +234,7 @@ export default function App() {
             <Logo />
           </div>
           <div className="flex items-center gap-3">
+            <InstallButton />
             <button
               type="button"
               onClick={() => setThemeMode(nextMode(themeMode))}
