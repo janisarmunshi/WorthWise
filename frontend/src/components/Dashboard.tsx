@@ -154,7 +154,7 @@ export function Dashboard() {
           )}
         </section>
 
-        <section className={card} aria-label="Coming up">
+        <section className={`${card} min-w-0`} aria-label="Coming up">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium text-slate-600">Coming up in 30 days</h3>
             <button type="button" className={more} onClick={() => goToTab('recurring')}>Recurring</button>
@@ -169,9 +169,9 @@ export function Dashboard() {
                     <span className={`text-xs mr-2 ${u.overdue ? 'text-rose-600 font-medium' : 'text-slate-500'}`}>{u.date}</span>
                     {u.name}
                     {u.mode === 'draft' && <span className="ml-1 text-xs text-slate-500">(you check it)</span>}
-                    {u.error && <span className="block text-xs text-rose-600" role="alert">{u.error}</span>}
+                    {u.error && <span className="block text-xs text-rose-600 whitespace-normal" role="alert">{u.error}</span>}
                   </span>
-                  <span className="font-mono">{u.amount ? `${u.estimate ? '≈ ' : ''}${formatMoney(u.amount, u.currency)}` : '—'}</span>
+                  <span className="font-mono shrink-0 whitespace-nowrap">{u.amount ? `${u.estimate ? '≈ ' : ''}${formatMoney(u.amount, u.currency)}` : '—'}</span>
                 </li>
               ))}
             </ul>
