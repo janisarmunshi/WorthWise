@@ -18,10 +18,18 @@ QUOTED = re.compile(r"""["'`]([A-Z]{3})["'`]""")
 LOCALE = re.compile(r"""["'`][a-z]{2}-[A-Z]{2}["'`]""")
 
 
+# The public landing page shows fixed, fictional sample books (a Dubai salary, a flat in Pune),
+# so it names currencies and locales on purpose. It is marketing, not the app.
+LANDING = FRONTEND / "components" / "landing"
+
+
 def _sources():
     yield from (p for p in BACKEND.rglob("*.py") if p != CATALOG)
     for pattern in ("*.ts", "*.tsx"):
-        yield from (p for p in FRONTEND.rglob(pattern) if "__tests__" not in p.parts)
+        yield from (
+            p for p in FRONTEND.rglob(pattern)
+            if "__tests__" not in p.parts and LANDING not in p.parents
+        )
 
 
 def test_no_hardcoded_currency_or_locale():
