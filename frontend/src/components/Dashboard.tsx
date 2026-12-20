@@ -1,4 +1,13 @@
+import { lazy, Suspense, useState } from 'react'
 import { InviteCard } from '@/components/InviteCard'
+// the two chart cards bring in the charting library, so they load after the page itself
+const NetWorthHero = lazy(() => import('@/components/dashboard/NetWorthHero').then((m) => ({ default: m.NetWorthHero })))
+const MonthCard = lazy(() => import('@/components/dashboard/MonthCard').then((m) => ({ default: m.MonthCard })))
+const ChartLoading = ({ label }: { label: string }) => (
+  <section className="bg-white rounded-xl border border-slate-200 p-4" aria-label={label}><p className="text-sm text-slate-400">Loading…</p></section>
+)
+import { BudgetRing } from '@/components/dashboard/BudgetRing'
+import { DebtsCard, GoalsCard, ProjectsCard, RecentCard } from '@/components/dashboard/SmallCards'
 import { useQuery } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { useOnboarding } from '@/lib/onboarding'
@@ -6,13 +15,12 @@ import { wwApi, type ReportData } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { goToTab } from '@/lib/nav'
-import { budgetFlags, cashAccounts, cell, loanUpcoming, upcoming } from '@/lib/dashboard'
+import { cashAccounts, cell, loanUpcoming, rangeStart, upcoming, type Range } from '@/lib/dashboard'
 import { cardDues } from '@/lib/accountDetails'
 
 const card = 'bg-white rounded-xl border border-slate-200 p-4'
 const more = 'text-xs text-emerald-700 hover:text-emerald-900'
 
-const money = (v: string | null, currency: string | null) => (v === null ? '—' : formatMoney(v, currency))
 
 function Missing({ report }: { report?: ReportData }) {
   if (!report || report.complete || !report.missing_rates.length) return null
@@ -22,6 +30,13 @@ function Missing({ report }: { report?: ReportData }) {
       Some amounts could not be converted. Add an exchange rate for {pairs.join(', ')}.
     </p>
   )
+}
+
+/** The first day of the month five months before this one: six months of bars including this one. */
+function sixMonthsBack(today: string): string {
+  const [y, m] = today.split('-').map(Number)
+  const t = y * 12 + (m - 1) - 5
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}-01`
 }
 
 export function Dashboard() {
@@ -41,7 +56,21 @@ export function Dashboard() {
   const seesAllProjects = role === 'owner' || role === 'admin' || productAdmin
     || (!!viewing && nomination?.all_projects === true)
   const worth = useQuery({ queryKey: k('dash', 'net-worth', today), queryFn: () => wwApi.getReport('net-worth', range), enabled: seesAllProjects })
-  const pl = useQuery({ queryKey: k('dash', 'profit-loss', today), queryFn: () => wwApi.getReport('profit-loss', range) })
+  const [chartRange, setChartRange] = useState<Range>('1Y')
+  const trendFrom = rangeStart(today, chartRange)
+  const trend = useQuery({
+    queryKey: k('dash', 'net-worth-trend', today, chartRange),
+    queryFn: () => wwApi.getReport('net-worth', { date_from: trendFrom, date_to: today, currency_view: 'mine', columns: 'project' }),
+    enabled: seesAllProjects,
+    placeholderData: (prev) => prev,
+  })
+  const sixFrom = sixMonthsBack(today)
+  const pl = useQuery({
+    queryKey: k('dash', 'profit-loss-6m', today),
+    queryFn: () => wwApi.getReport('profit-loss', { date_from: sixFrom, date_to: today, currency_view: 'mine', columns: 'month' }),
+  })
+  const goals = useQuery({ queryKey: k('goals'), queryFn: wwApi.listGoals })
+  const recent = useQuery({ queryKey: k('dash', 'recent'), queryFn: () => wwApi.searchTransactions({ limit: 5, offset: 0 }) })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const recurring = useQuery({ queryKey: k('recurring'), queryFn: wwApi.listRecurring })
   const budgets = useQuery({ queryKey: k('budgets'), queryFn: wwApi.listBudgets })
@@ -51,18 +80,14 @@ export function Dashboard() {
   const isOwner = useSession((s) => s.orgRole) === 'owner'
   const startGuide = useOnboarding((s) => s.set)
 
-  const nw = cell(worth.data, 'net_worth', 'total:end')
   const change = cell(worth.data, 'net_worth', 'total:change')
-  const income = cell(pl.data, 'total:income', 'total')
-  const spent = cell(pl.data, 'total:expense', 'total')
-  const net = cell(pl.data, 'net', 'total')
-  const cur = worth.data?.currency ?? pl.data?.currency ?? null
+  const cur = trend.data?.currency ?? worth.data?.currency ?? pl.data?.currency ?? null
+  const totalPoints = (trend.data?.series?.find((s) => s.key === 'total') ?? trend.data?.series?.[0])?.points ?? []
 
   const cash = accounts.data ? cashAccounts(accounts.data) : []
   const coming = [...(recurring.data ? upcoming(recurring.data, today, 30, 20) : []), ...(loans.data ? loanUpcoming(loans.data, today) : [])]
     .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
     .slice(0, 8)
-  const flags = budgets.data ? budgetFlags(budgets.data, period) : []
   const draftsDue = coming.filter((u) => u.mode === 'draft').length
   const cards = accounts.data ? cardDues(accounts.data, today) : []
 
@@ -78,48 +103,34 @@ export function Dashboard() {
         </section>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      {nomineeLoading ? <section className={card}><p className="text-sm text-slate-400">Loading…</p></section> : seesAllProjects ? (
+        <Suspense fallback={<ChartLoading label="Net worth" />}>
+          <NetWorthHero series={trend.data} monthChange={change} currency={cur} range={chartRange} onRange={setChartRange} loading={trend.isLoading} />
+        </Suspense>
+      ) : (
         <section className={card} aria-label="Net worth">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-slate-600">Net worth</h3>
-            <button type="button" className={more} onClick={() => goToTab('reports')}>Reports</button>
-          </div>
-          {nomineeLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : !seesAllProjects ? (
-            <p className="text-sm text-slate-500 mt-2">Net worth adds up every project, so it is shown only to people who can see all of them.</p>
-          ) : worth.isLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : worth.isError ? (
-            <p className="text-sm text-slate-500 mt-2">Not available to you.</p>
-          ) : (
-            <>
-              <p className="text-3xl font-semibold mt-1">{money(nw, cur)}</p>
-              {change !== null && (
-                <p className={`text-sm mt-1 ${Number(change) >= 0 ? 'text-gain' : 'text-rose-600'}`}>
-                  {Number(change) >= 0 ? '▲' : '▼'} {money(change.replace(/^-/, ''), cur)} this month
-                </p>
-              )}
-              <Missing report={worth.data} />
-            </>
-          )}
+          <h3 className="text-sm font-medium text-slate-600">Net worth</h3>
+          <p className="text-sm text-slate-500 mt-2">Net worth adds up every project, so it is shown only to people who can see all of them.</p>
         </section>
+      )}
+      <Missing report={trend.data} />
 
-        <section className={card} aria-label="This month">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-slate-600">This month</h3>
-            <button type="button" className={more} onClick={() => goToTab('reports')}>Income &amp; expenses</button>
-          </div>
-          {pl.isLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : pl.isError ? (
-            <p className="text-sm text-slate-500 mt-2">Not available to you.</p>
-          ) : (
-            <>
-              <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
-                <div><dt className="text-xs text-slate-500">Income</dt><dd className="font-medium text-gain">{money(income, cur)}</dd></div>
-                <div><dt className="text-xs text-slate-500">Spending</dt><dd className="font-medium text-rose-600">{money(spent, cur)}</dd></div>
-                <div><dt className="text-xs text-slate-500">Left over</dt><dd className="font-medium">{money(net, cur)}</dd></div>
-              </dl>
-              <Missing report={pl.data} />
-            </>
-          )}
-        </section>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Suspense fallback={<ChartLoading label="This month" />}>
+          <MonthCard report={pl.data} loading={pl.isLoading} />
+        </Suspense>
+        <BudgetRing budgets={budgets.data} period={period} currency={cur} today={today} loading={budgets.isLoading} />
       </div>
+      <Missing report={pl.data} />
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <GoalsCard goals={goals.data} accounts={accounts.data} today={today} loading={goals.isLoading || accounts.isLoading} />
+        {seesAllProjects
+          ? <DebtsCard points={totalPoints} monthStart={monthStart} currency={cur} loans={loans.data} loading={trend.isLoading} />
+          : <RecentCard items={recent.data?.items} projects={projects.data} loading={recent.isLoading} />}
+      </div>
+
+      {seesAllProjects && <ProjectsCard report={trend.data} currency={cur} />}
 
       <div className="grid gap-4 md:grid-cols-2">
         <section className={card} aria-label="Cash and bank">
@@ -186,33 +197,7 @@ export function Dashboard() {
         </section>
       )}
 
-      <section className={card} aria-label="Budgets">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-slate-600">Budgets this month</h3>
-          <button type="button" className={more} onClick={() => goToTab('budgets')}>Budgets</button>
-        </div>
-        {budgets.isLoading ? <p className="text-sm text-slate-400 mt-2">Loading…</p> : flags.length === 0 ? (
-          <p className="text-sm text-slate-500 mt-2">
-            {(budgets.data ?? []).some((b) => b.period === period) ? 'All budgets are within their limits.' : 'No budgets set for this month.'}
-          </p>
-        ) : (
-          <ul className="mt-2 space-y-2 text-sm">
-            {flags.map((f) => (
-              <li key={f.id}>
-                <div className="flex items-center justify-between">
-                  <span>{f.name}</span>
-                  <span className={f.over ? 'text-rose-600 font-medium' : 'text-amber-700'}>
-                    {formatMoney(f.spent, f.currency)} of {formatMoney(f.limit, f.currency)} ({f.percent}%)
-                  </span>
-                </div>
-                <div className="h-1.5 rounded bg-slate-100 mt-1" aria-hidden="true">
-                  <div className={`h-1.5 rounded ${f.over ? 'bg-rose-500' : 'bg-amber-400'}`} style={{ width: `${Math.min(100, f.percent)}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {seesAllProjects && <RecentCard items={recent.data?.items} projects={projects.data} loading={recent.isLoading} />}
     </div>
   )
 }
