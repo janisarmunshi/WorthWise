@@ -15,14 +15,16 @@ from app.services import attachments as att
 from app.api.deps import RequestContext, require_any_permission, require_permission
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
-from app.models.holding import Holding, HoldingDocument, HoldingPrice, HoldingTrade
+from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.project import Project
 from app.schemas.holding import (
-    DocumentRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
+    DepositRead, DocumentRead, EventRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
     Portfolio, PortfolioHistory, PriceIn, PriceRead, TradeIn, TradeRead,
 )
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services.account_codes import next_child_code
+from app.services.deposit_posting import figures, open_deposit
+from app.services.deposits import accrued
 from app.services.currencies import assert_known_currency, household_currency
 from app.services.portfolio import (
     State, Trade, TradeError, apply, benchmark_value, depreciated, market_value, money, month_ends, replay, xirr,
@@ -93,8 +95,55 @@ def _state(trades: list[HoldingTrade]) -> State:
     return replay([Trade(t.on, t.kind, Decimal(t.units), Decimal(t.amount)) for t in trades])
 
 
-def _summary(h: Holding, trades: list[HoldingTrade], prices: list[HoldingPrice], as_of: date) -> HoldingRead:
+def _event_read(e: DepositEvent, today: date) -> EventRead:
+    return EventRead(id=e.id, kind=e.kind, due_date=e.due_date, expected=e.expected, status=e.status, amount=e.amount, tds=e.tds,
+                     transaction_id=e.transaction_id, last_error=e.last_error, overdue=e.status == "waiting" and e.due_date < today)
+
+
+def _order(e: DepositEvent) -> tuple:
+    return (e.due_date, e.kind != "instalment", e.kind == "maturity")
+
+
+async def _events(ctx: RequestContext, holding: Holding) -> list[DepositEvent]:
+    if not holding.is_deposit:
+        return []
+    return sorted((await ctx.db.execute(select(DepositEvent).where(DepositEvent.holding_id == holding.id))).scalars(), key=_order)
+
+
+def _deposit_summary(h: Holding, trades: list[HoldingTrade], events: list[DepositEvent] | None, as_of: date) -> tuple[Decimal, DepositRead]:
+    """What a deposit is worth now (its book balance plus the interest accrued since the last confirmed round) and its card."""
+    state, book, principal = figures([t for t in trades if t.on <= as_of])
+    closed = h.closed_on is not None and h.closed_on <= as_of
+    # interest is confirmed as an `interest` trade when kept, a `dividend` trade when paid out
+    since = max((t.on for t in trades if t.on <= as_of and t.kind in ("interest", "dividend")), default=h.schedule_from)
+    base = book if h.interest_mode == "kept" else principal
+    value = Decimal(0) if closed or state.units <= 0 else money(book + accrued(base, Decimal(h.rate), since, as_of))
+    waiting = sorted((e for e in (events or []) if e.status == "waiting"), key=_order)
+    card = DepositRead(
+        deposit_ref=h.deposit_ref, start_date=h.start_date, maturity_date=h.maturity_date, schedule_from=h.schedule_from, rate=h.rate,
+        compounding=h.compounding, interest_mode=h.interest_mode, instalment=h.instalment, pay_account_id=h.pay_account_id,
+        book_balance=book, principal=principal, closed_on=h.closed_on, renewed_from_id=h.renewed_from_id,
+        next_event=_event_read(waiting[0], as_of) if waiting else None,
+        waiting_to_confirm=sum(1 for e in waiting if e.kind in ("interest", "maturity") and e.due_date <= as_of),
+    )
+    return value, card
+
+
+def _summary(h: Holding, trades: list[HoldingTrade], prices: list[HoldingPrice], as_of: date, events: list[DepositEvent] | None = None) -> HoldingRead:
     state = _state([t for t in trades if t.on <= as_of])
+    if h.is_deposit:
+        value, card = _deposit_summary(h, trades, events, as_of)
+        flows = list(state.flows)
+        if state.units > 0:
+            flows.append((as_of, value))
+        return HoldingRead(
+            id=h.id, name=h.name, kind=h.kind, project_id=h.project_id, account_id=h.account_id, currency=h.currency,
+            symbol=h.symbol, notes=h.notes, units=state.units, cost=state.cost,
+            price=None, price_date=None, estimated=True,
+            depreciation_rate=h.depreciation_rate, nominee_name=h.nominee_name, price_source=h.price_source,
+            market_value=value, unrealised=money(value - state.cost),
+            realised=money(state.realised_gain), income=money(state.income), xirr=xirr(flows), deposit=card,
+        )
     latest = next((p for p in prices if p.as_of <= as_of), None)
     price = Decimal(latest.price) if latest else None
     price_date = latest.as_of if latest else None
@@ -152,6 +201,11 @@ async def create_holding(payload: HoldingIn, ctx: RequestContext = Depends(requi
     _check_source(h)
     ctx.db.add(h)
     await ctx.db.flush()
+    if payload.deposit is not None:
+        if payload.deposit.maturity_date <= _today() and payload.deposit.running:
+            raise _422("a deposit that has already matured cannot be added as running")
+        await open_deposit(ctx, h, payload.deposit, _today())
+        return _summary(h, await _trades(ctx, h), [], _today(), await _events(ctx, h))
     return _summary(h, [], [], _today())
 
 
@@ -161,13 +215,14 @@ async def list_holdings(as_of: date | None = None, ctx: RequestContext = Depends
     out = []
     for h in (await ctx.db.execute(select(Holding).where(Holding.household_id == ctx.household_id).order_by(Holding.name))).scalars():
         if _visible(ctx, h):
-            out.append(_summary(h, await _trades(ctx, h), await _prices(ctx, h), when))
+            out.append(_summary(h, await _trades(ctx, h), await _prices(ctx, h), when, await _events(ctx, h)))
     return out
 
 
 async def _detail(ctx: RequestContext, h: Holding) -> HoldingDetail:
     trades, prices = await _trades(ctx, h), await _prices(ctx, h)
-    base = _summary(h, trades, prices, _today())
+    events = await _events(ctx, h)
+    base = _summary(h, trades, prices, _today(), events)
     gains: dict[uuid.UUID, Decimal] = {}
     state = State()
     for t in sorted(trades, key=lambda x: (x.on, x.created_at)):
@@ -179,6 +234,7 @@ async def _detail(ctx: RequestContext, h: Holding) -> HoldingDetail:
         trades=[TradeRead(id=t.id, on=t.on, kind=t.kind, units=t.units, amount=t.amount, note=t.note, transaction_id=t.transaction_id, gain=gains.get(t.id)) for t in reversed(trades)],
         prices=[PriceRead(id=p.id, as_of=p.as_of, price=p.price, source=p.source) for p in prices],
         documents=[DocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, h)],
+        events=[_event_read(e, _today()) for e in events],
     )
 
 
@@ -195,6 +251,8 @@ async def add_trade(holding_id: uuid.UUID, payload: TradeIn, ctx: RequestContext
     ctx.require_project_write(h.project_id)
     if not ctx.sees_full_amounts(h.project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="investments need access to the full amounts of the project")
+    if h.is_deposit:
+        raise _422("use the deposit's schedule to record its money")
     trades = await _trades(ctx, h)
     if trades and payload.on < max(t.on for t in trades):
         raise _422("enter trades in date order: this one is dated before the last trade, which would change gains already posted")

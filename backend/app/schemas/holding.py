@@ -7,13 +7,47 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.models.holding import DEPOSIT_KINDS
 
 Kind = Literal[
     "stock", "mutual_fund", "bond", "crypto", "fixed_deposit", "recurring_deposit", "retirement", "gold", "property", "vehicle", "other"
 ]
 TradeKind = Literal["buy", "sell", "dividend", "bonus"]
 PriceSource = Literal["amfi", "coingecko"]
+Compounding = Literal["monthly", "quarterly", "half_yearly", "yearly"]
+InterestMode = Literal["kept", "paid_monthly", "paid_quarterly"]
+
+
+class DepositIn(BaseModel):
+    """The terms of a fixed or recurring deposit, sent with the holding that carries them."""
+
+    deposit_ref: str | None = Field(default=None, max_length=200)
+    start_date: date
+    maturity_date: date
+    rate: Decimal = Field(gt=0, le=50, max_digits=7, decimal_places=3)
+    compounding: Compounding = "quarterly"
+    interest_mode: InterestMode = "kept"
+    # the FD's principal, or the RD's first instalment; for a running deposit, today's balance
+    amount: Decimal = Field(gt=0, max_digits=20, decimal_places=4)
+    instalment: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
+    pay_account_id: uuid.UUID | None = None
+    # a deposit already under way: `amount` is today's balance, `principal` what was put in (defaults to the balance)
+    running: bool = False
+    principal: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
+
+    @model_validator(mode="after")
+    def _check(self) -> "DepositIn":
+        if self.maturity_date <= self.start_date:
+            raise ValueError("the maturity date must be after the start date")
+        if not self.running and self.pay_account_id is None:
+            raise ValueError("choose the account the deposit is paid from")
+        if self.principal is not None and not self.running:
+            raise ValueError("principal is only for a deposit that is already running")
+        if self.principal is not None and self.principal > self.amount:
+            raise ValueError("what was put in cannot be more than today's balance")
+        return self
 
 
 class HoldingIn(BaseModel):
@@ -26,6 +60,19 @@ class HoldingIn(BaseModel):
     depreciation_rate: Decimal | None = Field(default=None, gt=0, le=100, max_digits=6, decimal_places=3)
     nominee_name: str | None = Field(default=None, max_length=200)
     price_source: PriceSource | None = None
+    deposit: DepositIn | None = None
+
+    @model_validator(mode="after")
+    def _check_deposit(self) -> "HoldingIn":
+        if self.deposit is None:
+            return self
+        if self.kind not in DEPOSIT_KINDS:
+            raise ValueError("deposit terms are only for fixed and recurring deposits")
+        if self.kind == "recurring_deposit" and self.deposit.instalment is None:
+            raise ValueError("a recurring deposit needs its monthly instalment")
+        if self.kind == "fixed_deposit" and self.deposit.instalment is not None:
+            raise ValueError("a fixed deposit has no instalment")
+        return self
 
 
 class HoldingUpdate(BaseModel):
@@ -81,6 +128,40 @@ class DocumentRead(BaseModel):
     created_at: datetime
 
 
+class EventRead(BaseModel):
+    id: uuid.UUID
+    kind: str
+    due_date: date
+    expected: Decimal
+    status: str
+    amount: Decimal | None = None
+    tds: Decimal | None = None
+    transaction_id: uuid.UUID | None = None
+    last_error: str | None = None
+    # waiting and past its due date
+    overdue: bool = False
+
+
+class DepositRead(BaseModel):
+    deposit_ref: str | None
+    start_date: date | None
+    maturity_date: date | None
+    schedule_from: date | None
+    rate: Decimal | None
+    compounding: str | None
+    interest_mode: str | None
+    instalment: Decimal | None
+    pay_account_id: uuid.UUID | None
+    # principal plus confirmed interest, minus what was paid out: what the ledger account holds
+    book_balance: Decimal
+    principal: Decimal
+    closed_on: date | None
+    renewed_from_id: uuid.UUID | None
+    next_event: EventRead | None = None
+    # waiting interest or maturity events that are due today or earlier
+    waiting_to_confirm: int = 0
+
+
 class HoldingRead(BaseModel):
     id: uuid.UUID
     name: str
@@ -104,12 +185,14 @@ class HoldingRead(BaseModel):
     depreciation_rate: Decimal | None = None
     nominee_name: str | None = None
     price_source: str | None = None
+    deposit: DepositRead | None = None
 
 
 class HoldingDetail(HoldingRead):
     trades: list[TradeRead]
     prices: list[PriceRead]
     documents: list[DocumentRead] = []
+    events: list[EventRead] = []
 
 
 class HistoryPoint(BaseModel):
