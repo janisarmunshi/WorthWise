@@ -18,12 +18,12 @@ from app.models.enums import AccountType, NormalBalance, TransactionStatus
 from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.project import Project
 from app.schemas.holding import (
-    DepositRead, DocumentRead, EventRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
+    CloseIn, ConfirmIn, DepositRead, DocumentRead, EventRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
     Portfolio, PortfolioHistory, PriceIn, PriceRead, TradeIn, TradeRead,
 )
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services.account_codes import next_child_code
-from app.services.deposit_posting import figures, open_deposit
+from app.services.deposit_posting import close_deposit, confirm_event, figures, open_deposit, skip_event, trade_order
 from app.services.deposits import accrued
 from app.services.currencies import assert_known_currency, household_currency
 from app.services.portfolio import (
@@ -70,7 +70,7 @@ async def _get(ctx: RequestContext, holding_id: uuid.UUID) -> Holding:
 
 
 async def _trades(ctx: RequestContext, holding: Holding) -> list[HoldingTrade]:
-    return list((await ctx.db.execute(select(HoldingTrade).where(HoldingTrade.holding_id == holding.id).order_by(HoldingTrade.on, HoldingTrade.created_at))).scalars())
+    return list((await ctx.db.execute(select(HoldingTrade).where(HoldingTrade.holding_id == holding.id).order_by(HoldingTrade.on, HoldingTrade.created_at, HoldingTrade.kind == "sell"))).scalars())
 
 
 async def _prices(ctx: RequestContext, holding: Holding) -> list[HoldingPrice]:
@@ -227,7 +227,7 @@ async def _detail(ctx: RequestContext, h: Holding) -> HoldingDetail:
     base = _summary(h, trades, prices, _today(), events)
     gains: dict[uuid.UUID, Decimal] = {}
     state = State()
-    for t in sorted(trades, key=lambda x: (x.on, x.created_at)):
+    for t in sorted(trades, key=trade_order):
         r = apply(state, Trade(t.on, t.kind, Decimal(t.units), Decimal(t.amount)))
         if r is not None:
             gains[t.id] = r.gain
@@ -297,6 +297,39 @@ async def add_trade(holding_id: uuid.UUID, payload: TradeIn, ctx: RequestContext
         txn_id = made.id
     ctx.db.add(HoldingTrade(household_id=ctx.household_id, holding_id=h.id, on=payload.on, kind=kind, units=payload.units, amount=payload.amount, note=payload.note, transaction_id=txn_id))
     await ctx.db.flush()
+    return await _detail(ctx, h)
+
+
+async def _deposit_for_write(ctx: RequestContext, holding_id: uuid.UUID) -> Holding:
+    h = await _get(ctx, holding_id)
+    ctx.require_project_write(h.project_id)
+    if not ctx.sees_full_amounts(h.project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="investments need access to the full amounts of the project")
+    if not h.is_deposit:
+        raise _422("this holding has no deposit schedule")
+    return h
+
+
+@router.post("/holdings/{holding_id}/events/{event_id}/confirm", response_model=HoldingDetail)
+async def confirm_deposit_event(holding_id: uuid.UUID, event_id: uuid.UUID, payload: ConfirmIn, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
+    """Post the interest or the maturity as the bank actually paid it."""
+    h = await _deposit_for_write(ctx, holding_id)
+    await confirm_event(ctx, h, event_id, payload, _today())
+    return await _detail(ctx, h)
+
+
+@router.post("/holdings/{holding_id}/events/{event_id}/skip", response_model=HoldingDetail)
+async def skip_deposit_event(holding_id: uuid.UUID, event_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
+    h = await _deposit_for_write(ctx, holding_id)
+    await skip_event(ctx, h, event_id, _today())
+    return await _detail(ctx, h)
+
+
+@router.post("/holdings/{holding_id}/close", response_model=HoldingDetail)
+async def close_deposit_early(holding_id: uuid.UUID, payload: CloseIn, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
+    """Close a deposit before it matures, at what the bank paid."""
+    h = await _deposit_for_write(ctx, holding_id)
+    await close_deposit(ctx, h, payload, _today())
     return await _detail(ctx, h)
 
 

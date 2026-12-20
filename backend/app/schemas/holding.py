@@ -45,6 +45,35 @@ class DepositIn(BaseModel):
         return self
 
 
+class ConfirmIn(BaseModel):
+    """What the bank actually paid for a round of interest or the maturity."""
+
+    # defaults to the event's due date
+    on: date | None = None
+    # what reached the deposit or the bank, after TDS
+    amount: Decimal = Field(ge=0, max_digits=20, decimal_places=2)
+    tds: Decimal = Field(default=Decimal(0), ge=0, max_digits=20, decimal_places=2)
+    # maturity and closing: where the money goes (the deposit's pay account when blank), and how much
+    # of it goes into a new deposit on `new_terms` (whose amount, start date and pay account are ignored)
+    pay_account_id: uuid.UUID | None = None
+    renew: Decimal = Field(default=Decimal(0), ge=0, max_digits=20, decimal_places=2)
+    new_terms: DepositIn | None = None
+
+    @model_validator(mode="after")
+    def _check_renewal(self) -> "ConfirmIn":
+        if self.renew > self.amount:
+            raise ValueError("you can renew at most what the bank paid")
+        if self.renew > 0 and self.new_terms is None:
+            raise ValueError("give the renewed deposit's rate, term and interest mode")
+        return self
+
+
+class CloseIn(ConfirmIn):
+    """Closing a deposit before it matures."""
+
+    on: date
+
+
 class HoldingIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     kind: Kind

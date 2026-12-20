@@ -215,3 +215,300 @@ async def test_rebuild_keeps_an_earlier_waiting_instalment(env, monkeypatch):
     rows = (await client.get(f"{API}/holdings/{h['id']}", headers=own)).json()["events"]
     kept = [e for e in rows if e["kind"] == "instalment" and e["due_date"] == "2026-02-01"]
     assert len(kept) == 1 and kept[0]["status"] == "waiting" and kept[0]["last_error"] == "account closed"
+
+
+# ---- confirming interest and maturity, closing early, renewing ----
+
+INCOME = "Dividends and interest"
+TDS = "Tax deducted (claimable)"
+
+
+async def _detail(client, own, h):
+    return (await client.get(f"{API}/holdings/{h['id']}", headers=own)).json()
+
+
+async def _events(client, own, h, kind=None, status="waiting"):
+    return [e for e in (await _detail(client, own, h))["events"] if (kind is None or e["kind"] == kind) and (status is None or e["status"] == status)]
+
+
+async def _confirm(client, own, h, ev, **body):
+    return await client.post(f"{API}/holdings/{h['id']}/events/{ev['id']}/confirm", json=body, headers=own)
+
+
+async def _txns(client, own):
+    return (await client.get(f"{API}/transactions", headers=own)).json()
+
+
+async def _txn(client, own, description):
+    found = [t for t in await _txns(client, own) if t["description"] == description]
+    assert len(found) == 1, [t["description"] for t in await _txns(client, own)]
+    return found[0]
+
+
+async def _lines(client, own, txn):
+    """{(account name, direction): amount} for a transaction, plus a check that it balances."""
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    debit = sum(D(ln["amount"]) for ln in txn["lines"] if ln["direction"] == "debit")
+    credit = sum(D(ln["amount"]) for ln in txn["lines"] if ln["direction"] == "credit")
+    assert debit == credit
+    return {(accounts[ln["account_id"]]["name"], ln["direction"]): D(ln["amount"]) for ln in txn["lines"]}
+
+
+async def _books_agree(client, own, h):
+    """The deposit's ledger account holds exactly the card's book balance."""
+    detail = await _detail(client, own, h)
+    assert await _balance(client, own, h["account_id"]) == D(detail["deposit"]["book_balance"])
+    return detail
+
+
+async def _no_realised_lines(client, own):
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    gains = {i for i, a in accounts.items() if a["name"] == "Realised gains and losses"}
+    assert not [ln for t in await _txns(client, own) for ln in t["lines"] if ln["account_id"] in gains]
+
+
+async def _confirm_quarters(client, own, h):
+    for _ in range(3):
+        ev = (await _events(client, own, h, "interest"))[0]
+        r = await _confirm(client, own, h, ev, amount=ev["expected"])
+        assert r.status_code == 200, r.text
+        await _books_agree(client, own, h)
+
+
+async def test_confirming_kept_interest_posts_net_tds_and_gross_income(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    q1 = (await _events(client, own, h, "interest"))[0]
+    r = await _confirm(client, own, h, q1, amount="1620", tds="180")
+    assert r.status_code == 200, r.text
+    txn = await _txn(client, own, "Interest: SBI FD")
+    assert txn["date"] == "2026-04-01"
+    assert await _lines(client, own, txn) == {(INCOME, "credit"): D("1800.00"), ("SBI FD", "debit"): D("1620"), (TDS, "debit"): D("180")}
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    tds = next(a for a in accounts.values() if a["name"] == TDS)
+    assert accounts[tds["parent_account_id"]]["code"] == "1300" and D(tds["current_balance"]) == 180
+    detail = await _books_agree(client, own, h)
+    assert await _balance(client, own, h["account_id"]) == D("101620")
+    done = next(e for e in detail["events"] if e["id"] == q1["id"])
+    assert done["status"] == "confirmed" and D(done["amount"]) == 1620 and D(done["tds"]) == 180 and done["transaction_id"] == txn["id"]
+    nxt = (await _events(client, own, h, "interest"))[0]
+    assert nxt["due_date"] == "2026-07-01" and D(nxt["expected"]) == D("1829.16")
+    assert [(t["kind"], D(t["amount"])) for t in detail["trades"]][0] == ("interest", D("1620"))
+
+
+async def test_confirming_late_still_plans_from_the_new_balance(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 20))
+    h = await _deposit(client, own, b)
+    q1 = (await _events(client, own, h, "interest"))[0]
+    r = await _confirm(client, own, h, q1, amount="1620", tds="180", on="2026-04-10")
+    assert r.status_code == 200, r.text
+    assert (await _txn(client, own, "Interest: SBI FD"))["date"] == "2026-04-10"
+    nxt = (await _events(client, own, h, "interest"))[0]
+    assert nxt["due_date"] == "2026-07-01" and D(nxt["expected"]) == D("1829.16")
+
+
+async def test_paid_out_interest_goes_to_the_bank(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b, deposit={"interest_mode": "paid_quarterly"})
+    cash_before = await _balance(client, own, b["cash"])
+    q1 = (await _events(client, own, h, "interest"))[0]
+    assert (await _confirm(client, own, h, q1, amount="1800")).status_code == 200
+    txn = await _txn(client, own, "Interest: SBI FD")
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    assert await _lines(client, own, txn) == {(accounts[b["cash"]]["name"], "debit"): D("1800"), (INCOME, "credit"): D("1800")}
+    assert await _balance(client, own, b["cash"]) == cash_before + 1800
+    detail = await _books_agree(client, own, h)
+    assert await _balance(client, own, h["account_id"]) == 100000
+    assert detail["trades"][0]["kind"] == "dividend" and D(detail["trades"][0]["amount"]) == 1800
+
+
+async def test_an_event_confirms_once(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    q1 = (await _events(client, own, h, "interest"))[0]
+    assert (await _confirm(client, own, h, q1, amount="1800")).status_code == 200
+    count = len(await _txns(client, own))
+    r = await _confirm(client, own, h, q1, amount="1800")
+    assert r.status_code == 409 and "already confirmed" in r.json()["detail"]
+    assert len(await _txns(client, own)) == count
+    await _books_agree(client, own, h)
+
+
+async def test_confirm_validates_amounts(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    q1, q2 = (await _events(client, own, h, "interest"))[:2]
+    count = len(await _txns(client, own))
+    assert (await _confirm(client, own, h, q1, amount="-1")).status_code == 422
+    assert (await _confirm(client, own, h, q1, amount="1800", tds="-1")).status_code == 422
+    r = await _confirm(client, own, h, q2, amount="1800")
+    assert r.status_code == 409 and "earlier" in r.json()["detail"]
+    rd = await _deposit(client, own, b, name="RD", kind="recurring_deposit", deposit={"amount": "1000", "instalment": "1000"})
+    inst = (await _events(client, own, rd, "instalment"))[0]
+    assert (await _confirm(client, own, rd, inst, amount="1000")).status_code == 409
+    unknown = {"id": str(uuid.uuid4())}
+    assert (await _confirm(client, own, h, unknown, amount="1800")).status_code == 404
+    assert len(await _txns(client, own)) == count + 1  # only the RD's opening
+
+
+async def test_maturity_books_the_difference_as_interest_and_pays_out(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2027, 1, 5))
+    h = await _deposit(client, own, b)
+    await _confirm_quarters(client, own, h)
+    assert D((await _detail(client, own, h))["deposit"]["book_balance"]) == D("105497.78")
+    cash_before = await _balance(client, own, b["cash"])
+    mat = (await _events(client, own, h, "maturity"))[0]
+    r = await _confirm(client, own, h, mat, amount="107000", tds="300", pay_account_id=b["cash"])
+    assert r.status_code == 200, r.text
+    interest = [t for t in await _txns(client, own) if t["description"] == "Interest: SBI FD" and t["date"] == "2027-01-01"]
+    assert len(interest) == 1
+    assert await _lines(client, own, interest[0]) == {(INCOME, "credit"): D("1802.22"), ("SBI FD", "debit"): D("1502.22"), (TDS, "debit"): D("300")}
+    closing = await _txn(client, own, "Matured: SBI FD")
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    assert await _lines(client, own, closing) == {(accounts[b["cash"]]["name"], "debit"): D("107000"), ("SBI FD", "credit"): D("107000")}
+    assert await _balance(client, own, b["cash"]) == cash_before + 107000
+    detail = await _books_agree(client, own, h)
+    assert await _balance(client, own, h["account_id"]) == 0
+    assert D(detail["realised"]) == 0 and detail["deposit"]["closed_on"] == "2027-01-01"
+    assert not [e for e in detail["events"] if e["status"] == "waiting"]
+    done = next(e for e in detail["events"] if e["kind"] == "maturity")
+    assert done["status"] == "confirmed" and done["transaction_id"] == closing["id"]
+    assert detail["trades"][0]["kind"] == "sell" and D(detail["trades"][0]["gain"]) == 0
+    await _no_realised_lines(client, own)
+
+
+async def test_early_close_with_a_penalty_books_negative_interest(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 3, 1))
+    h = await _deposit(client, own, b)
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-03-01", "amount": "99500", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 200, r.text
+    assert await _lines(client, own, await _txn(client, own, "Interest: SBI FD")) == {(INCOME, "debit"): D("500"), ("SBI FD", "credit"): D("500")}
+    closing = await _txn(client, own, "Closed early: SBI FD")
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    assert await _lines(client, own, closing) == {(accounts[b["cash"]]["name"], "debit"): D("99500"), ("SBI FD", "credit"): D("99500")}
+    detail = await _books_agree(client, own, h)
+    assert await _balance(client, own, h["account_id"]) == 0 and D(detail["realised"]) == 0
+    assert detail["deposit"]["closed_on"] == "2026-03-01"
+    assert {e["status"] for e in detail["events"]} == {"skipped"}
+    await _no_realised_lines(client, own)
+
+
+async def test_partial_renewal_makes_a_new_deposit_from_the_same_entry(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2027, 1, 5))
+    h = await _deposit(client, own, b)
+    await _confirm_quarters(client, own, h)
+    mat = (await _events(client, own, h, "maturity"))[0]
+    terms = {"start_date": "2027-01-01", "maturity_date": "2028-01-01", "rate": "7.5", "amount": "100000", "pay_account_id": b["cash"]}
+    r = await _confirm(client, own, h, mat, amount="107396.74", pay_account_id=b["cash"], renew="100000", new_terms=terms)
+    assert r.status_code == 200, r.text
+    closing = await _txn(client, own, "Matured: SBI FD")
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    assert await _lines(client, own, closing) == {
+        (accounts[b["cash"]]["name"], "debit"): D("7396.74"), ("SBI FD (renewed)", "debit"): D("100000"), ("SBI FD", "credit"): D("107396.74")}
+    new = next(x for x in (await client.get(f"{API}/holdings", headers=own)).json() if x["deposit"] and x["deposit"]["renewed_from_id"] == h["id"])
+    assert new["name"] == "SBI FD (renewed)" and new["project_id"] == h["project_id"] and new["currency"] == h["currency"]
+    nd = await _books_agree(client, own, new)
+    assert D(nd["deposit"]["book_balance"]) == 100000 and nd["deposit"]["start_date"] == "2027-01-01" and D(nd["deposit"]["rate"]) == D("7.5")
+    assert nd["events"] and all(e["status"] == "waiting" for e in nd["events"]) and nd["events"][-1]["kind"] == "maturity"
+    assert [(t["kind"], D(t["amount"]), t["transaction_id"]) for t in nd["trades"]] == [("buy", D("100000"), closing["id"])]
+    await _books_agree(client, own, h)
+    assert await _balance(client, own, h["account_id"]) == 0
+    await _no_realised_lines(client, own)
+
+
+async def test_renewal_terms_are_checked(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 3, 1))
+    h = await _deposit(client, own, b)
+    count = len(await _txns(client, own))
+
+    async def close(**body):
+        return await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-03-01", "amount": "100000", "pay_account_id": b["cash"], **body}, headers=own)
+
+    assert (await close(renew="100001")).status_code == 422  # more than paid
+    assert (await close(renew="5000")).status_code == 422  # no new terms
+    terms = {"start_date": "2026-03-01", "maturity_date": "2026-02-01", "rate": "7.5", "amount": "5000", "pay_account_id": b["cash"]}
+    assert (await close(renew="5000", new_terms=terms)).status_code == 422  # matures before it starts
+    assert (await close(on="2025-12-31")).status_code == 422  # before the opening
+    assert len(await _txns(client, own)) == count
+    assert (await _detail(client, own, h))["deposit"]["closed_on"] is None
+
+
+async def test_skipping_events(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    q1 = (await _events(client, own, h, "interest"))[0]
+    mat = (await _events(client, own, h, "maturity"))[0]
+    count = len(await _txns(client, own))
+    assert (await client.post(f"{API}/holdings/{h['id']}/events/{mat['id']}/skip", headers=own)).status_code == 409
+    r = await client.post(f"{API}/holdings/{h['id']}/events/{q1['id']}/skip", headers=own)
+    assert r.status_code == 200, r.text
+    assert next(e for e in r.json()["events"] if e["id"] == q1["id"])["status"] == "skipped"
+    assert (await client.post(f"{API}/holdings/{h['id']}/events/{q1['id']}/skip", headers=own)).status_code == 409
+    assert len(await _txns(client, own)) == count
+    nxt = (await _events(client, own, h, "interest"))[0]
+    assert nxt["due_date"] == "2026-07-01" and D(nxt["expected"]) == D("1800.00")
+
+
+async def test_closed_deposit_refuses_confirm_skip_and_close(env, monkeypatch):
+    client, sysdb, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 3, 1))
+    h = await _deposit(client, own, b)
+    q1 = (await _events(client, own, h, "interest"))[0]
+    body = {"on": "2026-03-01", "amount": "99500", "pay_account_id": b["cash"]}
+    assert (await client.post(f"{API}/holdings/{h['id']}/close", json=body, headers=own)).status_code == 200
+    count = len(await _txns(client, own))
+    # put one event back to waiting, so the refusal is for the closed deposit and not the event
+    async with sysdb() as s:
+        await s.execute(text("UPDATE deposit_event SET status = 'waiting' WHERE id = CAST(:i AS uuid)"), {"i": q1["id"]})
+        await s.commit()
+    r = await _confirm(client, own, h, q1, amount="1800")
+    assert r.status_code == 409 and "closed" in r.json()["detail"]
+    r = await client.post(f"{API}/holdings/{h['id']}/events/{q1['id']}/skip", headers=own)
+    assert r.status_code == 409 and "closed" in r.json()["detail"]
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json=body, headers=own)
+    assert r.status_code == 409 and "closed" in r.json()["detail"]
+    assert len(await _txns(client, own)) == count
+
+
+async def test_confirming_needs_full_amounts(env, monkeypatch):
+    client, sysdb, _ = env
+    own, org, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    q1 = (await _events(client, own, h, "interest"))[0]
+    sub = f"dep-editor-{uuid.uuid4().hex[:6]}"
+    ed = auth(signed(sub, org_id=org, org_role="editor", permissions=["transaction.create", "report.view"]))
+    assert (await client.get(f"{API}/holdings", headers=ed)).status_code == 200
+    async with sysdb() as s:
+        await s.execute(text(
+            "INSERT INTO member_project_access (id, member_id, project_id, access_level) "
+            "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'editor' FROM household_member m "
+            "JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = :s"), {"p": b["project"], "s": sub})
+        await s.commit()
+    count = len(await _txns(client, own))
+    assert (await _confirm(client, ed, h, q1, amount="1800")).status_code == 403
+    assert (await client.post(f"{API}/holdings/{h['id']}/events/{q1['id']}/skip", headers=ed)).status_code == 403
+    assert (await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-04-02", "amount": "100000", "pay_account_id": b["cash"]}, headers=ed)).status_code == 403
+    assert len(await _txns(client, own)) == count
+
+
+async def test_closing_where_tds_alone_explains_the_gap(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 3, 1))
+    h = await _deposit(client, own, b)
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-03-01", "amount": "99000", "tds": "1000", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 200, r.text
+    assert await _lines(client, own, await _txn(client, own, "Interest: SBI FD")) == {(TDS, "debit"): D("1000"), ("SBI FD", "credit"): D("1000")}
+    accounts = {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    assert await _lines(client, own, await _txn(client, own, "Closed early: SBI FD")) == {(accounts[b["cash"]]["name"], "debit"): D("99000"), ("SBI FD", "credit"): D("99000")}
+    detail = await _books_agree(client, own, h)
+    assert await _balance(client, own, h["account_id"]) == 0 and D(detail["realised"]) == 0

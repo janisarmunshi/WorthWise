@@ -18,6 +18,8 @@ UNIT = Decimal("0.00000001")
 
 BUY, SELL, DIVIDEND, BONUS, INTEREST = "buy", "sell", "dividend", "bonus", "interest"
 TRADE_TYPES = (BUY, SELL, DIVIDEND, BONUS, INTEREST)
+# the order trades of one day replay in: a deposit's interest lands before the closing sale that takes it all out
+SAME_DAY = (BUY, INTEREST, SELL, DIVIDEND, BONUS)
 
 
 def money(v: Decimal) -> Decimal:
@@ -141,7 +143,7 @@ def apply(state: State, t: Trade) -> Realised | None:
 
 def replay(trades: list[Trade]) -> State:
     state = State()
-    for t in sorted(trades, key=lambda x: (x.on, TRADE_TYPES.index(x.kind) if x.kind in TRADE_TYPES else 9)):
+    for t in sorted(trades, key=lambda x: (x.on, SAME_DAY.index(x.kind) if x.kind in SAME_DAY else 9)):
         apply(state, t)
     return state
 
