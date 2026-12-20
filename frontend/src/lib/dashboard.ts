@@ -195,3 +195,6 @@ export function projectValues(report: ReportData | undefined): { key: string; la
     .map((s) => ({ key: s.key, label: s.label, value: text(units(s.points[s.points.length - 1].net_worth)) }))
     .sort((a, b) => (units(b.value) > units(a.value) ? 1 : units(b.value) < units(a.value) ? -1 : 0))
 }
+
+/** Items that wait as drafts for you to enter the amount; deposit estimates are confirmed on the deposit instead. */
+export const draftsToEnter = (items: Upcoming[]): number => items.filter((u) => u.mode === 'draft' && !u.estimate).length

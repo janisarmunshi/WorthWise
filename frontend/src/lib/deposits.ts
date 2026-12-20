@@ -68,3 +68,10 @@ export function toDepositIn(kind: HoldingKind, f: DepositDraft): DepositIn {
     running: f.running,
   }
 }
+
+/** Only a waiting interest or maturity is an estimate; an instalment is a fixed amount. */
+export const showsEstimate = (e: { kind: string; status: string }): boolean => e.status === 'waiting' && e.kind !== 'instalment'
+
+/** TDS may be left empty (nothing deducted); anything typed must be an amount. */
+export const tdsProblem = (text: string): string | null =>
+  text.trim() === '' || normalizeAmount(text) !== null ? null : 'Enter TDS as an amount, or leave it empty'

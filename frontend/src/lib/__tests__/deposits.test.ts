@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { depositUpcoming, eventTitle, isDepositKind, validateDeposit, type DepositForm } from '@/lib/deposits'
+import { depositUpcoming, eventTitle, isDepositKind, showsEstimate, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
 import type { DepositUpcoming } from '@/lib/api'
 
 const item = (over: Partial<DepositUpcoming> = {}): DepositUpcoming => ({
@@ -63,5 +63,28 @@ describe('validateDeposit', () => {
     expect(validateDeposit('fixed_deposit', { ...ok, payAccountId: '' })).toBe('Choose the account the money comes from')
     expect(validateDeposit('fixed_deposit', { ...ok, payAccountId: '', running: true })).toBeNull()
     expect(validateDeposit('recurring_deposit', { ...ok, instalment: '5000', payAccountId: '', running: true })).toBe('Choose the account the money comes from')
+  })
+})
+
+describe('showsEstimate', () => {
+  it('is true only for waiting interest and maturity', () => {
+    expect(showsEstimate({ kind: 'interest', status: 'waiting' })).toBe(true)
+    expect(showsEstimate({ kind: 'maturity', status: 'waiting' })).toBe(true)
+    expect(showsEstimate({ kind: 'instalment', status: 'waiting' })).toBe(false)
+    expect(showsEstimate({ kind: 'interest', status: 'skipped' })).toBe(false)
+    expect(showsEstimate({ kind: 'interest', status: 'confirmed' })).toBe(false)
+  })
+})
+
+describe('tdsProblem', () => {
+  it('accepts empty and valid amounts', () => {
+    expect(tdsProblem('')).toBeNull()
+    expect(tdsProblem('  ')).toBeNull()
+    expect(tdsProblem('125.50')).toBeNull()
+  })
+  it('blocks anything else', () => {
+    expect(tdsProblem('abc')).toBe('Enter TDS as an amount, or leave it empty')
+    expect(tdsProblem('12x')).toBe('Enter TDS as an amount, or leave it empty')
+    expect(tdsProblem('-5')).toBe('Enter TDS as an amount, or leave it empty')
   })
 })

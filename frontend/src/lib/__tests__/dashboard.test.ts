@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { budgetFlags, cashAccounts, cell, loanUpcoming, upcoming } from '@/lib/dashboard'
+import { budgetFlags, cashAccounts, cell, loanUpcoming, upcoming, draftsToEnter } from '@/lib/dashboard'
+import type { Upcoming } from '@/lib/dashboard'
 import type { Account, Budget, RecurringEntry, ReportData } from '@/lib/api'
 
 const acct = (over: Partial<Account>): Account => ({
@@ -84,5 +85,12 @@ describe('loanUpcoming', () => {
     expect(loanUpcoming([loan({ next_due: '2027-03-01' })], '2026-12-06')).toEqual([])
     expect(loanUpcoming([loan({ active: false }), loan({ next_due: null })], '2026-12-06')).toEqual([])
     expect(loanUpcoming([loan({ next_due: '2026-12-01' })], '2026-12-06')[0].overdue).toBe(true)
+  })
+})
+
+describe('draftsToEnter', () => {
+  const u = (over: Partial<Upcoming>): Upcoming => ({ id: 'x', name: 'n', date: '2026-12-31', amount: null, currency: 'INR', mode: 'post', overdue: false, ...over })
+  it('counts drafts you enter an amount for, not deposit estimates', () => {
+    expect(draftsToEnter([u({ mode: 'draft' }), u({ mode: 'draft', estimate: true }), u({ mode: 'post' })])).toBe(1)
   })
 })

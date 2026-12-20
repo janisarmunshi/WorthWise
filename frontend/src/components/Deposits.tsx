@@ -4,7 +4,7 @@ import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { eventTitle, validateDeposit, type DepositDraft } from '@/lib/deposits'
+import { eventTitle, showsEstimate, tdsProblem, validateDeposit, type DepositDraft } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
 const primary = 'px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -108,6 +108,7 @@ function PayoutForm({ holding, accounts, title, intro, event, early, submitLabel
   const renewing = maturity && !!renewAmt && toUnits(renewAmt) > 0n
   const problem =
     !on ? 'Choose the date'
+    : tdsProblem(tds) ? tdsProblem(tds)
     : amt === null ? 'Enter what the bank paid'
     : maturity && !payId ? 'Choose the account the money goes into'
     : renewing && toUnits(renewAmt!) > toUnits(amt) ? 'You can renew at most what the bank paid'
@@ -117,7 +118,7 @@ function PayoutForm({ holding, accounts, title, intro, event, early, submitLabel
   const send = useMutation({
     mutationFn: () => {
       const body: DepositConfirm = {
-        on, amount: amt ?? '0', tds: normalizeAmount(tds) ?? '0',
+        on, amount: amt ?? '0', tds: normalizeAmount(tds) || '0',
         ...(maturity ? { pay_account_id: payId } : {}),
         ...(renewing ? {
           renew: renewAmt!,
@@ -235,7 +236,7 @@ export function DepositPanel({ d, accounts, canRecord, onChanged, onError }: { d
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <p className="text-sm">
               <span className="text-slate-500 text-xs mr-2">{next.due_date}</span>{eventTitle(next)}{' '}
-              {!canConfirm(next) && <span className={next.kind === 'interest' ? 'text-gain' : ''}>≈ {money(next.expected)}</span>}
+              {!canConfirm(next) && <span className={next.kind === 'interest' ? 'text-gain' : ''}>{showsEstimate(next) ? '≈ ' : ''}{money(next.expected)}</span>}
             </p>
             {canConfirm(next) && <button type="button" className={primary} onClick={() => setConfirming(next)}>{next.kind === 'maturity' ? 'Confirm maturity' : 'Confirm interest'}</button>}
           </div>
@@ -255,8 +256,9 @@ export function DepositPanel({ d, accounts, canRecord, onChanged, onError }: { d
               <span className="flex items-center gap-2">
                 {e.status === 'confirmed' && e.amount !== null
                   ? <span className={`font-mono ${e.kind === 'interest' ? 'text-gain' : ''}`}>{money(e.amount)}</span>
-                  : <span className={`font-mono ${e.kind === 'interest' ? 'text-gain' : ''}`}>≈ {money(e.expected)}</span>}
-                {canConfirm(e) && e !== next && <button type="button" className="px-3 min-h-[44px] text-emerald-700 hover:text-emerald-900" onClick={() => setConfirming(e)}>Confirm</button>}
+                  : e.status === 'skipped' ? null
+                  : <span className={`font-mono ${e.kind === 'interest' ? 'text-gain' : ''}`}>{showsEstimate(e) ? '≈ ' : ''}{money(e.expected)}</span>}
+                {canConfirm(e) && e.id !== next?.id && <button type="button" className="px-3 min-h-[44px] text-emerald-700 hover:text-emerald-900" onClick={() => setConfirming(e)}>Confirm</button>}
                 {canRecord && !closed && e.status === 'waiting' && e.kind !== 'maturity' && (
                   <button type="button" className="px-3 min-h-[44px] text-slate-600 hover:text-slate-900 disabled:opacity-50" disabled={skip.isPending} aria-label={`Skip ${eventTitle(e)} on ${e.due_date}`}
                     onClick={() => { if (window.confirm(`Skip ${eventTitle(e).toLowerCase()} on ${e.due_date}? Nothing is posted for it.`)) skip.mutate(e.id) }}>Skip</button>
