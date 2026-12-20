@@ -74,6 +74,18 @@ async def test_csv_and_excel_have_header_numbers_and_escaped_text(env):
             assert any(r and r[0].strip() == f"'{EVIL}" for r in rows if r)
 
 
+async def test_csv_and_xlsx_heads_name_each_part(env):
+    client, _, _ = env
+    own, _ = await _setup(client)
+    wanted = ["Total (USD): Primary", "Total (USD): Secondary", "Total (USD): Total"]
+    rows = list(csv.reader(io.StringIO((await _export(client, own, "profit-loss", "csv")).text)))
+    head = next(r for r in rows if r and r[0] == "Item")
+    assert head[1:] == wanted
+    cells = _sheet(await _export(client, own, "profit-loss", "xlsx"))
+    head = next(r for r in cells if r[0] == "Item")
+    assert list(head[1:4]) == wanted
+
+
 async def test_restricted_export_shows_primary_amounts_only(env):
     client, _, _ = env
     own, org = await _setup(client)
@@ -81,7 +93,7 @@ async def test_restricted_export_shows_primary_amounts_only(env):
     for name in ("trial-balance", "profit-loss", "balance-sheet", "cash-flow-statement",
                  "net-worth", "analysis"):
         text = (await _export(client, admin, name, "csv")).text
-        assert "Some amounts are hidden from you" in text, name
+        assert "hidden from you" not in text and "Note," not in text, name
         assert "500.00" not in text and "512.50" not in text, name
         assert "312.50" in text, name
         cells = _sheet(await _export(client, admin, name, "xlsx"))
