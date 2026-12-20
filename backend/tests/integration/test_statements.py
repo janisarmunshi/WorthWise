@@ -171,7 +171,7 @@ async def test_missing_rate_shows_no_figures_until_added(env):
     assert rep["complete"] and value(rep, "total:asset") == -70
 
 
-async def test_restricted_member_and_primary_only_see_primary_amounts(env):
+async def test_restricted_member_sees_primary_amounts_and_balanced(env):
     client, _, _ = env
     own, org = await make_org(client, currency="USD")
     b = await book(client, own)
@@ -193,13 +193,12 @@ async def test_restricted_member_and_primary_only_see_primary_amounts(env):
     ):
         full = await report(client, own, name)
         hidden = await report(client, admin, name)
-        shown = await report(client, own, name, primary_only=True)
         assert full["restricted"] is False
-        assert hidden["restricted"] is True and shown["restricted"] is True
+        assert hidden["restricted"] is True
         assert abs(value(full, key, column)) == 500, name
         assert abs(value(hidden, key, column)) == 300, name
-        assert value(shown, key, column) == value(hidden, key, column)
-        assert hidden["balanced"] is None
+        if name in ("trial-balance", "balance-sheet"):
+            assert hidden["balanced"] is True, name
         assert "500" not in str([r["values"] for r in hidden["rows"]]), name
     net_worth = await report(client, admin, "net-worth")
     assert D(net_worth["series"][0]["points"][-1]["assets"]) == -300

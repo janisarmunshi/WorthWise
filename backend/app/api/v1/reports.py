@@ -44,7 +44,6 @@ def report_params(
     columns: str = Query(default="total", pattern="^(total|month|quarter|year|project)$"),
     depth: int | None = Query(default=None, ge=1, le=10),
     show_zero: bool = Query(default=False),
-    primary_only: bool = Query(default=False),
 ) -> ReportParams:
     return ReportParams(
         date_to=date_to,
@@ -56,7 +55,6 @@ def report_params(
         columns=columns,
         depth=depth,
         show_zero=show_zero,
-        primary_only=primary_only,
     )
 
 
@@ -139,7 +137,7 @@ async def revaluation_report(
     params = ReportParams(
         date_to=date_to, date_from=None, project_ids=project_ids,
         currency_view="other" if currency else "mine", currency=currency, compare="none", columns="total",
-        depth=None, show_zero=False, primary_only=False,
+        depth=None, show_zero=False,
     )
     rc = await _context(ctx, params, "revaluation")
     target, rows = await revaluation.revaluation(rc)
@@ -190,13 +188,12 @@ async def calendar_report(
     project_ids: list[uuid.UUID] | None = Query(default=None),
     currency_view: str = Query(default="mine", pattern="^(project|mine|other)$"),
     currency: str | None = Query(default=None, min_length=3, max_length=3),
-    primary_only: bool = Query(default=False),
     ctx: RequestContext = Depends(require_household),
 ):
     year, mo = (int(part) for part in month.split("-"))
     params = ReportParams(
         date_from=date(year, mo, 1), date_to=month_end(year, mo), project_ids=project_ids,
-        currency_view=currency_view, currency=currency, primary_only=primary_only,
+        currency_view=currency_view, currency=currency,
     )
     rc = await _context(ctx, params)
     if rc.multi is not None:

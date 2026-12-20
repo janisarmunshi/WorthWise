@@ -104,8 +104,6 @@ async def test_restricted_member_sees_primary_amounts_and_no_balances(env):
     assert found["restricted"] and D(found["total"]) == 300
     assert "500" not in str(found["entries"]) + str(found["subtotals"])
     full = await report(client, own, "profit-loss")
-    shown = await entries(client, own, full, "total:expense", primary_only=True)
-    assert D(shown["total"]) == 300
 
     editor = auth(signed("ed", org_id=org, org_role="editor", permissions=("report.view",)))
     await client.get(f"{API}/me", headers=editor)

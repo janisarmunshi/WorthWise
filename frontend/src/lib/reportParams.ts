@@ -18,7 +18,6 @@ export interface ReportFilters {
   currency: string
   depth: number | null
   showZero: boolean
-  primaryOnly: boolean
 }
 
 export const DEFAULT_FILTERS: ReportFilters = {
@@ -33,7 +32,6 @@ export const DEFAULT_FILTERS: ReportFilters = {
   currency: '',
   depth: null,
   showZero: false,
-  primaryOnly: false,
 }
 
 /** What the Show control offers: every project side by side, all combined, or one project. */
@@ -76,7 +74,6 @@ export interface ReportQuery {
   columns: Columns
   depth?: number
   show_zero?: boolean
-  primary_only?: boolean
 }
 
 export function reportQuery(
@@ -104,6 +101,5 @@ export function reportQuery(
   if (f.projects.length) q.project_ids = f.projects
   if (f.depth) q.depth = f.depth
   if (f.showZero) q.show_zero = true
-  if (f.primaryOnly) q.primary_only = true
   return q
 }

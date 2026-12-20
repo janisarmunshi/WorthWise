@@ -8,7 +8,7 @@ A rate the table lacks is never guessed: the method returns ``None`` and remembe
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -18,6 +18,7 @@ from app.services.rates import RateBook
 ZERO = Decimal("0")
 
 Mode = Literal["entered", "project", "convert"]
+Part = Literal["primary", "secondary", "total"]
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,16 @@ class LedgerRow:
     project_rate: Decimal | None
     amount: Decimal
     payee_key: str | None = None
+    #: the secondary share already included in ``amount``
+    secondary: Decimal = ZERO
+
+    def only(self, part: Part) -> LedgerRow:
+        """The row as one part sees it: primary, secondary, or the whole."""
+        if part == "total":
+            return self
+        if part == "primary":
+            return replace(self, amount=self.amount - self.secondary, secondary=ZERO)
+        return replace(self, amount=self.secondary)
 
 
 @dataclass

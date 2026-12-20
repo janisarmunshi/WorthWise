@@ -11,7 +11,6 @@ from app.models.enums import AccountType
 from app.schemas.report import DrillRef, ReportResponse
 from app.services.reporting.columns import fiscal_year_start
 from app.services.reporting.context import Col, ReportContext, clean
-from app.services.reporting.query import ledger_rows
 from app.services.reporting.table import Line, build_response
 from app.services.reporting.tree import build_tree
 from app.services.reporting.values import ZERO
@@ -22,14 +21,7 @@ Amounts = Mapping[uuid.UUID, Decimal]
 
 
 async def _rows(rc: ReportContext, **kwargs):
-    return await ledger_rows(
-        rc.ctx.db,
-        household_id=rc.ctx.household_id,
-        view=rc.view,
-        project_ids=rc.project_ids,
-        date_to=kwargs.pop("date_to", rc.params.date_to),
-        **kwargs,
-    )
+    return await rc.rows(**kwargs)
 
 
 def _ref(col: Col, **kwargs) -> DrillRef:
@@ -165,9 +157,7 @@ async def trial_balance(rc: ReportContext) -> ReportResponse:
         )
     lines.append(Line(key="total", label="Total", kind="total", section="total", values=totals))
 
-    balanced = None
-    if not rc.restricted:
-        balanced = all(abs(d - c) <= TOLERANCE for d, c in totals)
+    balanced = all(abs(d - c) <= TOLERANCE for d, c in totals)
     return build_response(
         rc, "trial-balance", cols, lines,
         subs=(("debit", "Debit"), ("credit", "Credit")), balanced=balanced,
@@ -288,9 +278,7 @@ async def balance_sheet(rc: ReportContext) -> ReportResponse:
     total_equity = [clean(sum(parts, ZERO)) for parts in zip(equity, earlier, current, fx)]
     lines.append(_simple("total:equity", "Total equity", "equity", total_equity, kind="computed"))
 
-    balanced = None
-    if not rc.restricted:
-        balanced = all(abs(e - n) <= TOLERANCE for e, n in zip(total_equity, net_worth))
+    balanced = all(abs(e - n) <= TOLERANCE for e, n in zip(total_equity, net_worth))
     return build_response(rc, "balance-sheet", cols, lines, balanced=balanced)
 
 

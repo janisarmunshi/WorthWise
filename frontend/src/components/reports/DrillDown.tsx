@@ -17,7 +17,6 @@ function params(query: ReportQuery, ref: DrillRef) {
     currency_view: query.currency_view,
     currency: query.currency,
     project_ids: query.project_ids,
-    primary_only: query.primary_only,
   }
   for (const [key, value] of Object.entries(ref)) if (value !== null) out[key] = value
   return out
@@ -69,7 +68,6 @@ function Surplus({
     currency_view: query.currency_view,
     currency: query.currency,
     project_ids: drill.project_id ? [drill.project_id] : query.project_ids,
-    primary_only: query.primary_only,
     columns: 'total',
     compare: 'none',
   }

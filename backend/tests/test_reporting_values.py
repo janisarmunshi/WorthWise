@@ -75,3 +75,11 @@ def test_closing_converts_directly_from_the_transaction_currency():
 def test_negative_amounts_stay_negative():
     c = converted(book(("USD", "INR", "80")))
     assert c.movement(row(amount="-5", currency="USD")) == D("-400")
+
+
+def test_a_row_gives_each_part():
+    r = row("100")
+    r = LedgerRow(**{**r.__dict__, "secondary": D("30")})
+    assert r.only("primary").amount == D("70") and r.only("primary").secondary == 0
+    assert r.only("secondary").amount == D("30")
+    assert r.only("total") is r
