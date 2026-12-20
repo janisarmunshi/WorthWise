@@ -189,7 +189,7 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .landing-passbook { box-shadow: 6px 6px 0 #C9A227; }
 .landing-passbook-row { border-bottom: 1px dashed #B8A88E; }
 .landing-stamp { display: inline-block; border: 2px solid #B3261E; color: #B3261E; transform: rotate(-4deg); padding: 3px 9px; font-size: 0.8rem; font-weight: 700; border-radius: 2px; }
-.landing-stamp-big { font-size: 1rem; padding: 6px 14px; transform: rotate(-8deg); border-width: 3px; max-width: 80%; text-align: center; }
+.landing-stamp-corner { position: absolute; top: 14px; right: 14px; transform: rotate(-3deg); font-size: 0.75rem; padding: 2px 8px; }
 .landing-focus:focus-visible { outline: 3px solid #8A6A12; outline-offset: 2px; }
 .landing-focus-light:focus-visible { outline: 3px solid #C9A227; outline-offset: 2px; }
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }

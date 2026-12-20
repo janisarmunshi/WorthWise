@@ -21,9 +21,16 @@ describe('passbook view', () => {
     expect(page.lines.filter((l) => !l.visible).every((l) => l.shown === 0)).toBe(true)
     expect(page.total).toBe(Math.round(toGhs(12000, 'USD')))
   })
-  it('shows the nominee everything, read only and locked until the wait is over', () => {
+  it('shows the nominee nothing at all before the waiting period ends', () => {
     const page = passbookView(gh, 'nominee')
     expect(page.locked && page.readOnly).toBe(true)
+    expect(page.lines.some((l) => l.visible)).toBe(false)
+    expect(page.total).toBe(0)
+  })
+  it('shows the nominee everything, read only, once the waiting period is over', () => {
+    const page = passbookView(gh, 'nominee', 'GHS', true)
+    expect(page.locked).toBe(false)
+    expect(page.readOnly).toBe(true)
     expect(page.total).toBe(passbookView(gh, 'you').total)
   })
   it('totals in another currency when asked', () => {

@@ -8,7 +8,7 @@ import { TileDemo } from './TileDemo'
 import { PassbookHero } from './PassbookHero'
 import { COUNTRY_SETS, chosenCountry, rememberCountry, type Country } from './countries'
 import { CountrySwitcher } from './CountrySwitcher'
-import { FreeBand, NomineeBlock, SharingBlock, ThreeCards, TrustRow } from './HomeSections'
+import { FamilyFeatures, FreeBand, NomineeBlock, SharingBlock, ThreeCards, TrustRow } from './HomeSections'
 import { NomineePage } from './NomineePage'
 import { BusinessQuote } from './FamilyBusinessPage'
 import { Logo } from '@/components/brand/Logo'
@@ -108,7 +108,8 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
           </section>
         )}
 
-        <FeatureBoard renderDemo={(id) => <TileDemo id={id} />} showStrip={!passbookPage} />
+        {passbookPage && <FamilyFeatures set={set} />}
+        <FeatureBoard renderDemo={(id) => <TileDemo id={id} />} showStrip={!passbookPage} forBusiness={passbookPage} />
 
 
         <section>
@@ -182,8 +183,8 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
                 <a key={a} href={AUDIENCES[a].path} className="landing-focus-light rounded text-[#EFE6D8] hover:underline">{AUDIENCES[a].label}</a>
               ))}
             </p>
-            <p>WorthWise is made by MarketMantra.</p>
-            <p>Sign-in and access control are provided by authYantra, MarketMantra&apos;s identity and access management service.</p>
+            <p>WorthWise is a MarketYantra product.</p>
+            <p>Sign-in and access control are provided by authYantra, MarketYantra&apos;s identity and access management service.</p>
           </div>
           <button onClick={() => void startLogin()} className="landing-focus-light rounded px-1 text-[#EFE6D8] hover:underline">Sign in</button>
         </div>

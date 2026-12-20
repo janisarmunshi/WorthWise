@@ -19,10 +19,12 @@ describe('feature list', () => {
   })
   it('filterFeatures returns nothing for an unused status', () =>
     expect(filterFeatures(FEATURES.filter((f) => f.status !== 'progress'), 'progress')).toEqual([]))
-  it('primary and secondary is built, so nothing is in progress; WhatsApp and the rate feed are planned; dark mode is built', () => {
+  it('primary and secondary is built, so nothing is in progress; WhatsApp reminders and the rate feed are planned; WhatsApp invites, install and dark mode are built', () => {
     expect(find(/Primary and secondary/).map((f) => f.status)).toEqual(['built'])
-    expect(countByStatus(FEATURES)).toMatchObject({ built: 58, progress: 0, planned: 13 })
-    expect(find(/WhatsApp/).map((f) => f.status)).toEqual(['planned'])
+    expect(countByStatus(FEATURES)).toMatchObject({ built: 60, progress: 0, planned: 13 })
+    expect(find(/WhatsApp reminders/).map((f) => f.status)).toEqual(['planned'])
+    expect(find(/invites on WhatsApp/).map((f) => f.status)).toEqual(['built'])
+    expect(find(/Install on your phone/).map((f) => f.status)).toEqual(['built'])
     expect(find(/Exchange rates fetched/).map((f) => f.status)).toEqual(['planned'])
     expect(find(/Dark mode/).map((f) => f.status)).toEqual(['built'])
   })

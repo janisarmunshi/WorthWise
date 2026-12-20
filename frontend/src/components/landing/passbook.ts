@@ -10,15 +10,16 @@ export function convert(amount: number, from: string, to: string): number {
   return (amount / PER_BASE[from]) * PER_BASE[to]
 }
 
-/** What one person sees: you see everything; Mum sees the House Fund, everything else as 0 (as the app
- * shows parts not shared with a member); the nominee sees everything, read only, once the wait is over. */
-export function passbookView(set: CountrySet, viewer: Viewer, currency: string = set.home): PassbookPage {
+/** What one person sees: you see everything; Mum sees the House Fund only (everything else is 0 and is not
+ * listed); the nominee sees nothing until the waiting period is over, then everything, read only. */
+export function passbookView(set: CountrySet, viewer: Viewer, currency: string = set.home, waitOver = false): PassbookPage {
+  const locked = viewer === 'nominee' && !waitOver
   const lines = set.rows.map((r) => {
-    const visible = viewer !== 'mum' || r.scope === 'house'
+    const visible = !locked && (viewer !== 'mum' || r.scope === 'house')
     return { who: r.who, label: r.label, currency: r.currency, amount: r.amount, shown: visible ? r.amount : 0, visible }
   })
   const total = Math.round(lines.reduce((s, l) => s + convert(l.shown, l.currency, currency), 0))
-  return { lines, total, currency, locked: viewer === 'nominee', readOnly: viewer === 'nominee' }
+  return { lines, total, currency, locked, readOnly: viewer === 'nominee' }
 }
 
 const SYMBOLS: Record<string, string> = { GHS: 'GH₵', GBP: '£', USD: '$', NGN: '₦', INR: '₹', EUR: '€', AED: 'AED\u00a0', XOF: 'CFA\u00a0' }
