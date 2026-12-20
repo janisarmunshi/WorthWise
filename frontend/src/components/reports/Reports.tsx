@@ -241,7 +241,7 @@ function Report({ viewKey, label, name, params, organization, projectNames, onDr
         <p className="text-xs">Generated {new Date().toLocaleString()}</p>
       </div>
       <div className="flex items-center gap-3 mb-2 flex-wrap no-print">
-        {report.balanced === true && <span className="text-xs text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">✓ Balanced</span>}
+        {report.balanced === true && <span className="text-xs text-gain bg-emerald-50 px-2 py-0.5 rounded">✓ Balanced</span>}
         {report.balanced === false && <span className="text-xs text-rose-700 bg-rose-50 px-2 py-0.5 rounded">⚠ Out of balance</span>}
         {choices.length > 1 && (
           <label className="text-xs text-slate-500 flex items-center gap-1">

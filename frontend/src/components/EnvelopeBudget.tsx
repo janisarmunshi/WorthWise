@@ -86,7 +86,7 @@ export function EnvelopeBudget() {
           <h2 className="font-semibold">{period}</h2>
           <button onClick={() => setPeriod((p) => shiftPeriod(p, 1))} className="text-slate-400 hover:text-slate-700 px-2">→</button>
         </div>
-        <div className={`text-sm font-semibold px-3 py-1.5 rounded-lg ${toBudget < 0 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+        <div className={`text-sm font-semibold px-3 py-1.5 rounded-lg ${toBudget < 0 ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-gain'}`}>
           To Budget: {formatMoney(toBudget.toFixed(4), null)}
         </div>
       </div>

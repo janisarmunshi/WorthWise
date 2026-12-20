@@ -92,7 +92,7 @@ export function Dashboard() {
             <>
               <p className="text-3xl font-semibold mt-1">{money(nw, cur)}</p>
               {change !== null && (
-                <p className={`text-sm mt-1 ${Number(change) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                <p className={`text-sm mt-1 ${Number(change) >= 0 ? 'text-gain' : 'text-rose-600'}`}>
                   {Number(change) >= 0 ? '▲' : '▼'} {money(change.replace(/^-/, ''), cur)} this month
                 </p>
               )}
@@ -111,7 +111,7 @@ export function Dashboard() {
           ) : (
             <>
               <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
-                <div><dt className="text-xs text-slate-500">Income</dt><dd className="font-medium text-emerald-700">{money(income, cur)}</dd></div>
+                <div><dt className="text-xs text-slate-500">Income</dt><dd className="font-medium text-gain">{money(income, cur)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Spending</dt><dd className="font-medium text-rose-600">{money(spent, cur)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Left over</dt><dd className="font-medium">{money(net, cur)}</dd></div>
               </dl>

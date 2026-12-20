@@ -7,7 +7,7 @@ import { formatMoney } from '@/lib/money'
 import { MissingRates } from './MissingRates'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
-const tone = (v: string | null) => (v === null ? 'text-slate-400' : Number(v) > 0 ? 'text-emerald-700' : Number(v) < 0 ? 'text-rose-700' : '')
+const tone = (v: string | null) => (v === null ? 'text-slate-400' : Number(v) > 0 ? 'text-gain' : Number(v) < 0 ? 'text-rose-700' : '')
 
 /** Money kept in other currencies: what it was booked at, what it is worth on the day, and the difference. */
 export function Revaluation({ currency, projectIds, onOpenRates }: { currency: string; projectIds: string[]; onOpenRates: () => void }) {
