@@ -663,3 +663,42 @@ async def test_maturity_must_follow_posted_instalments(env, monkeypatch):
     assert r.status_code == 422, r.text
     r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"maturity_date": "2026-06-15"}}, headers=own)
     assert r.status_code == 200, r.text
+
+
+async def test_upcoming_lists_waiting_events_and_overdue_first(env, monkeypatch):
+    client, sysdb, _ = env
+    own, org, b = await _setup(client, monkeypatch, today=date(2026, 4, 10))
+    h = await _deposit(client, own, b)
+    r = await client.get(f"{API}/deposits/upcoming", headers=own)
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert [(x["kind"], x["due_date"], x["overdue"]) for x in rows] == [("interest", "2026-04-01", True)]
+    assert rows[0]["holding_id"] == h["id"] and rows[0]["holding_name"] == "SBI FD" and D(rows[0]["expected"]) == D("1800.00") and rows[0]["currency"] == "USD"
+    assert rows[0]["event_id"]
+    # a longer window reaches the next quarter, still sorted by date
+    wide = (await client.get(f"{API}/deposits/upcoming?days=100", headers=own)).json()
+    assert [(x["due_date"], x["overdue"]) for x in wide] == [("2026-04-01", True), ("2026-07-01", False)]
+    # confirmed events drop off
+    ev = (await _events(client, own, h, "interest"))[0]
+    assert (await _confirm(client, own, h, ev, amount=ev["expected"])).status_code == 200
+    assert [x["due_date"] for x in (await client.get(f"{API}/deposits/upcoming?days=100", headers=own)).json()] == ["2026-07-01"]
+
+    sub = f"up-viewer-{uuid.uuid4().hex[:6]}"
+    viewer = auth(signed(sub, org_id=org, org_role="viewer", permissions=["report.view", "transaction.view_shadow"]))
+    assert (await client.get(f"{API}/deposits/upcoming?days=100", headers=viewer)).json() == []
+    async with sysdb() as s:
+        await s.execute(text(
+            "INSERT INTO member_project_access (id, member_id, project_id, access_level) "
+            "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'viewer' FROM household_member m "
+            "JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = :s"), {"p": b["project"], "s": sub})
+        await s.commit()
+    assert (await client.get(f"{API}/deposits/upcoming?days=100", headers=viewer)).json() == []
+
+
+async def test_upcoming_leaves_out_closed_deposits(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 10))
+    h = await _deposit(client, own, b)
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-04-10", "amount": "100000", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{API}/deposits/upcoming?days=366", headers=own)).json() == []

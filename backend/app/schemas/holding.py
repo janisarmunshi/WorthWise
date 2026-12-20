@@ -192,6 +192,17 @@ class EventRead(BaseModel):
     overdue: bool = False
 
 
+class DepositUpcoming(BaseModel):
+    holding_id: uuid.UUID
+    holding_name: str
+    event_id: uuid.UUID
+    kind: str
+    due_date: date
+    expected: Decimal
+    currency: str
+    overdue: bool
+
+
 class DepositRead(BaseModel):
     deposit_ref: str | None
     start_date: date | None

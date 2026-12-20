@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
@@ -18,7 +18,7 @@ from app.models.enums import AccountType, NormalBalance, TransactionStatus
 from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.project import Project
 from app.schemas.holding import (
-    CloseIn, ConfirmIn, DepositRead, DocumentRead, EventRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
+    CloseIn, ConfirmIn, DepositRead, DepositUpcoming, DocumentRead, EventRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
     Portfolio, PortfolioHistory, PriceIn, PriceRead, RunDeposits, TradeIn, TradeRead,
 )
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
@@ -308,6 +308,28 @@ async def _deposit_for_write(ctx: RequestContext, holding_id: uuid.UUID) -> Hold
     if not h.is_deposit:
         raise _422("this holding has no deposit schedule")
     return h
+
+
+@router.get("/deposits/upcoming", response_model=list[DepositUpcoming])
+async def upcoming_deposit_events(days: int = Query(30, ge=0, le=366), ctx: RequestContext = Depends(VIEW)) -> list[DepositUpcoming]:
+    """Waiting events of open deposits the caller can see: all that are overdue, and the ones due within ``days``."""
+    today = _today()
+    rows = (
+        await ctx.db.execute(
+            select(DepositEvent, Holding)
+            .join(Holding, Holding.id == DepositEvent.holding_id)
+            .where(
+                Holding.household_id == ctx.household_id, Holding.closed_on.is_(None),
+                DepositEvent.status == "waiting", DepositEvent.due_date <= today + timedelta(days=days),
+            )
+            .order_by(DepositEvent.due_date, Holding.name, DepositEvent.kind)
+        )
+    ).all()
+    return [
+        DepositUpcoming(holding_id=h.id, holding_name=h.name, event_id=e.id, kind=e.kind, due_date=e.due_date, expected=e.expected,
+                        currency=h.currency, overdue=e.due_date < today)
+        for e, h in rows if h.is_deposit and _visible(ctx, h)
+    ]
 
 
 @router.post("/holdings/deposits/run-due", response_model=RunDeposits)

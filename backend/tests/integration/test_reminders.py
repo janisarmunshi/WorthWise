@@ -219,3 +219,56 @@ async def test_money_lent_only_for_members_who_could_open_it(env, mails):
     viewer_body = _mine(mails, subs["viewer"])[0][2]
     assert "Rent" in viewer_body and "Money lent" not in viewer_body
     assert "Money lent to Homer" in _mine(mails, subs["member"])[0][2]
+
+
+async def _fd(client, own, project, cash, **over):
+    deposit = {"deposit_ref": "SBI 1234", "start_date": (MORNING.date() - timedelta(days=60)).isoformat(),
+               "maturity_date": (MORNING.date() + timedelta(days=1)).isoformat(), "rate": "7.2", "compounding": "quarterly",
+               "interest_mode": "kept", "amount": "100000", "pay_account_id": cash}
+    deposit.update(over.pop("deposit", {}))
+    body = {"name": "SBI FD", "kind": "fixed_deposit", "project_id": project, "currency": "INR", "deposit": deposit} | over
+    r = await client.post(f"{API}/holdings", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_digest_lists_deposit_maturity_and_overdue_interest_every_day(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _fd(client, own, home, cash)
+    await run_reminders(MORNING)
+    body = _mine(mails, sub)[0][2]
+    assert "SBI FD: matures" in body and "overdue" not in body
+
+    _org2, sub2, own2, home2, _ = await _org_with_bill(client)
+    cash2 = await _cash(client, own2)
+    fixed = datetime(2026, 12, 14, 8, tzinfo=UTC)
+    await _fd(client, own2, home2, cash2, deposit={"start_date": "2026-09-11", "maturity_date": "2027-09-11"})
+    for day in (0, 1):
+        await run_reminders(fixed + timedelta(days=day))
+        mine = _mine(mails, sub2)
+        assert len(mine) == day + 1
+        assert "SBI FD: interest to confirm, waiting since" in mine[day][2], mine[day][2]
+        assert "1,800.00" in mine[day][2]
+
+
+async def test_deposit_lines_only_for_members_who_could_open_them(env, mails):
+    client, _, _ = env
+    org, _sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _fd(client, own, home, cash, name="Homer FD")
+    subs = {}
+    for role, perms in (("viewer", ["report.view"]), ("member", ["transaction.create", "report.view"])):
+        sub = f"{role[:3]}-{uuid.uuid4().hex[:6]}"
+        h = auth(signed(sub, org_id=org, org_role=role, permissions=perms))
+        await client.get(f"{API}/me", headers=h)
+        r = await client.patch(f"{API}/members/{sub}/access", headers=own,
+                               json={"project_access": [{"project_id": home, "access_level": "viewer"}]})
+        assert r.status_code == 200, r.text
+        await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=h)
+        subs[role] = sub
+    await run_reminders(MORNING)
+    viewer_body = _mine(mails, subs["viewer"])[0][2]
+    assert "Rent" in viewer_body and "Homer FD" not in viewer_body
+    assert "Homer FD: matures" in _mine(mails, subs["member"])[0][2]
