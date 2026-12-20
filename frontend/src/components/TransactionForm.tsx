@@ -10,8 +10,8 @@ import { CurrencySelect } from '@/components/CurrencySelect'
 import { RepeatPanel } from '@/components/RepeatPanel'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
 import {
-  emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, oneSidedSplit, rebalance, rememberProject, startProject, templateLines, toBody,
-  unitsToString,
+  clearSecondary, emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
+  secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
   type FormState,
 } from '@/lib/txnForm'
 
@@ -74,13 +74,19 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const payees = useQuery({ queryKey: k('payees'), queryFn: wwApi.listPayees })
   const templates = useQuery({ queryKey: k('templates'), queryFn: wwApi.listTemplates })
 
+  // only members with access to the project's full amounts may enter a secondary part
+  const secondaryOn = projects.find((p) => p.id === f.project_id)?.full_amounts === true
   const totals = useMemo(() => formTotals(f.lines), [f.lines])
+  const secondary = useMemo(() => secondaryTotals(f.lines), [f.lines])
+  const uneven = secondaryOn && secondaryUneven(f.lines)
   const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }))
   const setRow = (i: number, patch: Partial<FormState['lines'][number]>) =>
     setF((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
   /** A typed amount is the user's own; whatever is left over moves to another line. */
-  const setAmount = (key: string, amount: string) =>
-    setF((s) => ({ ...s, lines: rebalance(s.lines.map((x) => (x.key === key ? { ...x, amount, auto: false } : x)), key) }))
+  const setPrimary = (key: string, primary: string) =>
+    setF((s) => ({ ...s, lines: rebalance(s.lines.map((x) => (x.key === key ? { ...x, primary, auto: false } : x)), key) }))
+  const setSecondary = (key: string, secondary: string) =>
+    setF((s) => ({ ...s, lines: rebalance(s.lines.map((x) => (x.key === key ? { ...x, secondary, autoSecondary: false } : x)), key) }))
   const setDirection = (key: string, direction: 'debit' | 'credit') =>
     setF((s) => ({ ...s, lines: rebalance(s.lines.map((x) => (x.key === key ? { ...x, direction } : x))) }))
 
@@ -150,20 +156,22 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   // a transfer is a two-line entry: the money leaves one account (credit) and arrives in another (debit)
   const toRow = f.lines.find((r) => r.direction === 'debit')
   const fromRow = f.lines.find((r) => r.direction === 'credit')
-  const transferIn = { fromId: fromRow?.account_id ?? '', toId: toRow?.account_id ?? '', amount: toRow?.amount ?? '' }
+  const transferIn = { fromId: fromRow?.account_id ?? '', toId: toRow?.account_id ?? '', amount: toRow?.primary ?? '' }
   const transferIssue = kind === 'transfer' ? transferProblem(transferIn, accounts) : null
   const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name ?? ''
+  // without access nothing secondary is ever sent (the server would refuse it with 403)
+  const sendable: FormState = secondaryOn ? f : { ...f, lines: clearSecondary(f.lines) }
   const eff: FormState =
     kind === 'transfer' && !f.description.trim()
-      ? { ...f, description: transferDescription(nameOf(transferIn.fromId), nameOf(transferIn.toId)) }
-      : f
+      ? { ...sendable, description: transferDescription(nameOf(transferIn.fromId), nameOf(transferIn.toId)) }
+      : sendable
   const startTransfer = () => {
     setKind('transfer')
     setF((s) => {
       const d = s.lines.find((r) => r.direction === 'debit')
       const c = s.lines.find((r) => r.direction === 'credit')
-      const amount = d?.amount || c?.amount || ''
-      return { ...s, lines: [{ ...emptyRow('debit'), account_id: d?.account_id ?? '', amount }, { ...emptyRow('credit'), account_id: c?.account_id ?? '', amount }] }
+      const primary = d?.primary || c?.primary || ''
+      return { ...s, lines: [{ ...emptyRow('debit'), account_id: d?.account_id ?? '', primary }, { ...emptyRow('credit'), account_id: c?.account_id ?? '', primary }] }
     })
   }
   const pickTransfer = (side: 'from' | 'to', id: string) =>
@@ -173,10 +181,10 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       const from = lines.find((r) => r.direction === 'credit')?.account_id ?? ''
       return { ...s, lines, currency: transferCurrency(accounts, from, to) ?? s.currency }
     })
-  const setTransferAmount = (amount: string) => setF((s) => ({ ...s, lines: s.lines.map((r) => ({ ...r, amount, auto: false })) }))
+  const setTransferAmount = (primary: string) => setF((s) => ({ ...s, lines: s.lines.map((r) => ({ ...r, primary, auto: false, secondary: '', autoSecondary: false })) }))
 
   const wantPosted = mode === 'correct' || f.status === 'posted'
-  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced) && transferIssue === null
+  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced) && !uneven && transferIssue === null
   const projectCurrency = projects.find((p) => p.id === f.project_id)?.base_currency ?? ''
   const submit = () => {
     if (canSubmit) save.mutate(wantPosted ? 'posted' : 'draft')
@@ -238,7 +246,14 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           onKeyDown={enterAsTab}
           onChange={(e) => {
             rememberProject(e.target.value)
-            set({ project_id: e.target.value, currency: projects.find((p) => p.id === e.target.value)?.base_currency ?? f.currency })
+            const p = projects.find((x) => x.id === e.target.value)
+            setF((s) => ({
+              ...s,
+              project_id: e.target.value,
+              currency: p?.base_currency ?? s.currency,
+              // a project without access keeps Secondary at 0
+              lines: p?.full_amounts === true ? s.lines : rebalance(clearSecondary(s.lines)),
+            }))
           }}
           className={field}
         >
@@ -308,20 +323,45 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         </div>
       ) : (
       <div className="space-y-2">
+        {/* column names for wider screens; on a phone the placeholders name the boxes */}
+        <div aria-hidden="true" className="hidden sm:flex gap-1.5 text-[11px] uppercase tracking-wide text-slate-400">
+          <span className="flex-1" />
+          <span className="w-12" />
+          <span className="w-24 text-right">Primary</span>
+          <span className="w-24 text-right">Secondary</span>
+          <span className="w-24 text-right">Total</span>
+          <span className="w-24 xl:w-36" />
+          <span className="w-6" />
+        </div>
         {f.lines.map((r, i) => (
           // on a phone the account takes its own row and the figures wrap beneath it
           <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-1.5 items-center pb-2 sm:pb-0 border-b border-slate-100 sm:border-0 last:border-0">
             <div className="basis-full sm:basis-auto sm:flex-1 min-w-0">
               <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
             </div>
-            <select value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setDirection(r.key, e.target.value as 'debit' | 'credit')} className={cell}>
+            <select aria-label={`Debit or credit, line ${i + 1}`} value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setDirection(r.key, e.target.value as 'debit' | 'credit')} className={`${cell} w-12`}>
               <option value="debit">Dr</option>
               <option value="credit">Cr</option>
             </select>
-            <input value={r.amount} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setAmount(r.key, e.target.value)} placeholder="amount" className={`${cell} w-24 sm:w-28 text-right`} />
-            <input value={r.split_primary} inputMode="decimal" onKeyDown={enterAsTab} onChange={(e) => setRow(i, { split_primary: e.target.value })} placeholder="primary" title="Optional: visible primary amount; rest becomes shadow" className={`${cell} w-20`} />
-            <input value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} flex-1 min-w-0 sm:flex-none sm:w-24 xl:w-36`} />
-            <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance(s.lines.filter((_, j) => j !== i)) }))} aria-label="Remove line" title="Remove line" className="p-2 -m-1 text-slate-400 hover:text-rose-500"><Trash2 className="h-4 w-4" /></button>
+            <input aria-label={`Primary amount, line ${i + 1}`} value={r.primary} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setPrimary(r.key, e.target.value)} placeholder="primary" className={`${cell} w-[4.5rem] sm:w-24 text-right`} />
+            <input
+              aria-label={`Secondary amount, line ${i + 1}`}
+              value={secondaryOn ? r.secondary : '0'}
+              disabled={!secondaryOn}
+              title={secondaryOn ? undefined : 'You cannot enter secondary amounts in this project'}
+              inputMode="decimal"
+              onKeyDown={enterAsTab}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setSecondary(r.key, e.target.value)}
+              placeholder="secondary"
+              className={`${cell} w-[4.5rem] sm:w-24 text-right disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed`}
+            />
+            <span className="w-[4.5rem] sm:w-24 text-right text-xs font-mono text-slate-600 truncate" title="Line total: primary + secondary">
+              <span className="sr-only">Total, line {i + 1}: </span>
+              {formatMoney(secondaryOn ? rowTotal(r) : unitsToString(toUnits(r.primary)), f.currency)}
+            </span>
+            <input aria-label={`Memo, line ${i + 1}`} value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} flex-1 min-w-[8rem] sm:min-w-0 sm:flex-none sm:w-24 xl:w-36`} />
+            <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance(s.lines.filter((_, j) => j !== i)) }))} aria-label={`Remove line ${i + 1}`} title="Remove line" className="p-2 -m-1 text-slate-400 hover:text-rose-500"><Trash2 className="h-4 w-4" /></button>
           </div>
         ))}
       </div>
@@ -330,8 +370,8 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance([...s.lines, emptyRow(nextDirection(s.lines))]) }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
       )}
 
-      {kind === 'entry' && oneSidedSplit(f.lines) && (
-        <p className="mt-2 text-xs text-amber-700" role="status">Only one side of this entry is split. Anyone who sees the other side can work out the hidden part. Split both sides to keep it hidden.</p>
+      {kind === 'entry' && uneven && (
+        <p className="mt-2 text-xs text-rose-600" role="status">Secondary amounts must be the same on both sides.</p>
       )}
 
       <div className="mt-3 flex items-center gap-2 text-xs text-slate-600">
@@ -342,9 +382,26 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className={totals.balanced ? 'text-emerald-600' : 'text-slate-500'}>
-          Dr {money(totals.debit)} / Cr {money(totals.credit)} {totals.balanced ? 'balanced' : wantPosted ? '(must balance)' : ''}
-        </span>
+        <div className="text-xs">
+          <table className="font-mono text-slate-600">
+            <thead className="font-sans text-[11px] uppercase tracking-wide text-slate-400">
+              <tr><th className="pr-3 text-left font-normal"><span className="sr-only">Side</span></th><th className="pr-3 text-right font-normal">Primary</th><th className="pr-3 text-right font-normal">Secondary</th><th className="text-right font-normal">Total</th></tr>
+            </thead>
+            <tbody>
+              {(['debit', 'credit'] as const).map((side) => (
+                <tr key={side}>
+                  <th scope="row" className="pr-3 text-left font-sans font-normal">{side === 'debit' ? 'Dr' : 'Cr'}</th>
+                  <td className="pr-3 text-right">{money(totals[side])}</td>
+                  <td className="pr-3 text-right">{money(secondaryOn ? secondary[side] : 0n)}</td>
+                  <td className="text-right">{money(totals[side] + (secondaryOn ? secondary[side] : 0n))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <span className={totals.balanced && !uneven ? 'text-emerald-600' : 'text-slate-500'}>
+            {totals.balanced && !uneven ? 'balanced' : wantPosted && !totals.balanced ? '(must balance)' : ''}
+          </span>
+        </div>
         <div className="flex items-center gap-2">
           {onCancel && <button type="button" onClick={onCancel} className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">Cancel</button>}
           {mode === 'new' && !repeating && (

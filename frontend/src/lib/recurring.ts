@@ -50,10 +50,10 @@ export function scheduleProblem(s: Schedule, form: Pick<FormState, 'lines' | 'cu
   }
   if (s.endKind === 'after' && !/^[1-9]\d{0,3}$/.test(s.count.trim())) return 'Enter how many entries to make, such as 12.'
   if (s.mode === 'post') {
-    const filled = lines.every((l) => toUnits(l.amount) > 0n)
+    const filled = lines.every((l) => toUnits(l.primary) > 0n)
     if (!filled) return 'Posting automatically needs an amount on every line. Choose "draft for review" if the amount changes.'
-    const dr = lines.filter((l) => l.direction === 'debit').reduce((a, l) => a + toUnits(l.amount), 0n)
-    const cr = lines.filter((l) => l.direction === 'credit').reduce((a, l) => a + toUnits(l.amount), 0n)
+    const dr = lines.filter((l) => l.direction === 'debit').reduce((a, l) => a + toUnits(l.primary), 0n)
+    const cr = lines.filter((l) => l.direction === 'credit').reduce((a, l) => a + toUnits(l.primary), 0n)
     if (dr !== cr) return 'Debits and credits must be equal.'
   }
   return null

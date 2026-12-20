@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, nextDirection, rememberProject, startProject, oneSidedSplit, type FormRow } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 
@@ -28,7 +28,7 @@ describe('formFromTransaction', () => {
     expect(f.reference_no).toBe('R1')
     expect(f.notes).toBe('n')
     expect(f.lines).toHaveLength(2)
-    expect(f.lines[1]).toMatchObject({ account_id: 'a2', direction: 'credit', amount: '100.0000' })
+    expect(f.lines[1]).toMatchObject({ account_id: 'a2', direction: 'credit', primary: '100.0000', secondary: '' })
   })
   it('duplicate sets today', () => {
     const f = formFromTransaction(txn(), 'duplicate')
@@ -36,13 +36,39 @@ describe('formFromTransaction', () => {
     expect(f.payee_id).toBe('py1')
     expect(f.status).toBe('posted')
   })
-  it('keeps a split as the primary amount', () => {
+  it('copies an entry with its primary and secondary', () => {
     const f = formFromTransaction(
-      txn({ lines: [line({ shadow_amount: '40', primary_amount: '60' }), line({ direction: 'credit' })] }),
-      'correct',
+      txn({ lines: [line({ amount: '100', primary_amount: '70', shadow_amount: '30' }), line({ direction: 'credit', amount: '100', primary_amount: '70', shadow_amount: '30' })] }),
+      'duplicate',
     )
-    expect(f.lines[0].split_primary).toBe('60')
-    expect(f.lines[1].split_primary).toBe('')
+    expect(f.lines.map((r) => [r.primary, r.secondary])).toEqual([['70', '30'], ['70', '30']])
+  })
+  it('a redacted line copies as primary with secondary blank', () => {
+    const f = formFromTransaction(
+      txn({ lines: [line({ amount: '70', primary_amount: '70', shadow_amount: null, restricted: true }), line({ direction: 'credit', amount: '70', primary_amount: '70', shadow_amount: null, restricted: true })] }),
+      'duplicate',
+    )
+    expect(f.lines.map((r) => [r.primary, r.secondary])).toEqual([['70', ''], ['70', '']])
+  })
+  it('editing a redacted entry never sends a secondary part', () => {
+    const lines = [line({ amount: '70', primary_amount: '70', shadow_amount: null, restricted: true }), line({ id: 'l2', account_id: 'a2', direction: 'credit', amount: '70', primary_amount: '70', shadow_amount: null, restricted: true })]
+    const f = { ...formFromTransaction(txn({ status: 'draft', lines }), 'correct'), status: 'draft' as const }
+    const b = toBody(f, 'draft')
+    for (const l of b.lines) {
+      expect(l.split_mode).toBeUndefined()
+      expect(l.split_primary).toBeUndefined()
+      expect(l.amount).toBe('70')
+    }
+  })
+  it('without access every secondary is cleared before sending', () => {
+    const f = emptyForm('p1')
+    f.lines = [
+      { ...f.lines[0], account_id: 'a', primary: '70', secondary: '30' },
+      { ...f.lines[1], account_id: 'b', primary: '70', secondary: '30', autoSecondary: true },
+    ]
+    const cleared = { ...f, lines: clearSecondary(f.lines) }
+    expect(cleared.lines.map((r) => [r.secondary, r.autoSecondary])).toEqual([['', false], ['', false]])
+    expect(toBody(cleared, 'posted').lines.map((l) => [l.amount, l.split_mode])).toEqual([['70', undefined], ['70', undefined]])
   })
 })
 
@@ -57,8 +83,8 @@ describe('formFromTemplate', () => {
     expect(f.payee_id).toBe('py1')
     expect(f.project_id).toBe('p1')
     expect(f.date).toBe(today)
-    expect(f.lines[0]).toMatchObject({ account_id: 'a1', amount: '500', memo: 'm' })
-    expect(f.lines[1].amount).toBe('')
+    expect(f.lines[0]).toMatchObject({ account_id: 'a1', primary: '500', secondary: '', memo: 'm' })
+    expect(f.lines[1].primary).toBe('')
   })
 })
 
@@ -113,17 +139,18 @@ describe('money helpers', () => {
     expect(toUnits('x')).toBe(0n)
   })
   it('formTotals compares exactly', () => {
-    const r = (direction: 'debit' | 'credit', amount: string) => ({ key: amount + direction, account_id: 'a', direction, amount, split_primary: '', memo: '' })
+    const r = (direction: 'debit' | 'credit', primary: string) => ({ key: primary + direction, account_id: 'a', direction, primary, secondary: '', memo: '' })
     expect(formTotals([r('debit', '0.1'), r('debit', '0.2'), r('credit', '.3')]).balanced).toBe(true)
     expect(formTotals([r('debit', '1'), r('credit', '2')]).balanced).toBe(false)
     expect(formTotals([]).balanced).toBe(false)
   })
   it('toBody normalises amounts and omits empty optional fields', () => {
     const f = emptyForm('p1')
-    f.lines[0] = { ...f.lines[0], account_id: 'a1', amount: '1,000', split_primary: '.5', memo: ' m ' }
-    f.lines[1] = { ...f.lines[1], account_id: 'a2', amount: '1000' }
+    f.lines[0] = { ...f.lines[0], account_id: 'a1', primary: '1,000', secondary: '.5', memo: ' m ' }
+    f.lines[1] = { ...f.lines[1], account_id: 'a2', primary: '1000' }
     const b = toBody(f, 'posted')
-    expect(b.lines[0]).toMatchObject({ amount: '1000', split_mode: 'absolute', split_primary: '0.5', memo: 'm' })
+    expect(b.lines[0]).toMatchObject({ amount: '1000.5000', split_mode: 'absolute', split_primary: '1000', memo: 'm' })
+    expect(b.lines[1]).toMatchObject({ amount: '1000' })
     expect(b.lines[1].split_mode).toBeUndefined()
     expect(b.payee_id).toBeNull()
     expect(b.notes).toBeNull()
@@ -132,15 +159,15 @@ describe('money helpers', () => {
 
 describe('templateLines', () => {
   const row = (over: Partial<FormRow> = {}): FormRow => ({
-    key: 'k', account_id: 'a1', direction: 'debit', amount: '1,000', split_primary: '', memo: ' m ', ...over,
+    key: 'k', account_id: 'a1', direction: 'debit', primary: '1,000', secondary: '', memo: ' m ', ...over,
   })
-  it('a split row stores only its primary part (never the full amount)', () => {
-    expect(templateLines([row({ amount: '1234.56', split_primary: '600' })])).toEqual([
+  it('a row with a secondary part stores only its primary part', () => {
+    expect(templateLines([row({ primary: '600', secondary: '634.56' })])).toEqual([
       { account_id: 'a1', direction: 'debit', amount: '600', memo: 'm' },
     ])
   })
   it('plain rows keep their amount; blank amounts and accountless rows are dropped', () => {
-    expect(templateLines([row(), row({ account_id: '' }), row({ amount: ' ', memo: '' })])).toEqual([
+    expect(templateLines([row(), row({ account_id: '' }), row({ primary: ' ', memo: '' })])).toEqual([
       { account_id: 'a1', direction: 'debit', amount: '1000', memo: 'm' },
       { account_id: 'a1', direction: 'debit', amount: null, memo: null },
     ])
@@ -148,13 +175,13 @@ describe('templateLines', () => {
 })
 
 describe('auto balancing', () => {
-  const row = (key: string, direction: 'debit' | 'credit', amount = '', over: Partial<FormRow> = {}): FormRow => ({
-    key, account_id: 'a', direction, amount, split_primary: '', memo: '', ...over,
+  const row = (key: string, direction: 'debit' | 'credit', primary = '', over: Partial<FormRow> = {}): FormRow => ({
+    key, account_id: 'a', direction, primary, secondary: '', memo: '', ...over,
   })
-  const amounts = (rows: FormRow[]) => rows.map((r) => r.amount)
+  const amounts = (rows: FormRow[]) => rows.map((r) => r.primary)
   /** Types into one row, the way the form does. */
-  const type = (rows: FormRow[], key: string, amount: string) =>
-    rebalance(rows.map((r) => (r.key === key ? { ...r, amount, auto: false } : r)), key)
+  const type = (rows: FormRow[], key: string, primary: string) =>
+    rebalance(rows.map((r) => (r.key === key ? { ...r, primary, auto: false } : r)), key)
 
   it('fills the credit with the debit just typed', () => {
     const rows = type([row('d', 'debit'), row('c', 'credit')], 'd', '1,000')
@@ -181,7 +208,7 @@ describe('auto balancing', () => {
     let rows = type([row('d', 'debit'), row('c1', 'credit')], 'd', '100')
     rows = type(rows, 'c1', '33.3333')
     rows = rebalance([...rows, row('c2', nextDirection(rows))])
-    expect(rows[2]).toMatchObject({ direction: 'credit', amount: '66.6667', auto: true })
+    expect(rows[2]).toMatchObject({ direction: 'credit', primary: '66.6667', auto: true })
   })
   it('never refills the box being cleared', () => {
     const rows = type(type([row('d', 'debit'), row('c', 'credit')], 'd', '50'), 'c', '')
@@ -212,7 +239,7 @@ describe('auto balancing', () => {
     expect(amounts(rows)).toEqual(['250', '250'])
   })
   it('a copied entry with three lines keeps its amounts', () => {
-    const lines = [line({ amount: '100' }), line({ id: 'l2', direction: 'credit', amount: '60' }), line({ id: 'l3', direction: 'credit', amount: '40' })]
+    const lines = [line({ primary_amount: '100' }), line({ id: 'l2', direction: 'credit', primary_amount: '60' }), line({ id: 'l3', direction: 'credit', primary_amount: '40' })]
     const f = formFromTransaction(txn({ lines }), 'duplicate')
     expect(amounts(type(f.lines, f.lines[0].key, '250'))).toEqual(['250', '60', '40'])
   })
@@ -234,29 +261,61 @@ describe('last project', () => {
   })
 })
 
-describe('oneSidedSplit', () => {
-  const row = (direction: 'debit' | 'credit', amount: string, split_primary = ''): FormRow =>
-    ({ key: Math.random().toString(), account_id: 'a', direction, amount, split_primary, memo: '' })
-  it('is true when only the debit side hides something', () => {
-    expect(oneSidedSplit([row('debit', '100', '70'), row('credit', '100')])).toBe(true)
+describe('primary and secondary', () => {
+  const row: FormRow = { key: 'k', account_id: 'a', direction: 'debit', primary: '', secondary: '', memo: '' }
+  const d = (primary: string, secondary: string): FormRow => ({ ...row, key: Math.random().toString(), direction: 'debit', primary, secondary })
+  const c = (primary: string, secondary: string): FormRow => ({ ...row, key: Math.random().toString(), direction: 'credit', primary, secondary })
+
+  it('a line total is primary plus secondary', () => expect(rowTotal({ ...row, primary: '70', secondary: '30' })).toBe('100.0000'))
+  it('a line total with a blank secondary is the primary', () => expect(rowTotal({ ...row, primary: '1,000.5' })).toBe('1000.5000'))
+  it('toBody sends the total and the primary as an absolute split', () => {
+    const f = emptyForm('p1')
+    f.lines = [{ ...row, account_id: 'a', primary: '70', secondary: '30' }]
+    const [line] = toBody(f, 'posted').lines
+    expect(line).toEqual({ account_id: 'a', direction: 'debit', amount: '100.0000', split_mode: 'absolute', split_primary: '70' })
   })
-  it('is false when both sides are split', () => {
-    expect(oneSidedSplit([row('debit', '100', '70'), row('credit', '100', '70')])).toBe(false)
+  it('toBody sends a plain amount without secondary', () => {
+    const f = emptyForm('p1')
+    f.lines = [{ ...row, account_id: 'a', primary: '70', secondary: '0' }]
+    const [line] = toBody(f, 'posted').lines
+    expect(line.split_mode).toBeUndefined()
+    expect(line).toEqual({ account_id: 'a', direction: 'debit', amount: '70' })
   })
-  it('is false when neither is split', () => {
-    expect(oneSidedSplit([row('debit', '100'), row('credit', '100')])).toBe(false)
+  it('sums secondary per side', () => {
+    expect(secondaryTotals([d('70', '30'), d('1', '.5'), c('100', '20')])).toEqual({ debit: 305000n, credit: 200000n })
   })
-  it('is false when a split hides nothing', () => {
-    expect(oneSidedSplit([row('debit', '100', '100'), row('credit', '100')])).toBe(false)
+  it('secondary must be the same on both sides', () => {
+    expect(secondaryUneven([d('70', '30'), c('100', '')])).toBe(true)
+    expect(secondaryUneven([d('70', '30'), c('70', '30')])).toBe(false)
+    expect(secondaryUneven([d('70', ''), c('70', '')])).toBe(false)
   })
-  it('is true for two split debit rows against an unsplit credit', () => {
-    expect(oneSidedSplit([row('debit', '60', '40'), row('debit', '40', '10'), row('credit', '100')])).toBe(true)
+  it('formTotals counts the primary only', () => {
+    expect(formTotals([d('70', '30'), c('70', '')])).toMatchObject({ debit: 700000n, credit: 700000n, balanced: true })
   })
-  it('ignores blank or partial input', () => {
-    expect(oneSidedSplit([row('debit', '', '5'), row('credit', 'abc', 'x')])).toBe(false)
+  it('fills the short side of each part separately', () => {
+    let rows = [{ ...d('', ''), key: 'd' }, { ...c('', ''), key: 'c' }]
+    rows = rebalance(rows.map((r) => (r.key === 'd' ? { ...r, primary: '70', auto: false } : r)), 'd')
+    rows = rebalance(rows.map((r) => (r.key === 'd' ? { ...r, secondary: '30', autoSecondary: false } : r)), 'd')
+    expect(rows[1]).toMatchObject({ primary: '70', secondary: '30', auto: true, autoSecondary: true })
+    // a typed secondary on the credit is never overwritten
+    rows = rebalance(rows.map((r) => (r.key === 'c' ? { ...r, secondary: '10', autoSecondary: false } : r)), 'c')
+    rows = rebalance(rows.map((r) => (r.key === 'd' ? { ...r, secondary: '40', autoSecondary: false } : r)), 'd')
+    expect(rows[1]).toMatchObject({ primary: '70', secondary: '10' })
+    expect(secondaryUneven(rows)).toBe(true)
   })
-  it('does not count an unparsable split beside a valid amount as hiding', () => {
-    expect(oneSidedSplit([row('debit', '100', '.'), row('credit', '100')])).toBe(false)
-    expect(oneSidedSplit([row('debit', '100', 'x'), row('credit', '100')])).toBe(false)
+  it('clearing the typed secondary clears the filled one', () => {
+    let rows = [{ ...d('70', ''), key: 'd' }, { ...c('', ''), key: 'c' }]
+    rows = rebalance(rows.map((r) => (r.key === 'd' ? { ...r, secondary: '30', autoSecondary: false } : r)), 'd')
+    rows = rebalance(rows.map((r) => (r.key === 'd' ? { ...r, secondary: '', autoSecondary: false } : r)), 'd')
+    expect(rows.map((r) => r.secondary)).toEqual(['', ''])
+  })
+  it('lineParts shows each part of a line', () => {
+    expect(lineParts({ id: 'l', account_id: 'a', direction: 'debit', amount: '100.0000', primary_amount: '70.0000', shadow_amount: '30.0000', restricted: false, memo: null }))
+      .toEqual({ primary: '70.0000', secondary: '30.0000', total: '100.0000' })
+  })
+  it('lineParts shows 0 secondary for a redacted line', () => {
+    const redacted = { id: 'l', account_id: 'a', direction: 'debit' as const, amount: '70.0000', primary_amount: '70.0000', shadow_amount: null, restricted: true, memo: null }
+    expect(lineParts(redacted).secondary).toBe('0')
+    expect(lineParts(redacted).total).toBe('70.0000')
   })
 })

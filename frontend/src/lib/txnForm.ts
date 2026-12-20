@@ -1,4 +1,4 @@
-import type { Template, TemplateLine, Transaction, TxnBody, TxnLineInput } from './api'
+import type { Template, TemplateLine, Transaction, TxnBody, TxnLine, TxnLineInput } from './api'
 import { localToday } from './dates'
 
 export interface FormRow {
@@ -6,11 +6,15 @@ export interface FormRow {
   key: string
   account_id: string
   direction: 'debit' | 'credit'
-  amount: string
-  split_primary: string
+  /** The primary part, which every member sees. */
+  primary: string
+  /** The secondary part, which only members with access to the project's full amounts see. */
+  secondary: string
   memo: string
-  /** The app filled this amount to balance the entry, so it may change it again. */
+  /** The app filled the primary to balance the entry, so it may change it again. */
   auto?: boolean
+  /** The same for the secondary. */
+  autoSecondary?: boolean
 }
 
 export interface FormState {
@@ -29,7 +33,7 @@ let rowSeq = 0
 export const newKey = () => `r${++rowSeq}`
 
 export const emptyRow = (direction: 'debit' | 'credit'): FormRow => ({
-  key: newKey(), account_id: '', direction, amount: '', split_primary: '', memo: '',
+  key: newKey(), account_id: '', direction, primary: '', secondary: '', memo: '',
 })
 
 export function emptyForm(project_id = '', currency = ''): FormState {
@@ -54,9 +58,9 @@ export function formFromTransaction(t: Transaction, mode: 'correct' | 'duplicate
       key: newKey(),
       account_id: l.account_id,
       direction: l.direction,
-      amount: l.amount,
-      // a split is carried as its primary part; the rest becomes shadow again
-      split_primary: l.shadow_amount != null && Number(l.shadow_amount) > 0 ? l.primary_amount : '',
+      primary: l.primary_amount,
+      // a redacted line (shadow_amount null) copies with a blank secondary
+      secondary: l.shadow_amount != null && toUnits(l.shadow_amount) > 0n ? l.shadow_amount : '',
       memo: l.memo ?? '',
     }))),
   }
@@ -72,34 +76,76 @@ export function formFromTemplate(t: Template): FormState {
       key: newKey(),
       account_id: l.account_id,
       direction: l.direction,
-      amount: l.amount ?? '',
-      split_primary: '',
+      primary: l.amount ?? '',
+      secondary: '',
       memo: l.memo ?? '',
     }))),
   }
 }
 
-/** In a copied two-line entry that balances, the second amount keeps following the first. */
+/** In a copied two-line entry that balances, the second line's parts keep following the first. */
 function followFirst(rows: FormRow[]): FormRow[] {
-  if (rows.length !== 2 || rows[0].direction === rows[1].direction || !formTotals(rows).balanced) return rows
-  return [rows[0], { ...rows[1], auto: true }]
+  if (rows.length !== 2 || rows[0].direction === rows[1].direction || !formTotals(rows).balanced || secondaryUneven(rows)) return rows
+  return [rows[0], { ...rows[1], auto: true, autoSecondary: true }]
 }
 
-/**
- * Puts what is left to balance into the first line on the short side that has no typed amount.
- * Typed amounts are never touched, nor is the line being typed in (``editing``).
- */
-export function rebalance(rows: FormRow[], editing?: string): FormRow[] {
-  const fillable = (r: FormRow) => r.key !== editing && (r.auto === true || r.amount.trim() === '')
-  const typed = formTotals(rows.filter((r) => !fillable(r)))
+type Part = { value: 'primary'; flag: 'auto' } | { value: 'secondary'; flag: 'autoSecondary' }
+const PRIMARY: Part = { value: 'primary', flag: 'auto' }
+const SECONDARY: Part = { value: 'secondary', flag: 'autoSecondary' }
+
+/** Sum of one part per side, in 1/10000 units. */
+function sides(rows: FormRow[], part: Part['value']) {
+  let debit = 0n, credit = 0n
+  for (const r of rows) {
+    const a = toUnits(r[part])
+    if (r.direction === 'debit') debit += a
+    else credit += a
+  }
+  return { debit, credit }
+}
+
+/** Today's balancing rule for one part, with that part's own auto flag. */
+function rebalancePart(rows: FormRow[], part: Part, editing?: string): FormRow[] {
+  const fillable = (r: FormRow) => r.key !== editing && (r[part.flag] === true || r[part.value].trim() === '')
+  const typed = sides(rows.filter((r) => !fillable(r)), part.value)
   const short = typed.debit < typed.credit ? 'debit' : 'credit'
   const left = short === 'debit' ? typed.credit - typed.debit : typed.debit - typed.credit
   const target = left > 0n ? rows.find((r) => fillable(r) && r.direction === short) : undefined
   return rows.map((r) => {
     if (!fillable(r)) return r
-    if (r === target) return { ...r, amount: plainAmount(left), auto: true }
-    return r.auto ? { ...r, amount: '', auto: false } : r
+    if (r === target) return { ...r, [part.value]: plainAmount(left), [part.flag]: true }
+    return r[part.flag] ? { ...r, [part.value]: '', [part.flag]: false } : r
   })
+}
+
+/**
+ * Puts what is left to balance into the first line on the short side that has no typed amount,
+ * for Primary and Secondary separately. Typed amounts are never touched, nor is the line being
+ * typed in (``editing``).
+ */
+export function rebalance(rows: FormRow[], editing?: string): FormRow[] {
+  return rebalancePart(rebalancePart(rows, PRIMARY, editing), SECONDARY, editing)
+}
+
+/** Debit and credit sums of the secondary parts, in 1/10000 units. */
+export const secondaryTotals = (rows: FormRow[]) => sides(rows, 'secondary')
+
+/** True when the secondary parts differ between debit and credit (the server refuses that). */
+export function secondaryUneven(rows: FormRow[]): boolean {
+  const { debit, credit } = secondaryTotals(rows)
+  return debit !== credit
+}
+
+/** Rows with every secondary part removed: what a member without access may send. */
+export const clearSecondary = (rows: FormRow[]): FormRow[] =>
+  rows.map((r) => (r.secondary === '' && !r.autoSecondary ? r : { ...r, secondary: '', autoSecondary: false }))
+
+/** A line's total as a 4-place decimal string: primary + secondary. */
+export const rowTotal = (r: FormRow): string => unitsToString(toUnits(r.primary) + toUnits(r.secondary))
+
+/** The three figures of a saved line. Without access, Secondary reads 0 and Total equals Primary. */
+export function lineParts(l: TxnLine): { primary: string; secondary: string; total: string } {
+  return { primary: l.primary_amount, secondary: l.shadow_amount ?? '0', total: l.amount }
 }
 
 /** The side for an added line: the short side, otherwise the same side as the last line. */
@@ -113,12 +159,12 @@ export function nextDirection(rows: FormRow[]): 'debit' | 'credit' {
 const plainAmount = (u: bigint) => unitsToString(u).replace(/\.?0+$/, '')
 
 /**
- * Template lines from form rows. A split row stores only its primary part: a template never
- * carries a split's full amount, so its amounts can be shown to everyone who uses it.
+ * Template lines from form rows. Each stores only its primary part: a template never carries a
+ * secondary part, so its amounts can be shown to everyone who uses it.
  */
 export function templateLines(rows: FormRow[]): TemplateLine[] {
   return rows.filter((r) => r.account_id).map((r) => {
-    const raw = (r.split_primary.trim() !== '' ? r.split_primary : r.amount).trim()
+    const raw = r.primary.trim()
     return {
       account_id: r.account_id,
       direction: r.direction,
@@ -152,33 +198,10 @@ export function canAct(t: Transaction, perms: readonly string[], cashIds?: Reado
   return { edit: t.status === 'draft', void: true, correct: posted && !t.reversal_of_id, reverse: posted }
 }
 
-/** True when any line has a part the viewer cannot see. */
-export const hasHiddenAmounts = (t: Transaction) => t.lines.some((l) => l.restricted)
-
-/** Sum of debit and credit amounts as integers in 1/10000 units (no float drift). */
+/** Sum of debit and credit primary amounts as integers in 1/10000 units (no float drift). */
 export function formTotals(rows: FormRow[]) {
-  let d = 0n, c = 0n
-  for (const r of rows) {
-    const a = toUnits(r.amount)
-    if (r.direction === 'debit') d += a
-    else c += a
-  }
-  return { debit: d, credit: c, balanced: d === c && d > 0n }
-}
-
-/**
- * True when rows on exactly one side hide part of their amount. The hidden part can then be
- * worked out from the other side's visible amounts. Unparsable input counts as not hiding.
- */
-export function oneSidedSplit(rows: FormRow[]): boolean {
-  // Only a parsable split beside a parsable amount counts, so the note does not flash mid-typing.
-  const hides = (r: FormRow) =>
-    normalizeAmount(r.split_primary) !== null &&
-    normalizeAmount(r.amount) !== null &&
-    toUnits(r.split_primary) < toUnits(r.amount)
-  const debit = rows.some((r) => r.direction === 'debit' && hides(r))
-  const credit = rows.some((r) => r.direction === 'credit' && hides(r))
-  return debit !== credit
+  const { debit, credit } = sides(rows, 'primary')
+  return { debit, credit, balanced: debit === credit && debit > 0n }
 }
 
 /**
@@ -208,8 +231,14 @@ export function unitsToString(u: bigint): string {
 /** Builds the API body. Amounts stay strings so no float conversion happens. */
 export function toBody(f: FormState, status: 'draft' | 'posted'): TxnBody {
   const lines: TxnLineInput[] = f.lines.map((r) => {
-    const l: TxnLineInput = { account_id: r.account_id, direction: r.direction, amount: normalizeAmount(r.amount) ?? (r.amount.trim() || '0') }
-    if (r.split_primary.trim() !== '') { l.split_mode = 'absolute'; l.split_primary = normalizeAmount(r.split_primary) ?? r.split_primary.trim() }
+    const primary = normalizeAmount(r.primary) ?? (r.primary.trim() || '0')
+    const l: TxnLineInput = { account_id: r.account_id, direction: r.direction, amount: primary }
+    // a secondary part goes as the line total with the primary as an absolute split
+    if (toUnits(r.secondary) > 0n) {
+      l.amount = rowTotal(r)
+      l.split_mode = 'absolute'
+      l.split_primary = primary
+    }
     if (r.memo.trim()) l.memo = r.memo.trim()
     return l
   })
