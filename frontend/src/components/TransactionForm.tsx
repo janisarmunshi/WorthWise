@@ -11,7 +11,7 @@ import { RepeatPanel } from '@/components/RepeatPanel'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
 import {
   clearSecondary, emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
-  secondaryInvalid, secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
+  secondaryAllowed, secondaryAtRisk, secondaryInvalid, sendableForm, secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
   type FormState,
 } from '@/lib/txnForm'
 
@@ -74,8 +74,12 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const payees = useQuery({ queryKey: k('payees'), queryFn: wwApi.listPayees })
   const templates = useQuery({ queryKey: k('templates'), queryFn: wwApi.listTemplates })
 
-  // only members with access to the project's full amounts may enter a secondary part
-  const secondaryOn = projects.find((p) => p.id === f.project_id)?.full_amounts === true
+  // only members with access to the project's full amounts may enter a secondary part; the list
+  // with archived projects is used so an entry in an archived project keeps its access
+  const allProjects = useQuery({ queryKey: k('projects', 'all'), queryFn: wwApi.listAllProjects })
+  const secondaryOn = secondaryAllowed(f.project_id, projects, allProjects.data)
+  // an edit or correction that would lose the entry's secondary part is blocked, never cleared
+  const secondaryLost = secondaryAtRisk(mode, initial, secondaryOn)
   const totals = useMemo(() => formTotals(f.lines), [f.lines])
   const secondary = useMemo(() => secondaryTotals(f.lines), [f.lines])
   const uneven = secondaryOn && secondaryUneven(f.lines)
@@ -161,7 +165,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const transferIssue = kind === 'transfer' ? transferProblem(transferIn, accounts) : null
   const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name ?? ''
   // without access nothing secondary is ever sent (the server would refuse it with 403)
-  const sendable: FormState = secondaryOn ? f : { ...f, lines: clearSecondary(f.lines) }
+  const sendable: FormState = sendableForm(f, secondaryOn, secondaryLost)
   const eff: FormState =
     kind === 'transfer' && !f.description.trim()
       ? { ...sendable, description: transferDescription(nameOf(transferIn.fromId), nameOf(transferIn.toId)) }
@@ -185,7 +189,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const setTransferAmount = (primary: string) => setF((s) => ({ ...s, lines: s.lines.map((r) => ({ ...r, primary, auto: false, secondary: '', autoSecondary: false })) }))
 
   const wantPosted = mode === 'correct' || f.status === 'posted'
-  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced) && !uneven && !badSecondary && transferIssue === null
+  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced) && !uneven && !badSecondary && !secondaryLost && transferIssue === null
   const projectCurrency = projects.find((p) => p.id === f.project_id)?.base_currency ?? ''
   const submit = () => {
     if (canSubmit) save.mutate(wantPosted ? 'posted' : 'draft')
@@ -347,7 +351,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
             <input aria-label={`Primary amount, line ${i + 1}`} value={r.primary} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setPrimary(r.key, e.target.value)} placeholder="primary" className={`${cell} w-[4.5rem] sm:w-24 text-right`} />
             <input
               aria-label={`Secondary amount, line ${i + 1}`}
-              value={secondaryOn ? r.secondary : '0'}
+              value={secondaryOn || secondaryLost ? r.secondary : '0'}
               disabled={!secondaryOn}
               title={secondaryOn ? undefined : 'You cannot enter secondary amounts in this project'}
               inputMode="decimal"
@@ -359,7 +363,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
             />
             <span className="w-[4.5rem] sm:w-24 text-right text-xs font-mono text-slate-600 truncate" title="Line total: primary + secondary">
               <span className="sr-only">Total, line {i + 1}: </span>
-              {formatMoney(secondaryOn ? rowTotal(r) : unitsToString(toUnits(r.primary)), f.currency)}
+              {formatMoney(secondaryOn || secondaryLost ? rowTotal(r) : unitsToString(toUnits(r.primary)), f.currency)}
             </span>
             <input aria-label={`Memo, line ${i + 1}`} value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} flex-1 min-w-[8rem] sm:min-w-0 sm:flex-none sm:w-24 xl:w-36`} />
             <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance(s.lines.filter((_, j) => j !== i)) }))} aria-label={`Remove line ${i + 1}`} title="Remove line" className="p-2 -m-1 text-slate-400 hover:text-rose-500"><Trash2 className="h-4 w-4" /></button>
@@ -371,6 +375,11 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance([...s.lines, emptyRow(nextDirection(s.lines))]) }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
       )}
 
+      {secondaryLost && (
+        <p className="mt-2 text-xs text-rose-600" role="alert">
+          This entry has a secondary part, but your access to its project could not be confirmed. It cannot be saved here, so the secondary part is not lost.
+        </p>
+      )}
       {kind === 'entry' && badSecondary && (
         <p className="mt-2 text-xs text-rose-600" role="status">Enter a valid secondary amount.</p>
       )}

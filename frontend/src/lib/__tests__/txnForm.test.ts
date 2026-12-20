@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, secondaryInvalid, type FormRow } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, secondaryInvalid, secondaryAllowed, secondaryAtRisk, sendableForm, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 
@@ -324,5 +324,46 @@ describe('primary and secondary', () => {
     const redacted = { id: 'l', account_id: 'a', direction: 'debit' as const, amount: '70.0000', primary_amount: '70.0000', shadow_amount: null, restricted: true, memo: null }
     expect(lineParts(redacted).secondary).toBe('0')
     expect(lineParts(redacted).total).toBe('70.0000')
+  })
+})
+
+describe('secondary access on edit and correct', () => {
+  const archived = { id: 'p-old', full_amounts: true, is_archived: true }
+  const active = { id: 'p1', full_amounts: true }
+  const withSecondary = () => formFromTransaction(txn({
+    project_id: 'p-old',
+    lines: [
+      line({ amount: '100.0000', primary_amount: '70.0000', shadow_amount: '30.0000' }),
+      line({ id: 'l2', account_id: 'a2', direction: 'credit', amount: '100.0000', primary_amount: '70.0000', shadow_amount: '30.0000' }),
+    ],
+  }), 'correct')
+
+  it('finds an archived project in the all-projects list', () => {
+    expect(secondaryAllowed('p-old', [active], [active, archived])).toBe(true)
+  })
+
+  it('without the all-projects list an archived project is not allowed', () => {
+    expect(secondaryAllowed('p-old', [active], undefined)).toBe(false)
+  })
+
+  it('an entry whose project is missing from the list blocks Save and keeps its secondary', () => {
+    const initial = withSecondary()
+    const on = secondaryAllowed('p-old', [active], [active])
+    expect(on).toBe(false)
+    for (const mode of ['edit', 'correct'] as const) {
+      expect(secondaryAtRisk(mode, initial, on)).toBe(true)
+      const sent = sendableForm(initial, on, secondaryAtRisk(mode, initial, on))
+      expect(sent.lines.map((r) => r.secondary)).toEqual(['30.0000', '30.0000'])
+    }
+  })
+
+  it('is not at risk with access, for a new entry, or with no secondary to lose', () => {
+    const initial = withSecondary()
+    expect(secondaryAtRisk('edit', initial, true)).toBe(false)
+    expect(secondaryAtRisk('new', initial, false)).toBe(false)
+    const plain = formFromTransaction(txn(), 'correct')
+    expect(secondaryAtRisk('correct', plain, false)).toBe(false)
+    // nothing at risk and no access: the secondary is cleared, as before
+    expect(sendableForm(initial, false, false).lines.map((r) => r.secondary)).toEqual(['', ''])
   })
 })

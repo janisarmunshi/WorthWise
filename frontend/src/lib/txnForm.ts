@@ -152,6 +152,38 @@ export function secondaryInvalid(rows: FormRow[]): boolean {
 export const clearSecondary = (rows: FormRow[]): FormRow[] =>
   rows.map((r) => (r.secondary === '' && !r.autoSecondary ? r : { ...r, secondary: '', autoSecondary: false }))
 
+/**
+ * Whether the caller may enter a secondary part in ``projectId``. ``all`` is the list with archived
+ * projects in it: an entry in an archived project is still looked up there, not treated as no access.
+ */
+export function secondaryAllowed(
+  projectId: string,
+  projects: readonly { id: string; full_amounts?: boolean }[],
+  all: readonly { id: string; full_amounts?: boolean }[] | undefined,
+): boolean {
+  const p = all?.find((x) => x.id === projectId) ?? projects.find((x) => x.id === projectId)
+  return p?.full_amounts === true
+}
+
+const hasSecondary = (rows: FormRow[]) => rows.some((r) => toUnits(r.secondary) > 0n)
+
+/**
+ * True when saving an edit or correction would drop a secondary part the entry already has,
+ * because access to its project cannot be confirmed. Save is then blocked, never cleared.
+ */
+export function secondaryAtRisk(
+  mode: 'new' | 'edit' | 'correct',
+  initial: FormState | undefined,
+  secondaryOn: boolean,
+): boolean {
+  return !secondaryOn && mode !== 'new' && !!initial && hasSecondary(initial.lines)
+}
+
+/** What is sent: without access the secondary is cleared, unless clearing it would lose data. */
+export function sendableForm(f: FormState, secondaryOn: boolean, atRisk: boolean): FormState {
+  return secondaryOn || atRisk ? f : { ...f, lines: clearSecondary(f.lines) }
+}
+
 /** A line's total as a 4-place decimal string: primary + secondary. */
 export const rowTotal = (r: FormRow): string => unitsToString(toUnits(r.primary) + toUnits(r.secondary))
 
