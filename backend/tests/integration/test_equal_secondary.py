@@ -77,3 +77,22 @@ async def test_locked_entries_comes_before_uneven(env):
     r = await client.post(f"{API}/transactions", json=_body(w["a"], "posted", lines),
                           headers=w["rm"])
     assert r.status_code == 403 and r.json()["detail"] == "locked entries"
+
+
+async def test_projects_say_who_may_enter_secondary(env):
+    client, sysdb, _ = env
+    w = await _world(client, sysdb)
+
+    async def flags(who):
+        r = await client.get(f"{API}/projects", headers=w[who])
+        assert r.status_code == 200, r.text
+        return {p["id"]: p["full_amounts"] for p in r.json()}
+
+    assert await flags("own") == {w["a"]: True, w["b"]: True}
+    assert await flags("rm") == {w["a"]: False, w["b"]: False}
+    assert await flags("mx") == {w["a"]: True, w["b"]: False}
+
+    made = await client.post(f"{API}/projects", json={"name": "C"}, headers=w["own"])
+    assert made.status_code == 201 and made.json()["full_amounts"] is True
+    done = await client.patch(f"{API}/projects/{w['a']}", json={"name": "A2"}, headers=w["own"])
+    assert done.json()["full_amounts"] is True

@@ -38,3 +38,4 @@ class ProjectRead(ORMModel):
     base_currency: str | None
     is_archived: bool
     sort_order: int
+    full_amounts: bool = False  # fails closed; set per caller by the projects API

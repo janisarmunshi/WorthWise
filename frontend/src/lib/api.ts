@@ -178,6 +178,7 @@ export interface Project {
   base_currency?: string | null
   is_archived?: boolean
   sort_order?: number
+  full_amounts?: boolean
 }
 export interface ProjectPayload {
   name?: string
