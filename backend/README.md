@@ -69,6 +69,16 @@ WW_TEST_DATABASE_URL=postgresql+asyncpg://worthwise:worthwise@localhost:5442/wor
   uv run pytest tests/integration -q
 ```
 
+The schema (tables, RLS, `ww_app` grants) is built once per test process and each test then just
+truncates the tables, so the suite no longer rebuilds the database for every test. To run it in
+parallel, install the dev extras and give pytest-xdist the same base URL; each worker creates and
+uses its own database next to it (`<name>_gw0`, `<name>_gw1`, ...), so use a dedicated database name:
+
+```bash
+WW_TEST_DATABASE_URL=postgresql+asyncpg://worthwise:worthwise@localhost:5442/ww_test \
+  uv run --extra dev --with "psycopg[binary]" pytest tests/integration -q -n 4
+```
+
 ## Layout
 
 ```

@@ -12,41 +12,21 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-import app.models  # noqa: F401  (register all tables)
 from app.api import deps, webhooks
 from app.core import db as core_db
 from app.core import security
 from app.core.config import settings
-from app.db.base import Base
-from app.db.rls import all_rls_statements
 from app.main import app as fastapi_app
-from tests.integration.helpers import TEST_DB_URL, TEST_JWK
+from tests.integration.helpers import TEST_DB_URL, TEST_JWK, reset_database
 
 
 @pytest.fixture
 async def env(monkeypatch):
     admin_eng = create_async_engine(TEST_DB_URL, future=True)
-    async with admin_eng.begin() as conn:
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
-        await conn.run_sync(Base.metadata.create_all)
-        for stmt in all_rls_statements():
-            await conn.execute(text(stmt))
-        await conn.execute(
-            text(
-                "DO $$ BEGIN "
-                "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_app') THEN "
-                "CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; END $$;"
-            )
-        )
-        await conn.execute(text("GRANT USAGE ON SCHEMA public TO ww_app"))
-        await conn.execute(
-            text("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ww_app")
-        )
-        await conn.execute(text("GRANT ww_app TO CURRENT_USER"))
+    await reset_database(admin_eng)
 
     # Request sessions run as ww_app so RLS is enforced.
     app_eng = create_async_engine(TEST_DB_URL, future=True)
