@@ -1,29 +1,33 @@
-/* Colour themes. Tailwind's slate and accent shades read these variables (see tailwind.config.js),
+/* Colour themes: the Heirloom passbook palette (cocoa #2B1D16, paper #EFE6D8, gold #C9A227,
+   stamp red #B3261E). slate is the paper-to-cocoa neutral; emerald is the brand ink (cocoa-brown
+   buttons, gold accents); rose and red are stamp red. Amber, sky and indigo keep their meaning.
+   Colour themes. Tailwind's slate and accent shades read these variables (see tailwind.config.js),
    so a screen written with light-theme classes follows the theme without per-class dark: variants.
    In the dark theme the pale tints (50-300) become deep tints and the dark text shades (700-900)
    become light text; the middle shades (400-600: buttons, icons) keep their colour.
    Text shades are chosen to reach WCAG AA contrast (4.5:1) on the page, card and input backgrounds. */
 :root {
-  --c-slate-50: 248 250 252;
-  --c-slate-100: 241 245 249;
-  --c-slate-200: 226 232 240;
-  --c-slate-300: 203 213 225;
-  --c-slate-400: 96 110 130;
-  --c-slate-500: 82 96 117;
-  --c-slate-600: 71 85 105;
-  --c-slate-700: 51 65 85;
-  --c-slate-800: 30 41 59;
-  --c-slate-900: 15 23 42;
-  --c-emerald-50: 236 253 245;
-  --c-emerald-100: 209 250 229;
-  --c-emerald-200: 167 243 208;
-  --c-emerald-300: 110 231 183;
-  --c-emerald-400: 52 211 153;
-  --c-emerald-500: 16 185 129;
-  --c-emerald-600: 4 120 87;
-  --c-emerald-700: 6 95 70;
-  --c-emerald-800: 6 78 59;
-  --c-emerald-900: 2 44 34;
+  --font-heading: 'Libre Caslon Text', Georgia, 'Times New Roman', serif;
+  --c-slate-50: 247 242 234;
+  --c-slate-100: 239 230 216;
+  --c-slate-200: 224 212 194;
+  --c-slate-300: 201 186 166;
+  --c-slate-400: 112 95 82;
+  --c-slate-500: 100 82 70;
+  --c-slate-600: 86 68 56;
+  --c-slate-700: 66 50 40;
+  --c-slate-800: 52 37 29;
+  --c-slate-900: 43 29 22;
+  --c-emerald-50: 248 240 220;
+  --c-emerald-100: 241 228 194;
+  --c-emerald-200: 230 208 150;
+  --c-emerald-300: 214 184 104;
+  --c-emerald-400: 201 162 39;
+  --c-emerald-500: 150 112 30;
+  --c-emerald-600: 92 58 30;
+  --c-emerald-700: 70 44 24;
+  --c-emerald-800: 52 33 18;
+  --c-emerald-900: 36 23 13;
   --c-amber-50: 255 251 235;
   --c-amber-100: 254 243 199;
   --c-amber-200: 253 230 138;
@@ -34,26 +38,26 @@
   --c-amber-700: 180 83 9;
   --c-amber-800: 146 64 14;
   --c-amber-900: 120 53 15;
-  --c-rose-50: 255 241 242;
-  --c-rose-100: 255 228 230;
-  --c-rose-200: 254 205 211;
-  --c-rose-300: 253 164 175;
-  --c-rose-400: 251 113 133;
-  --c-rose-500: 244 63 94;
-  --c-rose-600: 225 29 72;
-  --c-rose-700: 190 18 60;
-  --c-rose-800: 159 18 57;
-  --c-rose-900: 136 19 55;
-  --c-red-50: 254 242 242;
-  --c-red-100: 254 226 226;
-  --c-red-200: 254 202 202;
-  --c-red-300: 252 165 165;
-  --c-red-400: 248 113 113;
-  --c-red-500: 239 68 68;
-  --c-red-600: 220 38 38;
-  --c-red-700: 185 28 28;
-  --c-red-800: 153 27 27;
-  --c-red-900: 127 29 29;
+  --c-rose-50: 251 236 233;
+  --c-rose-100: 247 216 211;
+  --c-rose-200: 240 186 178;
+  --c-rose-300: 226 140 128;
+  --c-rose-400: 205 80 66;
+  --c-rose-500: 190 52 40;
+  --c-rose-600: 179 38 30;
+  --c-rose-700: 150 30 24;
+  --c-rose-800: 122 26 20;
+  --c-rose-900: 98 22 17;
+  --c-red-50: 251 236 233;
+  --c-red-100: 247 216 211;
+  --c-red-200: 240 186 178;
+  --c-red-300: 226 140 128;
+  --c-red-400: 205 80 66;
+  --c-red-500: 190 52 40;
+  --c-red-600: 179 38 30;
+  --c-red-700: 150 30 24;
+  --c-red-800: 122 26 20;
+  --c-red-900: 98 22 17;
   --c-sky-50: 240 249 255;
   --c-sky-100: 224 242 254;
   --c-sky-200: 186 230 253;
@@ -74,31 +78,31 @@
   --c-indigo-700: 67 56 202;
   --c-indigo-800: 55 48 163;
   --c-indigo-900: 49 46 129;
-  --c-card: 255 255 255;
+  --c-card: 255 253 249;
 }
 
 .dark {
   color-scheme: dark;
-  --c-slate-50: 2 6 23;
-  --c-slate-100: 30 41 59;
-  --c-slate-200: 51 65 85;
-  --c-slate-300: 71 85 105;
-  --c-slate-400: 136 151 172;
-  --c-slate-500: 148 163 184;
-  --c-slate-600: 203 213 225;
-  --c-slate-700: 226 232 240;
-  --c-slate-800: 241 245 249;
-  --c-slate-900: 248 250 252;
-  --c-emerald-50: 2 44 34;
-  --c-emerald-100: 6 78 59;
-  --c-emerald-200: 6 95 70;
-  --c-emerald-300: 4 120 87;
-  --c-emerald-400: 52 211 153;
-  --c-emerald-500: 16 185 129;
-  --c-emerald-600: 4 120 87;
-  --c-emerald-700: 110 231 183;
-  --c-emerald-800: 167 243 208;
-  --c-emerald-900: 209 250 229;
+  --c-slate-50: 26 17 12;
+  --c-slate-100: 52 38 29;
+  --c-slate-200: 68 52 41;
+  --c-slate-300: 90 72 58;
+  --c-slate-400: 176 158 140;
+  --c-slate-500: 190 174 156;
+  --c-slate-600: 214 202 186;
+  --c-slate-700: 229 220 206;
+  --c-slate-800: 239 230 216;
+  --c-slate-900: 247 242 234;
+  --c-emerald-50: 40 30 14;
+  --c-emerald-100: 64 47 18;
+  --c-emerald-200: 90 66 22;
+  --c-emerald-300: 120 88 28;
+  --c-emerald-400: 201 162 39;
+  --c-emerald-500: 214 178 70;
+  --c-emerald-600: 150 104 34;
+  --c-emerald-700: 228 196 110;
+  --c-emerald-800: 238 216 160;
+  --c-emerald-900: 246 234 204;
   --c-amber-50: 69 26 3;
   --c-amber-100: 120 53 15;
   --c-amber-200: 146 64 14;
@@ -109,26 +113,26 @@
   --c-amber-700: 252 211 77;
   --c-amber-800: 253 230 138;
   --c-amber-900: 254 243 199;
-  --c-rose-50: 76 5 25;
-  --c-rose-100: 136 19 55;
-  --c-rose-200: 159 18 57;
-  --c-rose-300: 190 18 60;
-  --c-rose-400: 251 113 133;
-  --c-rose-500: 244 63 94;
-  --c-rose-600: 251 113 133;
-  --c-rose-700: 253 164 175;
-  --c-rose-800: 254 205 211;
-  --c-rose-900: 255 228 230;
-  --c-red-50: 69 10 10;
-  --c-red-100: 127 29 29;
-  --c-red-200: 153 27 27;
-  --c-red-300: 185 28 28;
-  --c-red-400: 248 113 113;
-  --c-red-500: 239 68 68;
-  --c-red-600: 248 113 113;
-  --c-red-700: 252 165 165;
-  --c-red-800: 254 202 202;
-  --c-red-900: 254 226 226;
+  --c-rose-50: 60 16 12;
+  --c-rose-100: 96 24 18;
+  --c-rose-200: 122 30 22;
+  --c-rose-300: 150 34 26;
+  --c-rose-400: 226 120 106;
+  --c-rose-500: 214 84 70;
+  --c-rose-600: 232 130 116;
+  --c-rose-700: 240 168 156;
+  --c-rose-800: 246 200 192;
+  --c-rose-900: 250 226 222;
+  --c-red-50: 60 16 12;
+  --c-red-100: 96 24 18;
+  --c-red-200: 122 30 22;
+  --c-red-300: 150 34 26;
+  --c-red-400: 226 120 106;
+  --c-red-500: 214 84 70;
+  --c-red-600: 232 130 116;
+  --c-red-700: 240 168 156;
+  --c-red-800: 246 200 192;
+  --c-red-900: 250 226 222;
   --c-sky-50: 8 47 73;
   --c-sky-100: 12 74 110;
   --c-sky-200: 7 89 133;
@@ -149,8 +153,11 @@
   --c-indigo-700: 165 180 252;
   --c-indigo-800: 199 210 254;
   --c-indigo-900: 224 231 255;
-  --c-card: 15 23 42;
+  --c-card: 38 27 20;
 }
+
+/* headings in the app use the passbook serif; body text and figures stay in the sans */
+h1, h2, h3 { font-family: var(--font-heading); }
 
 /* white is also the text colour on buttons, so only the background is themed */
 .dark .bg-white { background-color: rgb(var(--c-card)); }
@@ -161,12 +168,12 @@
 /* readable contrast (WCAG AA): in the dark theme the 600 reds are light text tints, so solid red
    buttons keep a deep red under their white text; green buttons darken on hover in both themes;
    the few green 600 texts use the light green */
-.dark .bg-rose-600 { background-color: rgb(190 18 60); }
-.dark .hover\:bg-emerald-700:hover { background-color: rgb(6 95 70); }
-.dark .text-emerald-600 { color: rgb(52 211 153); }
-.dark .hover\:bg-rose-700:hover { background-color: rgb(159 18 57); }
+.dark .bg-rose-600 { background-color: rgb(150 30 24); }
+.dark .hover\:bg-emerald-700:hover { background-color: rgb(120 82 26); }
+.dark .text-emerald-600 { color: rgb(214 178 70); }
+.dark .hover\:bg-rose-700:hover { background-color: rgb(122 26 20); }
 /* white-text buttons on shades that turn into light tints in the dark theme keep a deep background */
-.dark .text-white.bg-slate-800, .dark .text-white.hover\:bg-slate-900:hover { background-color: rgb(51 65 85); }
+.dark .text-white.bg-slate-800, .dark .text-white.hover\:bg-slate-900:hover { background-color: rgb(68 52 41); }
 .dark .text-white.bg-sky-700 { background-color: rgb(3 105 161); }
 .dark .text-white.hover\:bg-sky-800:hover { background-color: rgb(7 89 133); }
 /* amber 600 is too pale under white text in either theme */
