@@ -8,9 +8,15 @@ import { AccountPicker } from '@/components/AccountPicker'
 import { TransactionForm, errorText } from '@/components/TransactionForm'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { OtherOrgsNotice } from '@/components/OtherOrgsNotice'
-import { wwApi, type Transaction } from '@/lib/api'
+import { wwApi, type Transaction, type TxnLine } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
-import { formFromTransaction, hasHiddenAmounts, type FormState } from '@/lib/txnForm'
+import { formFromTransaction, lineParts, type FormState } from '@/lib/txnForm'
+
+/** A line's three figures, for everyone: without access Secondary reads 0 and Total equals Primary. */
+function figures(l: TxnLine, currency: string): string {
+  const { primary, secondary, total } = lineParts(l)
+  return `P ${formatMoney(primary, currency)} · S ${formatMoney(secondary, currency)} · T ${formatMoney(total, currency)}`
+}
 
 const PAGE = 50
 
@@ -91,7 +97,6 @@ export function Transactions() {
   const openForm = (kind: 'edit' | 'correct' | 'duplicate', t: Transaction) => {
     setNotice(null)
     const nonce = Date.now()
-    if (kind === 'duplicate' && hasHiddenAmounts(t)) setNotice('Hidden amounts are not copied.')
     if (kind === 'duplicate') setView({ kind: 'new', initial: formFromTransaction(t, 'duplicate'), nonce })
     else if (kind === 'edit') setView({ kind, t, initial: { ...formFromTransaction(t, 'correct'), status: 'draft' }, nonce })
     else setView({ kind, t, initial: formFromTransaction(t, 'correct'), nonce })
@@ -207,13 +212,10 @@ export function Transactions() {
                   </div>
                   {isVoid && t.void_reason && <div className="text-xs text-rose-700">Voided: {t.void_reason}</div>}
                   {t.lines.map((l) => (
-                    <div key={l.id} className={`flex justify-between text-xs mt-1 ${isVoid ? 'line-through text-slate-400' : ''}`}>
+                    <div key={l.id} className={`flex flex-wrap justify-between gap-x-2 text-xs mt-1 ${isVoid ? 'line-through text-slate-400' : ''}`}>
                       <span>{l.direction === 'debit' ? 'Dr' : 'Cr'} {acctCode(l.account_id)}</span>
-                      <span className="font-mono">
-                        {formatMoney(l.amount, t.currency)}
-                        {l.shadow_amount != null && Number(l.shadow_amount) > 0 && (
-                          <span className="text-amber-600"> (P {formatMoney(l.primary_amount, t.currency)} · S {formatMoney(l.shadow_amount, t.currency)})</span>
-                        )}
+                      <span className="ml-auto font-mono">
+                        {figures(l, t.currency)}
                       </span>
                     </div>
                   ))}

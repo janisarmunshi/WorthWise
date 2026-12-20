@@ -15,7 +15,6 @@ interface Props {
   /** The member's reading currency (falls back to the organization's). */
   myCurrency: string
   onChangeMyCurrency: (code: string) => void
-  canSeeFullAmounts: boolean
 }
 
 function Label({ text, children }: { text: string; children: React.ReactNode }) {
@@ -27,7 +26,7 @@ function Label({ text, children }: { text: string; children: React.ReactNode }) 
   )
 }
 
-export function FilterBar({ filters: f, onChange, projects, multi, myCurrency, onChangeMyCurrency, canSeeFullAmounts }: Props) {
+export function FilterBar({ filters: f, onChange, projects, multi, myCurrency, onChangeMyCurrency }: Props) {
   const choice = projectChoice(f)
 
   return (
@@ -123,12 +122,6 @@ export function FilterBar({ filters: f, onChange, projects, multi, myCurrency, o
         <input type="checkbox" checked={f.showZero} onChange={(e) => onChange({ showZero: e.target.checked })} />
         Show zero rows
       </label>
-      {canSeeFullAmounts && (
-        <label className="flex items-center gap-1 text-xs text-slate-600 pb-1.5" title="Hide the shadow part, for showing the screen to someone else">
-          <input type="checkbox" checked={f.primaryOnly} onChange={(e) => onChange({ primaryOnly: e.target.checked })} />
-          Primary amounts only
-        </label>
-      )}
       {multi && (
         <p className="basis-full text-xs text-slate-500">
           These projects use different currencies, so this view has no combined total. For one total across all projects,

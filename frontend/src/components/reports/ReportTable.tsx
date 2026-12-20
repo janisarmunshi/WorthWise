@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
 import { visibleRows } from '@/lib/rows'
-import { cellText, columnHeading } from './format'
+import { cellText, headerGroupClass, headerGroups, partLabel } from './format'
 
 interface Props {
   report: ReportData
@@ -16,6 +16,7 @@ const STRONG = new Set(['total', 'computed'])
 
 export function ReportTable({ report, onDrill, hide, collapsible }: Props) {
   const [open, setOpen] = useState<Set<string>>(new Set())
+  const split = report.columns.some((c) => c.part)
   const all = report.rows.filter((r) => !hide?.(r))
   const rows = collapsible ? visibleRows(all, open) : all
   const toggle = (key: string) =>
@@ -37,11 +38,26 @@ export function ReportTable({ report, onDrill, hide, collapsible }: Props) {
       <table className="w-full text-sm">
         <thead>
           <tr className="text-xs text-slate-500 border-b border-slate-200">
-            <th className="py-1 pr-2 text-left font-medium sticky left-0 bg-white">{report.currency ? `Amounts in ${report.currency}` : ''}</th>
-            {report.columns.map((c) => (
-              <th key={c.key} className="py-1 pl-3 text-right font-medium whitespace-nowrap">{columnHeading(report, c)}</th>
+            <th rowSpan={split ? 2 : 1} scope="col" className="py-1 pr-2 text-left font-medium sticky left-0 bg-white">{report.currency ? `Amounts in ${report.currency}` : ''}</th>
+            {headerGroups(report).map((g) => (
+              <th
+                key={g.key}
+                scope={g.split ? 'colgroup' : 'col'}
+                colSpan={g.span}
+                rowSpan={split && !g.split ? 2 : 1}
+                className={headerGroupClass(g)}
+              >
+                {g.label}
+              </th>
             ))}
           </tr>
+          {split && (
+            <tr className="text-xs text-slate-500 border-b border-slate-200">
+              {report.columns.filter((c) => c.part).map((c) => (
+                <th key={c.key} scope="col" className="py-1 pl-3 text-right font-medium whitespace-nowrap">{partLabel(c)}</th>
+              ))}
+            </tr>
+          )}
         </thead>
         {sections.map((section) => (
         <tbody key={section[0].key} className="report-section">

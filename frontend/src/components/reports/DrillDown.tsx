@@ -7,7 +7,7 @@ import type { ReportQuery } from '@/lib/reportParams'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { MissingRates } from './MissingRates'
 import { ReportTable } from './ReportTable'
-import { amount } from './format'
+import { amount, currencyColumns } from './format'
 
 const PAGE = 50
 
@@ -17,7 +17,6 @@ function params(query: ReportQuery, ref: DrillRef) {
     currency_view: query.currency_view,
     currency: query.currency,
     project_ids: query.project_ids,
-    primary_only: query.primary_only,
   }
   for (const [key, value] of Object.entries(ref)) if (value !== null) out[key] = value
   return out
@@ -69,7 +68,6 @@ function Surplus({
     currency_view: query.currency_view,
     currency: query.currency,
     project_ids: drill.project_id ? [drill.project_id] : query.project_ids,
-    primary_only: query.primary_only,
     columns: 'total',
     compare: 'none',
   }
@@ -78,15 +76,8 @@ function Surplus({
   if (q.isError || !q.data) return <p className="text-sm text-rose-600">Could not load income and expenses.</p>
   if (!q.data.complete) return <MissingRates missing={q.data.missing_rates} onOpenRates={onOpenRates} />
   let report = q.data
-  if (drill.txn_currency) {
-    // as entered: only the clicked currency's column
-    const i = report.columns.findIndex((c) => c.key === drill.txn_currency)
-    report = {
-      ...report,
-      columns: i < 0 ? [] : [report.columns[i]],
-      rows: i < 0 ? [] : report.rows.map((r) => ({ ...r, values: [r.values[i]], drill: [r.drill[i]] })),
-    }
-  }
+  // as entered: only the clicked currency's columns (its Primary, Secondary and Total)
+  if (drill.txn_currency) report = currencyColumns(report, drill.txn_currency)
   return <ReportTable report={report} onDrill={onDrill} />
 }
 
@@ -117,8 +108,16 @@ function Entries({ query, drill, onOpenRates }: { query: ReportQuery; drill: Dri
               <th className="pr-2">Description</th>
               <th className="pr-2">Account</th>
               <th className="pr-2">Other account</th>
-              <th className="pr-2 text-right">Amount</th>
-              {converted && <th className="text-right">In {d.currency}</th>}
+              <th className="pr-2 text-right">Primary</th>
+              <th className="pr-2 text-right">Secondary</th>
+              <th className="pr-2 text-right">Total</th>
+              {converted && (
+                <>
+                  <th className="pr-2 text-right">Primary in {d.currency}</th>
+                  <th className="pr-2 text-right">Secondary in {d.currency}</th>
+                  <th className="text-right">Total in {d.currency}</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -129,8 +128,16 @@ function Entries({ query, drill, onOpenRates }: { query: ReportQuery; drill: Dri
                 <td className="pr-2">{e.description || e.payee || '—'}</td>
                 <td className="pr-2">{e.account_name}</td>
                 <td className="pr-2 text-slate-600">{e.other_accounts}</td>
-                <td className="pr-2 text-right font-mono whitespace-nowrap">{e.currency} {amount(e.amount, e.currency)}</td>
-                {converted && <td className="text-right font-mono">{e.converted === null ? '' : amount(e.converted, d.currency)}</td>}
+                <td className="pr-2 text-right font-mono whitespace-nowrap">{e.currency} {amount(e.primary, e.currency)}</td>
+                <td className="pr-2 text-right font-mono whitespace-nowrap">{amount(e.secondary, e.currency)}</td>
+                <td className="pr-2 text-right font-mono whitespace-nowrap">{amount(e.amount, e.currency)}</td>
+                {converted && (
+                  <>
+                    <td className="pr-2 text-right font-mono">{e.converted_primary === null ? '' : amount(e.converted_primary, d.currency)}</td>
+                    <td className="pr-2 text-right font-mono">{e.converted_secondary === null ? '' : amount(e.converted_secondary, d.currency)}</td>
+                    <td className="text-right font-mono">{e.converted === null ? '' : amount(e.converted, d.currency)}</td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
@@ -139,12 +146,21 @@ function Entries({ query, drill, onOpenRates }: { query: ReportQuery; drill: Dri
         <div className="mt-2 text-sm text-right">
           {d.subtotals.map((s) => (
             <p key={s.currency} className="text-slate-600">
-              {s.currency} entries: <span className="font-mono">{amount(s.amount, s.currency)}</span>
+              {s.currency} entries:{' '}
+              <span className="font-mono">
+                P {amount(s.primary, s.currency)} · S {amount(s.secondary, s.currency)} · T {amount(s.amount, s.currency)}
+              </span>
             </p>
           ))}
           {d.total !== null && (
             <p className="font-semibold">
-              Total {d.currency ?? ''}: <span className="font-mono">{amount(d.total, d.currency ?? d.subtotals[0]?.currency ?? null)}</span>
+              Total {d.currency ?? ''}:{' '}
+              <span className="font-mono">
+                {(() => {
+                  const c = d.currency ?? d.subtotals[0]?.currency ?? null
+                  return `P ${amount(d.total_primary ?? d.total, c)} · S ${amount(d.total_secondary ?? '0', c)} · T ${amount(d.total, c)}`
+                })()}
+              </span>
             </p>
           )}
         </div>

@@ -124,7 +124,6 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
                     {e.is_reversal && <span className="ml-1 text-xs px-1 rounded bg-rose-50 text-rose-700">reversal</span>}
                     {e.is_replacement && <span className="ml-1 text-xs px-1 rounded bg-sky-50 text-sky-700">replacement</span>}
                     {e.is_opening && <span className="ml-1 text-xs px-1 rounded bg-slate-100 text-slate-600">opening</span>}
-                    {e.restricted && <span className="ml-1 text-xs px-1 rounded bg-amber-50 text-amber-700">primary view</span>}
                   </td>
                   <td className="pr-2 text-slate-600">{e.other_accounts}</td>
                   <td className="pr-2 text-right font-mono">{Number(e.debit) ? `${d.mixed_currencies ? `${e.currency} ` : ''}${money(e.debit, e.currency)}` : ''}</td>

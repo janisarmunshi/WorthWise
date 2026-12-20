@@ -109,12 +109,15 @@ async def ledger_rows(
     # the hidden parts the caller may see, signed per group like the primary sum
     at_direction = next(i for i, c in enumerate(group) if c is TransactionLine.direction)
     at_type = next(i for i, c in enumerate(group) if c is Account.type)
+    secondary: dict[tuple, Decimal] = {}
     for key, hidden in (await hidden_sums(db, joined(select(*group)), view=view)).items():
         direction, account_type = key[at_direction], key[at_type]
         natural = (direction is EntryDirection.debit) == (
             account_type in (AccountType.asset, AccountType.expense)
         )
-        sums[key] = sums.get(key, Decimal("0")) + (hidden if natural else -hidden)
+        signed_hidden = hidden if natural else -hidden
+        sums[key] = sums.get(key, Decimal("0")) + signed_hidden
+        secondary[key] = signed_hidden
 
     rows = []
     for r, total in sums.items():
@@ -128,6 +131,7 @@ async def ledger_rows(
                 date=day,
                 project_rate=rate,
                 amount=total,
+                secondary=secondary.get(r, Decimal("0")),
                 payee_key=payee_key(r[8], r[9]) if by_payee else None,
             )
         )

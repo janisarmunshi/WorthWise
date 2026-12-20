@@ -56,10 +56,7 @@ def _balances_at(rc: ReportContext, rows: list[LedgerRow], col: Col, points: lis
 
 
 async def net_worth(rc: ReportContext) -> NetWorthReport:
-    rows = await ledger_rows(
-        rc.ctx.db, household_id=rc.ctx.household_id, view=rc.view, project_ids=rc.project_ids,
-        date_to=rc.params.date_to, account_types=BALANCE_TYPES,
-    )
+    rows = await rc.rows(date_to=rc.params.date_to, account_types=BALANCE_TYPES)
     start = rc.params.date_from or min(rc.first_entry or rc.params.date_to, rc.params.date_to)
     start = min(start, rc.params.date_to)
     points = net_worth_points(start, rc.params.date_to)
@@ -154,8 +151,7 @@ async def net_worth(rc: ReportContext) -> NetWorthReport:
 async def analysis(rc: ReportContext, kind: AccountType, group_by: str) -> AnalysisReport:
     if group_by == "month":
         rc.params.compare = "none"  # each month would only ever fill one side
-    rows = await ledger_rows(
-        rc.ctx.db, household_id=rc.ctx.household_id, view=rc.view, project_ids=rc.project_ids,
+    rows = await rc.rows(
         date_to=max([rc.params.date_to, *(c.date_to for c in rc.base_columns([]))]),
         account_types=[kind], by_payee=group_by == "payee",
     )

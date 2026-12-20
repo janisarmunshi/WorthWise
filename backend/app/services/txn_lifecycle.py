@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timezone
-from decimal import ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -40,6 +40,20 @@ def assert_may_hide(ctx: RequestContext, project_id, lines: list[TransactionLine
     """403 when built ``lines`` carry a hidden part the caller may not see in ``project_id``."""
     if any(ln.hidden_enc is not None for ln in lines) and not ctx.can_view_shadow(project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=LOCKED)
+
+
+UNEVEN_SECONDARY = "the secondary part must be the same on both sides"
+
+
+def assert_secondary_even(lines: list[TransactionLine]) -> None:
+    """422 when the secondary parts of the debit lines differ from those of the credit lines."""
+    totals = {"debit": Decimal(0), "credit": Decimal(0)}
+    for ln in lines:
+        totals[ln.direction] += ln.shadow_amount
+    if totals["debit"] != totals["credit"]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=UNEVEN_SECONDARY
+        )
 
 
 def assert_can_touch_amounts(ctx: RequestContext, txn: Transaction) -> None:

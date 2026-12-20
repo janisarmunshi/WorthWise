@@ -31,6 +31,13 @@ async def _get_owned_project(ctx: RequestContext, project_id: uuid.UUID) -> Proj
     return project
 
 
+def _read(ctx: RequestContext, project: Project) -> ProjectRead:
+    """The project, plus whether the caller sees (and so may enter) full amounts in it."""
+    read = ProjectRead.model_validate(project)
+    read.full_amounts = ctx.can_view_shadow(project.id)
+    return read
+
+
 @router.get("/projects", response_model=list[ProjectRead])
 async def list_projects(
     include_archived: bool = False,
@@ -47,7 +54,7 @@ async def list_projects(
         stmt = stmt.where(Project.id.in_(accessible))
     stmt = stmt.order_by(Project.sort_order, Project.created_at)
     result = await ctx.db.execute(stmt)
-    return [ProjectRead.model_validate(p) for p in result.scalars().all()]
+    return [_read(ctx, p) for p in result.scalars().all()]
 
 
 @router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
@@ -73,7 +80,7 @@ async def create_project(
     )
     ctx.db.add(project)
     await ctx.db.flush()
-    return ProjectRead.model_validate(project)
+    return _read(ctx, project)
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectRead)
@@ -109,7 +116,7 @@ async def update_project(
     for field, value in data.items():
         setattr(project, field, value)
     await ctx.db.flush()
-    return ProjectRead.model_validate(project)
+    return _read(ctx, project)
 
 
 @router.post("/projects/{project_id}/archive", response_model=ProjectRead)
@@ -120,4 +127,4 @@ async def archive_project(
     project = await _get_owned_project(ctx, project_id)
     project.is_archived = True
     await ctx.db.flush()
-    return ProjectRead.model_validate(project)
+    return _read(ctx, project)

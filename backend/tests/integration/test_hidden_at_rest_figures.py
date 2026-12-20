@@ -4,7 +4,7 @@ see them, and nowhere else.
 One organisation (INR), seeded through the API:
 
 * E1, project A, 03-01: bank 100 (70 + 30 hidden) / income 100 (70 + 30), split on both sides.
-* E2, project A, 03-02: bank 50 (20 + 30 hidden) / income 50 plain, split on the debit side only.
+* E2, project A, 03-02: bank 50 (20 + 30 hidden) / income 50 (20 + 30), split on both sides.
 * E3, project B, 03-03: bank 200 (150 + 50 hidden) / income 200 (150 + 50).
 * E4, project A, 03-04: expense 10 / bank 10, plain. E5, project B, 03-05: expense 5 / bank 5.
 
@@ -46,7 +46,7 @@ MEMBER_PERMS = ["transaction.create", "report.view", "transaction.view_shadow"]
 
 # hand-computed figures per caller
 BANK = {"owner": D(335), "restricted": D(225), "mixed": D(285)}
-INCOME = {"owner": D(350), "restricted": D(270), "mixed": D(300)}
+INCOME = {"owner": D(350), "restricted": D(240), "mixed": D(300)}
 EXPENSE = D(15)
 OPENING_BANK = {"owner": D(300), "restricted": D(220), "mixed": D(250)}  # E1 + E3
 OPENING_INCOME = OPENING_BANK
@@ -79,7 +79,7 @@ async def _world(client, sysdb):
     e1 = await _post(client, own, a, "2026-03-01", [
         _line(bank, "debit", "100", "70"), _line(income, "credit", "100", "70")])
     e2 = await _post(client, own, a, "2026-03-02", [
-        _line(bank, "debit", "50", "20"), _line(income, "credit", "50")])
+        _line(bank, "debit", "50", "20"), _line(income, "credit", "50", "20")])
     e3 = await _post(client, own, b, "2026-03-03", [
         _line(bank, "debit", "200", "150"), _line(income, "credit", "200", "150")])
     e4 = await _post(client, own, a, "2026-03-04", [
@@ -199,7 +199,7 @@ async def test_reports_match_today_for_each_caller(env):
         amounts = sorted(D(e["amount"]) for e in found["entries"])
         expected = {
             "owner": [D(50), D(100), D(200)],
-            "restricted": [D(50), D(70), D(150)],
+            "restricted": [D(20), D(70), D(150)],
             "mixed": [D(50), D(100), D(150)],
         }[who]
         assert amounts == expected, who
@@ -422,7 +422,7 @@ async def test_restricted_member_cannot_post_a_split_draft(env):
     balanced = await _draft(client, own, w["a"], [
         _line(w["bank"], "debit", "100", "70"), _line(w["income"], "credit", "100", "70")])
     unbalanced = await _draft(client, own, w["a"], [
-        _line(w["bank"], "debit", "100", "70"), _line(w["income"], "credit", "90")])
+        _line(w["bank"], "debit", "100", "70"), _line(w["income"], "credit", "90", "60")])
     for txn_id in (balanced, unbalanced):
         r = await _post_draft(client, rm, txn_id)
         assert r.status_code == 403, r.text

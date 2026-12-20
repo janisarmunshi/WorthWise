@@ -38,7 +38,7 @@ interface Drill {
 export function Reports() {
   const k = useOrgKey()
   const qc = useQueryClient()
-  const { orgId, orgRole, productAdmin, permissions } = useSession()
+  const { orgId, orgRole, productAdmin } = useSession()
   const canSeeBalances = orgRole === 'owner' || orgRole === 'admin' || productAdmin
   const canSetUp = orgRole === 'owner' || orgRole === 'admin'
   const views = VIEWS.filter((v) => !v.balances || canSeeBalances)
@@ -148,7 +148,6 @@ export function Reports() {
                 multi={hasNoSingleTotal(effective.view, known ?? [], effective.projects)}
                 myCurrency={myCurrency}
                 onChangeMyCurrency={(code) => saveMine.mutate(code)}
-                canSeeFullAmounts={permissions.includes('transaction.view_shadow') || productAdmin}
               />
               {view.report === 'analysis' && (
                 <div className="flex items-center gap-2 mb-3 text-sm no-print">
@@ -261,11 +260,6 @@ function Report({ viewKey, label, name, params, organization, projectNames, onDr
         )}
       </div>
       {exportError && <p className="text-xs text-rose-600 mb-2">Export failed. Try again.</p>}
-      {report.restricted && (
-        <p className="text-xs text-amber-700 bg-amber-50 rounded px-2 py-1 mb-2">
-          Some amounts are hidden from you, so totals may not balance.
-        </p>
-      )}
       {!report.complete ? (
         <MissingRates missing={report.missing_rates} onOpenRates={onOpenRates} />
       ) : (
@@ -293,8 +287,9 @@ function Body({
     const pct = report.rows.find((r) => r.key === 'net_worth_pct')
     const endIndex = report.columns.findIndex((c) => c.key === `${series?.key}:end`)
     const end = worth?.values[endIndex]
-    const delta = worth?.values[endIndex + 1]
-    const percent = pct?.values[endIndex + 1]
+    const changeIndex = report.columns.findIndex((c) => c.key === `${series?.key}:change`)
+    const delta = worth?.values[changeIndex]
+    const percent = pct?.values[changeIndex]
     return (
       <>
         {series && end !== null && end !== undefined && (

@@ -178,6 +178,7 @@ export interface Project {
   base_currency?: string | null
   is_archived?: boolean
   sort_order?: number
+  full_amounts?: boolean
 }
 export interface ProjectPayload {
   name?: string
@@ -691,6 +692,8 @@ export interface ReportColumn {
   date_from: string | null
   date_to: string | null
   project_id: string | null
+  part: 'primary' | 'secondary' | 'total' | null
+  group: string | null
 }
 export interface DrillRef {
   account_id: string | null
@@ -713,6 +716,7 @@ export interface ReportRow {
   depth: number
   account_id: string | null
   has_children: boolean
+  percent?: boolean
   values: (string | null)[]
   drill: (DrillRef | null)[]
 }
@@ -750,12 +754,18 @@ export interface ReportEntry {
   account_name: string
   other_accounts: string
   currency: string
+  primary: string
+  secondary: string
   amount: string
+  converted_primary: string | null
+  converted_secondary: string | null
   converted: string | null
 }
 export interface EntriesData extends ReportMeta {
   entries: ReportEntry[]
-  subtotals: { currency: string; amount: string }[]
+  subtotals: { currency: string; primary: string; secondary: string; amount: string }[]
+  total_primary: string | null
+  total_secondary: string | null
   total: string | null
   total_entries: number
 }

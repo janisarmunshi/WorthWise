@@ -5,8 +5,8 @@ import { emptyForm, emptyRow, type FormState } from '@/lib/txnForm'
 const form = (over: Partial<FormState> = {}): FormState => ({
   ...emptyForm('p1', 'AED'),
   lines: [
-    { ...emptyRow('debit'), account_id: 'rent', amount: '3000' },
-    { ...emptyRow('credit'), account_id: 'bank', amount: '3000' },
+    { ...emptyRow('debit'), account_id: 'rent', primary: '3000' },
+    { ...emptyRow('credit'), account_id: 'bank', primary: '3000' },
   ],
   ...over,
 })
@@ -28,7 +28,7 @@ describe('scheduleProblem', () => {
     const open = form({ lines: [{ ...emptyRow('debit'), account_id: 'bill' }, { ...emptyRow('credit'), account_id: 'bank' }] })
     expect(scheduleProblem(sched(), open)).toMatch(/amount on every line/i)
     expect(scheduleProblem(sched({ mode: 'draft' }), open)).toBeNull()
-    const off = form({ lines: [{ ...emptyRow('debit'), account_id: 'a', amount: '10' }, { ...emptyRow('credit'), account_id: 'b', amount: '9' }] })
+    const off = form({ lines: [{ ...emptyRow('debit'), account_id: 'a', primary: '10' }, { ...emptyRow('credit'), account_id: 'b', primary: '9' }] })
     expect(scheduleProblem(sched(), off)).toMatch(/equal/i)
   })
 })
@@ -43,7 +43,7 @@ describe('recurringBody', () => {
     ])
   })
   it('leaves empty amounts out of a review draft', () => {
-    const open = form({ lines: [{ ...emptyRow('debit'), account_id: 'bill', amount: '0' }, { ...emptyRow('credit'), account_id: 'bank' }] })
+    const open = form({ lines: [{ ...emptyRow('debit'), account_id: 'bill', primary: '0' }, { ...emptyRow('credit'), account_id: 'bank' }] })
     expect(recurringBody(sched({ mode: 'draft' }), open).lines.map((l) => l.amount)).toEqual([null, null])
   })
   it('ends on a date', () => {

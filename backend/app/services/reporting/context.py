@@ -21,8 +21,8 @@ from app.services.balances import BalanceView
 from app.services.currencies import assert_known_currency, household_settings, NO_ORG_CURRENCY
 from app.services.rates import load_rate_book
 from app.services.reporting.columns import period_slices, previous_period, same_period_last_year
-from app.services.reporting.query import posted_conditions
-from app.services.reporting.values import ZERO, Converter, LedgerRow
+from app.services.reporting.query import ledger_rows, posted_conditions
+from app.services.reporting.values import ZERO, Converter, LedgerRow, Part
 
 MAX_COLUMNS = 24
 #: residue of dividing by an inverse rate; anything smaller is zero
@@ -44,7 +44,6 @@ class ReportParams:
     columns: str = "total"
     depth: int | None = None
     show_zero: bool = False
-    primary_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,6 +94,27 @@ class ReportContext:
     fiscal_start: int
     org_name: str
     first_entry: date | None = field(default=None)
+    #: which part of each amount the figures show
+    part: Part = "total"
+    _raw_rows: dict[tuple, list[LedgerRow]] = field(default_factory=dict, repr=False)
+
+    async def rows(self, **kwargs) -> list[LedgerRow]:
+        """Ledger rows for the report, read once per distinct set of arguments and shown as
+        ``self.part``. Every row is kept, so each part sees the same columns."""
+        kwargs.setdefault("household_id", self.ctx.household_id)
+        kwargs.setdefault("view", self.view)
+        kwargs.setdefault("project_ids", self.project_ids)
+        kwargs.setdefault("date_to", self.params.date_to)
+
+        def freeze(value):
+            if isinstance(value, (set, frozenset, list, tuple)):
+                return tuple(sorted(value, key=str))
+            return value
+
+        key = tuple(sorted(((k, freeze(v)) for k, v in kwargs.items()), key=lambda kv: kv[0]))
+        if key not in self._raw_rows:
+            self._raw_rows[key] = await ledger_rows(self.ctx.db, **kwargs)
+        return [r.only(self.part) for r in self._raw_rows[key]]
 
     # --- facts -----------------------------------------------------------------------------------
     @property
@@ -267,9 +287,6 @@ async def build_context(
 
     full = view.full_amount_project_ids
     restricted = full is not None and any(p.id not in full for p in projects)
-    if params.primary_only and not restricted:
-        view = BalanceView(project_ids=view.project_ids, full_amount_project_ids=frozenset())
-        restricted = True
 
     accounts = list(
         (await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id)))

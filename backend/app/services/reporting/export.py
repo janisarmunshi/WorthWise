@@ -23,7 +23,7 @@ TITLES = {
     "analysis": "Spending and income analysis",
 }
 AS_OF = {"trial-balance", "balance-sheet"}
-RESTRICTED_NOTE = "Some amounts are hidden from you, so totals may not balance"
+PART_LABEL = {"primary": "Primary", "secondary": "Secondary", "total": "Total"}
 
 
 def title_of(report: ReportResponse, variant: dict[str, str]) -> str:
@@ -52,8 +52,6 @@ def header_block(
     ]
     if "group_by" in variant:
         header.append(("Grouped by", variant["group_by"]))
-    if report.restricted:
-        header.append(("Note", RESTRICTED_NOTE))
     for missing in report.missing_rates:
         header.append(
             ("Missing exchange rate",
@@ -63,15 +61,19 @@ def header_block(
 
 
 def _column_heads(report: ReportResponse) -> list[str]:
-    return [
+    heads = [
         f"{c.label} ({c.currency})" if c.currency and c.kind != "currency" else c.label
         for c in report.columns
+    ]
+    return [
+        h if c.part is None else f"{h}: {PART_LABEL[c.part]}"
+        for h, c in zip(heads, report.columns, strict=True)
     ]
 
 
 def _places(report: ReportResponse, row: ReportRow, index: int, decimals: dict[str, int]) -> int:
     column = report.columns[index]
-    if column.kind == "change_pct" or row.key.endswith(("savings_rate", "_pct")):
+    if column.kind == "change_pct" or row.percent or row.key.endswith(("savings_rate", "_pct")):
         return 2
     return decimals.get(column.currency or report.currency or "", 2)
 

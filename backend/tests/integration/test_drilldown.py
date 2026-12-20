@@ -102,10 +102,11 @@ async def test_restricted_member_sees_primary_amounts_and_no_balances(env):
     pl = await report(client, admin, "profit-loss")
     found = await entries(client, admin, pl, "total:expense")
     assert found["restricted"] and D(found["total"]) == 300
-    assert "500" not in str(found["entries"]) + str(found["subtotals"])
+    # Only the amount fields: ids are random and may contain "500".
+    money = ("primary", "secondary", "amount", "converted_primary", "converted_secondary", "converted")
+    shown = [row[k] for row in found["entries"] + found["subtotals"] for k in money if row.get(k) is not None]
+    assert shown and all(D(v) != 500 for v in shown)
     full = await report(client, own, "profit-loss")
-    shown = await entries(client, own, full, "total:expense", primary_only=True)
-    assert D(shown["total"]) == 300
 
     editor = auth(signed("ed", org_id=org, org_role="editor", permissions=("report.view",)))
     await client.get(f"{API}/me", headers=editor)
@@ -148,3 +149,20 @@ async def test_missing_rate_lists_no_entries(env):
     body = r.json()
     assert body["complete"] is False and body["entries"] == [] and body["total"] is None
     assert body["missing_rates"][0]["to_currency"] == "INR"
+
+
+async def test_entered_view_single_currency_total_uses_its_places(env):
+    """As entered, one currency: the grand total is rounded like that currency (KWD, 3 places)."""
+    client, _, _ = env
+    own, _ = await make_org(client, currency="KWD")
+    b = await book(client, own, "Kuwait", "KWD")
+    await post_txn(client, own, b, "1.2345", currency="KWD", date="2026-03-05")
+    # no column currency named: the one currency found decides the places
+    r = await client.get(f"{API}/reports/entries", headers=own, params={
+        "date_to": "2026-12-31", "account_type": "expense", "currency_view": "entered"})
+    assert r.status_code == 200, r.text
+    found = r.json()
+    assert [s["currency"] for s in found["subtotals"]] == ["KWD"]
+    sub = found["subtotals"][0]
+    assert D(found["total_primary"]) == D(sub["primary"]) == D("1.235")
+    assert D(found["total"]) == D(sub["amount"]) == D("1.235")

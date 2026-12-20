@@ -26,15 +26,15 @@ describe('reportQuery', () => {
     const q = reportQuery({ ...filters, view: 'other', currency: 'USD' }, two, today, 1)
     expect(q).toMatchObject({ currency_view: 'other', currency: 'USD' })
   })
-  it('includes projects, custom dates, other currency and primary only', () => {
+  it('includes projects, custom dates, other currency', () => {
     const q = reportQuery(
       { ...DEFAULT_FILTERS, preset: 'custom', from: '2026-01-02', to: '2026-02-03', view: 'other',
-        currency: 'KWD', projects: ['b'], primaryOnly: true, showZero: true },
+        currency: 'KWD', projects: ['b'], showZero: true },
       two, today, 1,
     )
     expect(q).toMatchObject({
       date_from: '2026-01-02', date_to: '2026-02-03', currency: 'KWD', project_ids: ['b'],
-      primary_only: true, show_zero: true,
+      show_zero: true,
     })
   })
   it('looks only at selected projects to decide whether there is one total', () => {
