@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, type FormRow } from '@/lib/txnForm'
+import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, secondaryInvalid, type FormRow } from '@/lib/txnForm'
 import type { Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 
@@ -308,6 +308,13 @@ describe('primary and secondary', () => {
     rows = rebalance(rows.map((r) => (r.key === 'd' ? { ...r, secondary: '30', autoSecondary: false } : r)), 'd')
     rows = rebalance(rows.map((r) => (r.key === 'd' ? { ...r, secondary: '', autoSecondary: false } : r)), 'd')
     expect(rows.map((r) => r.secondary)).toEqual(['', ''])
+  })
+  it('a mistyped secondary is invalid', () => {
+    for (const bad of ['3o', '-5', '30.5.1', '1.23456']) expect(secondaryInvalid([d('70', bad), c('70', '')])).toBe(true)
+  })
+  it('a blank or well-typed secondary is valid', () => {
+    expect(secondaryInvalid([d('70', ''), c('70', ' ')])).toBe(false)
+    expect(secondaryInvalid([d('70', '1,000.1234'), c('70', '.5')])).toBe(false)
   })
   it('lineParts shows each part of a line', () => {
     expect(lineParts({ id: 'l', account_id: 'a', direction: 'debit', amount: '100.0000', primary_amount: '70.0000', shadow_amount: '30.0000', restricted: false, memo: null }))

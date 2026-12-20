@@ -136,6 +136,18 @@ export function secondaryUneven(rows: FormRow[]): boolean {
   return debit !== credit
 }
 
+/**
+ * True when a row has a typed secondary that is not a valid amount: not a plain positive number,
+ * or more than 4 decimals. ``toUnits`` would quietly read it as 0 or cut it short.
+ */
+export function secondaryInvalid(rows: FormRow[]): boolean {
+  return rows.some((r) => {
+    if (r.secondary.trim() === '') return false
+    const n = normalizeAmount(r.secondary)
+    return n === null || (n.split('.')[1] ?? '').length > 4
+  })
+}
+
 /** Rows with every secondary part removed: what a member without access may send. */
 export const clearSecondary = (rows: FormRow[]): FormRow[] =>
   rows.map((r) => (r.secondary === '' && !r.autoSecondary ? r : { ...r, secondary: '', autoSecondary: false }))

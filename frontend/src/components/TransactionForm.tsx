@@ -11,7 +11,7 @@ import { RepeatPanel } from '@/components/RepeatPanel'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
 import {
   clearSecondary, emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
-  secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
+  secondaryInvalid, secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
   type FormState,
 } from '@/lib/txnForm'
 
@@ -79,6 +79,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const totals = useMemo(() => formTotals(f.lines), [f.lines])
   const secondary = useMemo(() => secondaryTotals(f.lines), [f.lines])
   const uneven = secondaryOn && secondaryUneven(f.lines)
+  const badSecondary = secondaryOn && secondaryInvalid(f.lines)
   const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }))
   const setRow = (i: number, patch: Partial<FormState['lines'][number]>) =>
     setF((s) => ({ ...s, lines: s.lines.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
@@ -184,7 +185,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const setTransferAmount = (primary: string) => setF((s) => ({ ...s, lines: s.lines.map((r) => ({ ...r, primary, auto: false, secondary: '', autoSecondary: false })) }))
 
   const wantPosted = mode === 'correct' || f.status === 'posted'
-  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced) && !uneven && transferIssue === null
+  const canSubmit = !save.isPending && !!f.currency && !(wantPosted && !totals.balanced) && !uneven && !badSecondary && transferIssue === null
   const projectCurrency = projects.find((p) => p.id === f.project_id)?.base_currency ?? ''
   const submit = () => {
     if (canSubmit) save.mutate(wantPosted ? 'posted' : 'draft')
@@ -370,6 +371,9 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         <button type="button" onClick={() => setF((s) => ({ ...s, lines: rebalance([...s.lines, emptyRow(nextDirection(s.lines))]) }))} className="mt-2 text-xs text-emerald-700 flex items-center gap-1"><Plus className="h-3 w-3" />add line</button>
       )}
 
+      {kind === 'entry' && badSecondary && (
+        <p className="mt-2 text-xs text-rose-600" role="status">Enter a valid secondary amount.</p>
+      )}
       {kind === 'entry' && uneven && (
         <p className="mt-2 text-xs text-rose-600" role="status">Secondary amounts must be the same on both sides.</p>
       )}
