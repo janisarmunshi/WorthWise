@@ -32,3 +32,11 @@ describe('periodRange', () => {
     expect(periodRange('last-quarter', january, 1)).toEqual({ from: '2025-10-01', to: '2025-12-31' })
   })
 })
+
+describe('quick periods', () => {
+  it('last 3 and last 6 months end today', () => {
+    expect(range('last-3')).toEqual({ from: '2026-08-30', to: '2026-11-29' })
+    expect(range('last-6')).toEqual({ from: '2026-05-30', to: '2026-11-29' })
+    expect(periodRange('last-3', new Date(2026, 0, 5), 1)).toEqual({ from: '2025-10-06', to: '2026-01-05' })
+  })
+})

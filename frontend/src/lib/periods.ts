@@ -3,6 +3,8 @@ import { localToday } from './dates'
 export const PRESETS = [
   ['this-month', 'This month'],
   ['last-month', 'Last month'],
+  ['last-3', 'Last 3 months'],
+  ['last-6', 'Last 6 months'],
   ['this-quarter', 'This quarter'],
   ['last-quarter', 'Last quarter'],
   ['this-fy', 'This financial year'],
@@ -54,6 +56,10 @@ export function periodRange(preset: Preset, today: Date, fiscalStartMonth: numbe
       return span(first(y, yearStart - 12), last(y, yearStart - 1))
     case 'this-year':
       return span(first(y, 0), today)
+    case 'last-3':
+      return span(new Date(y, m - 3, today.getDate() + 1), today)
+    case 'last-6':
+      return span(new Date(y, m - 6, today.getDate() + 1), today)
     case 'last-12':
       return span(new Date(y - 1, m, today.getDate() + 1), today)
     default:

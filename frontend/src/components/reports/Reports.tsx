@@ -13,18 +13,20 @@ import { FilterBar } from './FilterBar'
 import { MissingRates } from './MissingRates'
 import { ReportTable } from './ReportTable'
 import { amount } from './format'
+import { canShowChanges, changesOf } from '@/lib/reportLook'
 
+// family reports first; the rest sit after a "For accountants" divider
 const VIEWS = [
-  { key: 'net-worth', label: 'Net worth', report: 'net-worth', balances: true },
-  { key: 'profit-loss', label: 'Income & expenses', report: 'profit-loss', balances: false },
-  { key: 'balance-sheet', label: 'Balance sheet', report: 'balance-sheet', balances: true },
-  { key: 'cash-flow', label: 'Cash flow', report: 'cash-flow-statement', balances: true },
-  { key: 'spending', label: 'Spending', report: 'analysis', balances: false },
-  { key: 'income', label: 'Income', report: 'analysis', balances: false },
-  { key: 'flow', label: 'Where it went', report: 'profit-loss', balances: false },
-  { key: 'trial-balance', label: 'Trial balance', report: 'trial-balance', balances: true },
-  { key: 'revaluation', label: 'Currency gains', report: null, balances: true },
-  { key: 'rates', label: 'Exchange rates', report: null, balances: false },
+  { key: 'net-worth', label: 'Net worth', report: 'net-worth', balances: true, family: true },
+  { key: 'balance-sheet', label: 'Balance sheet', report: 'balance-sheet', balances: true, family: true },
+  { key: 'profit-loss', label: 'Income & expenses', report: 'profit-loss', balances: false, family: true },
+  { key: 'spending', label: 'Spending', report: 'analysis', balances: false, family: true },
+  { key: 'cash-flow', label: 'Cash flow', report: 'cash-flow-statement', balances: true, family: false },
+  { key: 'income', label: 'Income', report: 'analysis', balances: false, family: false },
+  { key: 'flow', label: 'Where it went', report: 'profit-loss', balances: false, family: false },
+  { key: 'trial-balance', label: 'Trial balance', report: 'trial-balance', balances: true, family: false },
+  { key: 'revaluation', label: 'Currency gains', report: null, balances: true, family: false },
+  { key: 'rates', label: 'Exchange rates', report: null, balances: false, family: false },
 ] as const
 
 type ViewKey = (typeof VIEWS)[number]['key']
@@ -77,7 +79,12 @@ export function Reports() {
   const known = projects.data
   const selected = known ? filters.projects.filter((id) => known.some((p) => p.id === id)) : filters.projects
   const effective = { ...filters, projects: selected }
-  const query = reportQuery(effective, known ?? [], new Date(), fiscalStart)
+  // the balance sheet has its own layout switch: months side by side, or projects side by side
+  const layout = filters.balanceLayout ?? 'months'
+  const forView: ReportFilters = view.key === 'balance-sheet'
+    ? { ...effective, columns: layout === 'project' ? 'project' : 'month' }
+    : effective
+  const query = reportQuery(forView, known ?? [], new Date(), fiscalStart)
   // spending and income share one endpoint
   const extra =
     view.report === 'analysis' ? { kind: view.key === 'income' ? 'income' : 'expense', group_by: groupBy } : {}
@@ -101,17 +108,25 @@ export function Reports() {
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4 print:border-0 print:p-0">
-      <div className="flex gap-1 mb-3 flex-wrap no-print">
-        {views.map((v) => (
-          <button
-            key={v.key}
-            onClick={() => { setChosen(v.key); setDrill(null) }}
-            className={`px-3 py-1.5 text-sm font-medium rounded-lg ${view.key === v.key ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-          >
-            {v.label}
-          </button>
+      <nav aria-label="Reports" className="flex gap-1.5 mb-4 flex-wrap items-center no-print">
+        {views.map((v, i) => (
+          <span key={v.key} className="contents">
+            {!v.family && (i === 0 || views[i - 1].family) && (
+              <span className="flex items-center gap-1.5 pl-1 pr-0.5 text-xs text-slate-400">
+                <span aria-hidden="true" className="hidden h-5 w-px bg-slate-200 sm:inline-block" />
+                For accountants
+              </span>
+            )}
+            <button
+              onClick={() => { setChosen(v.key); setDrill(null) }}
+              aria-current={view.key === v.key ? 'page' : undefined}
+              className={`min-h-[36px] px-3.5 text-sm font-medium rounded-full border sm:min-h-0 sm:py-1.5 ${view.key === v.key ? 'border-emerald-600 bg-emerald-600 text-white' : v.family ? 'border-slate-200 text-slate-700 hover:bg-slate-50' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}
+            >
+              {v.label}
+            </button>
+          </span>
         ))}
-      </div>
+      </nav>
 
       {view.key === 'revaluation' ? (
         <Revaluation currency={myCurrency} projectIds={selected} onOpenRates={openRates} />
@@ -141,9 +156,25 @@ export function Reports() {
             <DrillDown query={query} drill={drill.ref} title={drill.title} onClose={close} onDrill={open} onOpenRates={openRates} />
           ) : (
             <>
+              {view.key === 'balance-sheet' && (
+                <div role="radiogroup" aria-label="Balance sheet layout" className="mb-2 inline-flex rounded-full border border-slate-200 p-0.5 text-sm no-print">
+                  {([['months', 'Across months'], ['project', 'By project']] as const).map(([value, text]) => (
+                    <button key={value} type="button" role="radio" aria-checked={layout === value} onClick={() => change({ balanceLayout: value })}
+                      className={`rounded-full px-3 py-1 ${layout === value ? 'bg-slate-800 text-white' : 'text-slate-600'}`}>
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              )}
               <FilterBar
-                filters={effective}
-                onChange={change}
+                filters={forView}
+                onChange={(patch) => {
+                  // on the balance sheet the Columns control picks the layout, leaving other reports alone
+                  if (view.key === 'balance-sheet' && patch.columns) {
+                    const { columns, ...rest } = patch
+                    change({ ...rest, balanceLayout: columns === 'project' ? 'project' : 'months' })
+                  } else change(patch)
+                }}
                 projects={known ?? []}
                 multi={hasNoSingleTotal(effective.view, known ?? [], effective.projects)}
                 myCurrency={myCurrency}
@@ -195,6 +226,7 @@ function Report({ viewKey, label, name, params, organization, projectNames, onDr
   const k = useOrgKey()
   const q = useQuery({ queryKey: k('report', name, params), queryFn: () => wwApi.getReport(name, params) })
   const [picked, setPicked] = useState('')
+  const [showChanges, setShowChanges] = useState(false)
   const [exportError, setExportError] = useState(false)
 
   const download = async (format: 'csv' | 'xlsx') => {
@@ -228,6 +260,8 @@ function Report({ viewKey, label, name, params, organization, projectNames, onDr
     : []
   const choice = choices.find((c) => c.key === picked)?.key ?? choices[0]?.key ?? 'total'
   const column = Math.max(0, report.columns.findIndex((c) => c.key === choice))
+  const changeable = viewKey !== 'flow' && canShowChanges(report)
+  const changes = changeable && showChanges
 
   return (
     <div>
@@ -251,6 +285,16 @@ function Report({ viewKey, label, name, params, organization, projectNames, onDr
             </select>
           </label>
         )}
+        {changeable && report.complete && (
+          <div role="radiogroup" aria-label="Show" className="inline-flex rounded-full border border-slate-200 p-0.5 text-sm">
+            {([[false, 'Values'], [true, 'Changes']] as const).map(([on, text]) => (
+              <button key={text} type="button" role="radio" aria-checked={changes === on} onClick={() => setShowChanges(on)}
+                className={`rounded-full px-3 py-0.5 ${changes === on ? 'bg-slate-800 text-white' : 'text-slate-600'}`}>
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
         {report.complete && viewKey !== 'flow' && (
           <span className="ml-auto flex gap-3 text-sm text-emerald-700">
             <button onClick={() => void download('csv')} className="flex items-center gap-1"><Download className="h-4 w-4" />CSV</button>
@@ -263,21 +307,24 @@ function Report({ viewKey, label, name, params, organization, projectNames, onDr
       {!report.complete ? (
         <MissingRates missing={report.missing_rates} onOpenRates={onOpenRates} />
       ) : (
-        <Body viewKey={viewKey} report={report} choice={choice} column={column} onDrill={onDrill} />
+        <Body viewKey={viewKey} report={report} choice={choice} column={column} onDrill={onDrill} changes={changes} />
       )}
     </div>
   )
 }
 
 function Body({
-  viewKey, report, choice, column, onDrill,
+  viewKey, report, choice, column, onDrill, changes = false,
 }: {
   viewKey: ViewKey
   report: ReportData
   choice: string
   column: number
   onDrill: (ref: DrillRef, title: string) => void
+  /** The table shows each period's change from the one before (charts keep the values). */
+  changes?: boolean
 }) {
+  const table = changes ? changesOf(report) : report
   if (viewKey === 'flow') {
     return <FlowDiagram report={report} column={column} onDrill={onDrill} />
   }
@@ -290,18 +337,39 @@ function Body({
     const changeIndex = report.columns.findIndex((c) => c.key === `${series?.key}:change`)
     const delta = worth?.values[changeIndex]
     const percent = pct?.values[changeIndex]
+    const owned = Math.max(0, Number(report.rows.find((r) => r.key === 'total:asset')?.values[endIndex] ?? 0))
+    const owed = Math.abs(Number(report.rows.find((r) => r.key === 'total:liability')?.values[endIndex] ?? 0))
+    const ownedShare = owned + owed > 0 ? (owned / (owned + owed)) * 100 : 100
     return (
       <>
         {series && end !== null && end !== undefined && (
-          <p className="mb-2">
-            <span className="text-2xl font-semibold">{series.currency} {amount(end, series.currency)}</span>
+          <section aria-label="Net worth" className="mb-4 rounded-xl border border-slate-200 p-4">
+            <p className="text-sm text-slate-500">Net worth at the end of the period</p>
+            <p className="mt-1 tabular-nums">
+              <span className="mr-1.5 text-base font-medium text-slate-500">{series.currency}</span>
+              <span className="text-3xl font-semibold">{amount(end, series.currency)}</span>
+            </p>
             {delta !== null && delta !== undefined && (
-              <span className="ml-2 text-sm text-slate-600">
+              <p className={`mt-1 text-sm font-medium ${Number(delta) >= 0 ? 'text-gain' : 'text-rose-600'}`}>
                 {Number(delta) >= 0 ? '▲' : '▼'} {amount(delta.replace(/^-/, ''), series.currency)}
-                {percent !== null && percent !== undefined && ` (${Number(percent).toFixed(1)}%)`} over the period
-              </span>
+                {percent !== null && percent !== undefined && ` (${Number(percent).toFixed(1)}%)`}
+                <span className="font-normal text-slate-500"> over the period</span>
+              </p>
             )}
-          </p>
+            {owned + owed > 0 && (
+              <div className="mt-3">
+                <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full" role="img"
+                  aria-label={`Owned ${amount(owned.toFixed(2), series.currency)}, owed ${amount(owed.toFixed(2), series.currency)}`}>
+                  <span className="rounded-l-full bg-emerald-600" style={{ width: `${ownedShare}%` }} />
+                  {owed > 0 && <span className="flex-1 rounded-r-full bg-rose-500" />}
+                </div>
+                <div className="mt-1.5 flex justify-between text-xs text-slate-500 tabular-nums">
+                  <span>Owned {amount(owned.toFixed(2), series.currency)}</span>
+                  <span>Owed {amount(owed.toFixed(2), series.currency)}</span>
+                </div>
+              </div>
+            )}
+          </section>
         )}
         {series && (
           <NetWorthChart
@@ -312,7 +380,7 @@ function Body({
             onDrill={onDrill}
           />
         )}
-        <ReportTable report={report} onDrill={onDrill} hide={(r) => r.key === 'net_worth_pct'} />
+        <ReportTable report={table} onDrill={onDrill} changes={changes} hide={(r) => r.key === 'net_worth_pct'} />
       </>
     )
   }
@@ -325,7 +393,7 @@ function Body({
           <MonthlyTrend report={report} column={column} onDrill={onDrill} />
         </>
       )}
-      <ReportTable report={report} onDrill={onDrill} collapsible={viewKey === 'spending' || viewKey === 'income'} />
+      <ReportTable report={table} onDrill={onDrill} changes={changes} collapsible={viewKey === 'spending' || viewKey === 'income'} />
       {(viewKey === 'spending' || viewKey === 'income') && report.shares && Object.keys(report.shares).length > 0 && (
         <p className="text-xs text-slate-500 mt-2">
           Largest shares:{' '}
