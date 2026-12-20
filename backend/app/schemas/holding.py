@@ -33,9 +33,8 @@ class DepositIn(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=20, decimal_places=4)
     instalment: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
     pay_account_id: uuid.UUID | None = None
-    # a deposit already under way: `amount` is today's balance, `principal` what was put in (defaults to the balance)
+    # a deposit already under way: `amount` is today's balance, which is also what counts as put in
     running: bool = False
-    principal: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
 
     @model_validator(mode="after")
     def _check(self) -> "DepositIn":
@@ -43,10 +42,6 @@ class DepositIn(BaseModel):
             raise ValueError("the maturity date must be after the start date")
         if not self.running and self.pay_account_id is None:
             raise ValueError("choose the account the deposit is paid from")
-        if self.principal is not None and not self.running:
-            raise ValueError("principal is only for a deposit that is already running")
-        if self.principal is not None and self.principal > self.amount:
-            raise ValueError("what was put in cannot be more than today's balance")
         return self
 
 
@@ -70,6 +65,8 @@ class HoldingIn(BaseModel):
             raise ValueError("deposit terms are only for fixed and recurring deposits")
         if self.kind == "recurring_deposit" and self.deposit.instalment is None:
             raise ValueError("a recurring deposit needs its monthly instalment")
+        if self.kind == "recurring_deposit" and self.deposit.pay_account_id is None:
+            raise ValueError("a recurring deposit needs the account its instalments are paid from")
         if self.kind == "fixed_deposit" and self.deposit.instalment is not None:
             raise ValueError("a fixed deposit has no instalment")
         return self

@@ -18,7 +18,7 @@ from app.schemas.holding import DepositIn
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services.deposits import Planned, Terms, plan_events
 from app.services.opening import ensure_opening_equity_account
-from app.services.portfolio import BUY, INTEREST, State, Trade, apply, replay
+from app.services.portfolio import BUY, State, Trade, apply, replay
 
 # the dated events that count as interest or a maturity: what the schedule has got to
 _PERIODIC = ("interest", "maturity")
@@ -44,7 +44,6 @@ async def open_deposit(ctx: RequestContext, h: Holding, d: DepositIn, today: dat
     """Post what the deposit starts with, keep its terms on the holding, and plan its events."""
     from app.api.v1.transactions import create_transaction
 
-    principal = d.principal if d.running and d.principal is not None else d.amount
     D, C = "debit", "credit"
     if d.running:
         # already under way: today's balance comes in against opening balance equity
@@ -59,16 +58,13 @@ async def open_deposit(ctx: RequestContext, h: Holding, d: DepositIn, today: dat
         ),
         ctx,
     )
-    ctx.db.add(HoldingTrade(household_id=ctx.household_id, holding_id=h.id, on=on, kind=BUY, units=principal, amount=principal, transaction_id=made.id))
-    if d.amount > principal:  # the interest already added to a running deposit
-        extra = d.amount - principal
-        ctx.db.add(HoldingTrade(household_id=ctx.household_id, holding_id=h.id, on=on, kind=INTEREST, units=extra, amount=extra, note="interest earned before it was added here", transaction_id=made.id))
+    ctx.db.add(HoldingTrade(household_id=ctx.household_id, holding_id=h.id, on=on, kind=BUY, units=d.amount, amount=d.amount, transaction_id=made.id))
 
     h.deposit_ref, h.start_date, h.maturity_date, h.rate = d.deposit_ref, d.start_date, d.maturity_date, d.rate
     h.compounding, h.interest_mode, h.instalment, h.pay_account_id = d.compounding, d.interest_mode, d.instalment, d.pay_account_id
     h.schedule_from = today if d.running else d.start_date
     await ctx.db.flush()
-    for p in plan_events(terms_of(h), h.schedule_from, d.amount, principal):
+    for p in plan_events(terms_of(h), h.schedule_from, d.amount, d.amount):
         ctx.db.add(_event(h, p))
     await ctx.db.flush()
 
@@ -77,9 +73,10 @@ async def rebuild(ctx: RequestContext, h: Holding, today: date) -> None:
     """Replace the waiting events with a fresh plan from the book balance. Confirmed and skipped ones stay."""
     events = list((await ctx.db.execute(select(DepositEvent).where(DepositEvent.holding_id == h.id))).scalars())
     done = [e for e in events if e.status != "waiting"]
-    await ctx.db.execute(delete(DepositEvent).where(DepositEvent.holding_id == h.id, DepositEvent.status == "waiting"))
     trades = list((await ctx.db.execute(select(HoldingTrade).where(HoldingTrade.holding_id == h.id))).scalars())
     from_date = max((e.due_date for e in done if e.kind in _PERIODIC), default=h.schedule_from)
+    # a waiting event dated on or before from_date (an instalment whose posting failed) stays for the owner to deal with
+    await ctx.db.execute(delete(DepositEvent).where(DepositEvent.holding_id == h.id, DepositEvent.status == "waiting", DepositEvent.due_date > from_date))
     # the balance as it stood on from_date: instalments after it are projected by the plan, once
     _, book, principal = figures([t for t in trades if t.on <= from_date])
     posted = {e.due_date for e in done if e.kind == "instalment"}  # confirmed or skipped: only their interest effect is kept

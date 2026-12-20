@@ -194,6 +194,8 @@ async def create_holding(payload: HoldingIn, ctx: RequestContext = Depends(requi
     if project is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid project")
     ctx.require_project_write(project.id)
+    if payload.deposit is not None and not ctx.sees_full_amounts(project.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="investments need access to the full amounts of the project")
     currency = await assert_known_currency(ctx.db, payload.currency)
     account = await _account(ctx, payload.name, PARENT[payload.kind], AccountType.asset, NormalBalance.debit, currency=currency)
     h = Holding(household_id=ctx.household_id, project_id=project.id, account_id=account.id, name=payload.name, kind=payload.kind, currency=currency, symbol=payload.symbol, notes=payload.notes, created_by=ctx.user.id,

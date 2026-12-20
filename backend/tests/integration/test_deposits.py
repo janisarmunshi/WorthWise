@@ -86,13 +86,14 @@ async def test_a_running_rd_starts_from_today_against_opening_equity(env, monkey
     assert await _balance(client, own, b["cash"]) == cash_before  # cash untouched
 
 
-async def test_a_running_fd_with_less_principal_keeps_the_ledger_at_todays_balance(env, monkeypatch):
+async def test_a_running_opening_posts_no_income(env, monkeypatch):
     client, _, _ = env
     own, _, b = await _setup(client, monkeypatch, today=date(2026, 5, 1))
-    h = await _deposit(client, own, b, deposit={"running": True, "amount": "101800", "principal": "100000", "pay_account_id": None})
+    h = await _deposit(client, own, b, deposit={"running": True, "amount": "101800", "pay_account_id": None})
     assert await _balance(client, own, h["account_id"]) == 101800
-    dep = h["deposit"]
-    assert D(dep["book_balance"]) == 101800 and D(dep["principal"]) == 100000
+    detail = (await client.get(f"{API}/holdings/{h['id']}", headers=own)).json()
+    assert D(detail["income"]) == 0 and D(detail["deposit"]["principal"]) == 101800
+    assert [(t["kind"], D(t["amount"])) for t in detail["trades"]] == [("buy", D("101800"))]
 
 
 async def test_deposit_fields_are_checked(env, monkeypatch):
@@ -108,6 +109,7 @@ async def test_deposit_fields_are_checked(env, monkeypatch):
     assert await code(deposit={"rate": "0"}) == 422 and await code(deposit={"rate": "51"}) == 422
     assert await code(deposit={"pay_account_id": None}) == 422  # needs an account unless running
     assert await code(kind="stock") == 422  # deposit sent on a stock
+    assert await code(kind="recurring_deposit", deposit={"instalment": "1000", "running": True, "pay_account_id": None}) == 422  # an RD's instalments need an account
     assert await code(kind="recurring_deposit", deposit={"instalment": "1000"}) == 201
 
 
@@ -166,3 +168,50 @@ async def test_rebuild_counts_posted_instalments_once(env, monkeypatch):
     assert not [r for r in rows if r[0] == "instalment" and r[1] in ("2026-02-01", "2026-03-01") and r[2] == "waiting"]
     first = next(e for e in detail["events"] if e["kind"] == "interest")
     assert first["due_date"] == "2026-04-01" and D(first["expected"]) == D("29.80")
+
+
+async def test_opening_a_deposit_needs_full_amounts(env, monkeypatch):
+    client, sysdb, _ = env
+    own, org, b = await _setup(client, monkeypatch)
+    sub = f"dep-editor-{uuid.uuid4().hex[:6]}"
+    ed = auth(signed(sub, org_id=org, org_role="editor", permissions=["transaction.create", "report.view"]))
+    assert (await client.get(f"{API}/holdings", headers=ed)).status_code == 200  # makes the member
+    async with sysdb() as s:
+        await s.execute(text(
+            "INSERT INTO member_project_access (id, member_id, project_id, access_level) "
+            "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'editor' FROM household_member m "
+            "JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = :s"), {"p": b["project"], "s": sub})
+        await s.commit()
+    txns_before = len((await client.get(f"{API}/transactions", headers=own)).json())
+    r = await client.post(f"{API}/holdings", json=_body(b), headers=ed)
+    assert r.status_code == 403 and "full amounts" in r.json()["detail"]
+    assert (await client.get(f"{API}/holdings", headers=own)).json() == []
+    assert len((await client.get(f"{API}/transactions", headers=own)).json()) == txns_before
+
+
+async def test_rebuild_keeps_an_earlier_waiting_instalment(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from app.models.holding import DepositEvent, Holding
+    from app.services.deposit_posting import rebuild
+
+    client, sysdb, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, name="RD", kind="recurring_deposit", deposit={
+        "rate": "6", "amount": "1000", "instalment": "1000", "maturity_date": "2026-07-01"})
+    hid = uuid.UUID(h["id"])
+    async with sysdb() as s:
+        holding = (await s.execute(select(Holding).where(Holding.id == hid))).scalar_one()
+        evs = list((await s.execute(select(DepositEvent).where(DepositEvent.holding_id == hid))).scalars())
+        # the 1 Feb instalment failed to post and still waits; the 1 Apr interest was confirmed
+        feb = next(e for e in evs if e.kind == "instalment" and e.due_date == date(2026, 2, 1))
+        feb.last_error = "account closed"
+        next(e for e in evs if e.kind == "interest" and e.due_date == date(2026, 4, 1)).status = "confirmed"
+        await s.flush()
+        await rebuild(SimpleNamespace(db=s), holding, date(2026, 4, 15))
+        await s.commit()
+    rows = (await client.get(f"{API}/holdings/{h['id']}", headers=own)).json()["events"]
+    kept = [e for e in rows if e["kind"] == "instalment" and e["due_date"] == "2026-02-01"]
+    assert len(kept) == 1 and kept[0]["status"] == "waiting" and kept[0]["last_error"] == "account closed"
