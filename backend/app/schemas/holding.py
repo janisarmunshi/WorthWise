@@ -201,6 +201,7 @@ class DepositUpcoming(BaseModel):
     expected: Decimal
     currency: str
     overdue: bool
+    last_error: str | None = None
 
 
 class DepositRead(BaseModel):

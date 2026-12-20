@@ -153,9 +153,10 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
         )
     ).all()
     for e, h in events:
-        if not h.is_deposit or (e.due_date < start and e.kind == "instalment"):
-            continue  # an overdue instalment posts on its own timer
-        label = {"interest": "interest to confirm", "maturity": "matures"}.get(e.kind, "RD instalment")
+        failed = e.kind == "instalment" and e.last_error is not None
+        if not h.is_deposit or (e.due_date < start and e.kind == "instalment" and not failed):
+            continue  # an overdue instalment posts on its own timer, unless the timer failed on it
+        label = {"interest": "interest to confirm", "maturity": "matures"}.get(e.kind, "RD instalment failed" if failed else "RD instalment")
         title = f"{h.name}: {label}"
         if e.due_date < start:
             title += f", waiting since {fmt_short_date(e.due_date, start)}"

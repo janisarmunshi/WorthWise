@@ -9,6 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 
 from app.services import mailer
 from app.services.reminders import entry_amount, run_reminders
@@ -272,3 +273,23 @@ async def test_deposit_lines_only_for_members_who_could_open_them(env, mails):
     viewer_body = _mine(mails, subs["viewer"])[0][2]
     assert "Rent" in viewer_body and "Homer FD" not in viewer_body
     assert "Homer FD: matures" in _mine(mails, subs["member"])[0][2]
+
+
+async def test_digest_lists_a_failed_instalment_every_day(env, mails):
+    client, sysdb, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    fixed = datetime(2026, 12, 14, 8, tzinfo=UTC)
+    rd = await _fd(client, own, home, cash, name="Mine RD", kind="recurring_deposit",
+                   deposit={"start_date": "2026-11-01", "maturity_date": "2027-05-01", "instalment": "1000", "amount": "1000"})
+    async with sysdb() as s:
+        await s.execute(text("UPDATE deposit_event SET last_error = 'no such account' WHERE kind = 'instalment' AND due_date = '2026-12-01' AND holding_id = CAST(:h AS uuid)"), {"h": rd["id"]})
+        await s.commit()
+    for day in (0, 1):
+        await run_reminders(fixed + timedelta(days=day))
+        mine = _mine(mails, sub)
+        assert len(mine) == day + 1
+        assert "Mine RD: RD instalment failed, waiting since" in mine[day][2], mine[day][2]
+        assert "1,000.00" in mine[day][2]
+    up = (await client.get(f"{API}/deposits/upcoming", headers=own)).json()
+    assert [(x["kind"], x["last_error"]) for x in up if x["holding_id"] == rd["id"] and x["due_date"] == "2026-12-01"] == [("instalment", "no such account")]

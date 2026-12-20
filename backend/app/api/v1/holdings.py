@@ -327,7 +327,7 @@ async def upcoming_deposit_events(days: int = Query(30, ge=0, le=366), ctx: Requ
     ).all()
     return [
         DepositUpcoming(holding_id=h.id, holding_name=h.name, event_id=e.id, kind=e.kind, due_date=e.due_date, expected=e.expected,
-                        currency=h.currency, overdue=e.due_date < today)
+                        currency=h.currency, overdue=e.due_date < today, last_error=e.last_error)
         for e, h in rows if h.is_deposit and _visible(ctx, h)
     ]
 
