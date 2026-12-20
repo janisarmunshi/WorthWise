@@ -16,7 +16,7 @@ import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { goToTab } from '@/lib/nav'
 import { depositUpcoming } from '@/lib/deposits'
-import { cashAccounts, cell, draftsToEnter, loanUpcoming, rangeStart, upcoming, type Range } from '@/lib/dashboard'
+import { cashAccounts, cell, comingUp, draftsToEnter, loanUpcoming, rangeStart, upcoming, type Range } from '@/lib/dashboard'
 import { cardDues } from '@/lib/accountDetails'
 
 const card = 'bg-white rounded-xl border border-slate-200 p-4'
@@ -87,9 +87,7 @@ export function Dashboard() {
   const totalPoints = (trend.data?.series?.find((s) => s.key === 'total') ?? trend.data?.series?.[0])?.points ?? []
 
   const cash = accounts.data ? cashAccounts(accounts.data) : []
-  const coming = [...(recurring.data ? upcoming(recurring.data, today, 30, 20) : []), ...(loans.data ? loanUpcoming(loans.data, today) : []), ...(deposits.data ? depositUpcoming(deposits.data) : [])]
-    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
-    .slice(0, 8)
+  const coming = comingUp([...(recurring.data ? upcoming(recurring.data, today, 30, 20) : []), ...(loans.data ? loanUpcoming(loans.data, today) : []), ...(deposits.data ? depositUpcoming(deposits.data) : [])])
   const draftsDue = draftsToEnter(coming)
   const cards = accounts.data ? cardDues(accounts.data, today) : []
 

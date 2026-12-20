@@ -4,7 +4,7 @@ import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { eventTitle, showsEstimate, tdsProblem, validateDeposit, type DepositDraft } from '@/lib/deposits'
+import { eventTitle, payAccountLabel, rdPaidTwiceNote, showsEstimate, tdsProblem, validateDeposit, type DepositDraft } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
 const primary = 'px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -47,9 +47,10 @@ export function DepositFields({ kind, value, onChange, accounts, today }: { kind
       {(!rd || value.running) && <Labelled label={value.running ? 'Balance today' : 'Amount put in'}><input inputMode="decimal" value={value.amount} onChange={(e) => set({ amount: e.target.value })} className={`${field} w-full text-right`} /></Labelled>}
       <Labelled label="How interest is added"><select value={value.compounding} onChange={(e) => set({ compounding: e.target.value as DepositCompounding })} className={`${field} w-full`}>{Object.entries(COMPOUNDING).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labelled>
       <Labelled label="What happens to interest"><select value={value.interestMode} onChange={(e) => set({ interestMode: e.target.value as DepositInterestMode })} className={`${field} w-full`}>{Object.entries(INTEREST_MODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labelled>
-      <AccountSelect label={rd ? 'Instalments are paid from' : value.running ? 'Account the maturity is paid into (optional)' : 'Paid from'} value={value.payAccountId} onChange={(v) => set({ payAccountId: v })} accounts={pay} blank="Choose an account…" />
+      <AccountSelect label={payAccountLabel(kind, value.running, value.interestMode)} value={value.payAccountId} onChange={(v) => set({ payAccountId: v })} accounts={pay} blank="Choose an account…" />
       <label className="flex items-center gap-2 text-sm min-h-[44px]"><input type="checkbox" className="h-5 w-5" checked={value.running} onChange={(e) => set({ running: e.target.checked })} /> This deposit is already running</label>
       {value.running && <p className="text-xs text-slate-500 sm:col-span-2">Enter today's balance. It counts as what you put in, and nothing is posted to your accounts for it.</p>}
+      {rdPaidTwiceNote(kind) && <p className="text-xs text-amber-700 sm:col-span-2">{rdPaidTwiceNote(kind)}</p>}
       {problem && <p className="text-xs text-slate-500 sm:col-span-2" role="status">{problem}</p>}
     </fieldset>
   )

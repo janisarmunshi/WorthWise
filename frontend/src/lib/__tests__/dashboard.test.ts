@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetFlags, cashAccounts, cell, loanUpcoming, upcoming, draftsToEnter } from '@/lib/dashboard'
+import { budgetFlags, cashAccounts, cell, comingUp, loanUpcoming, upcoming, draftsToEnter } from '@/lib/dashboard'
 import type { Upcoming } from '@/lib/dashboard'
 import type { Account, Budget, RecurringEntry, ReportData } from '@/lib/api'
 
@@ -92,5 +92,20 @@ describe('draftsToEnter', () => {
   const u = (over: Partial<Upcoming>): Upcoming => ({ id: 'x', name: 'n', date: '2026-12-31', amount: null, currency: 'INR', mode: 'post', overdue: false, ...over })
   it('counts drafts you enter an amount for, not deposit estimates', () => {
     expect(draftsToEnter([u({ mode: 'draft' }), u({ mode: 'draft', estimate: true }), u({ mode: 'post' })])).toBe(1)
+  })
+})
+
+describe('comingUp', () => {
+  const u = (over: Partial<Upcoming>): Upcoming => ({ id: 'x', name: 'n', date: '2026-12-31', amount: null, currency: 'INR', mode: 'post', overdue: false, ...over })
+  it('puts overdue items first, then the rest by date and name, and keeps the first few', () => {
+    const items = [
+      u({ id: 'rent', name: 'Rent', date: '2026-12-21' }),
+      u({ id: 'fd', name: 'FD: Interest to confirm', date: '2026-12-01', overdue: true }),
+      u({ id: 'emi', name: 'Car EMI', date: '2026-12-21' }),
+      u({ id: 'rd', name: 'RD: RD instalment', date: '2026-12-15', overdue: true }),
+      u({ id: 'bill', name: 'Bill', date: '2026-12-25' }),
+    ]
+    expect(comingUp(items).map((x) => x.id)).toEqual(['fd', 'rd', 'emi', 'rent', 'bill'])
+    expect(comingUp(items, 2).map((x) => x.id)).toEqual(['fd', 'rd'])
   })
 })

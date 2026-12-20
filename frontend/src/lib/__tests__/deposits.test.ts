@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { depositUpcoming, eventTitle, isDepositKind, showsEstimate, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
+import { depositUpcoming, eventTitle, holdingValue, isDepositKind, payAccountLabel, rdPaidTwiceNote, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
 import type { DepositUpcoming } from '@/lib/api'
 
 const item = (over: Partial<DepositUpcoming> = {}): DepositUpcoming => ({
@@ -20,6 +20,15 @@ describe('eventTitle', () => {
     expect(eventTitle({ kind: 'instalment' })).toBe('RD instalment')
     expect(eventTitle({ kind: 'interest' })).toBe('Interest to confirm')
     expect(eventTitle({ kind: 'maturity' })).toBe('Maturity')
+  })
+  it('says what happened once an event is done', () => {
+    expect(eventTitle({ kind: 'interest', status: 'waiting' })).toBe('Interest to confirm')
+    expect(eventTitle({ kind: 'interest', status: 'confirmed' })).toBe('Interest')
+    expect(eventTitle({ kind: 'interest', status: 'skipped' })).toBe('Interest')
+    expect(eventTitle({ kind: 'maturity', status: 'waiting' })).toBe('Maturity')
+    expect(eventTitle({ kind: 'maturity', status: 'confirmed' })).toBe('Matured')
+    expect(eventTitle({ kind: 'maturity', status: 'skipped' })).toBe('Maturity')
+    expect(eventTitle({ kind: 'instalment', status: 'confirmed' })).toBe('RD instalment')
   })
 })
 
@@ -63,6 +72,44 @@ describe('validateDeposit', () => {
     expect(validateDeposit('fixed_deposit', { ...ok, payAccountId: '' })).toBe('Choose the account the money comes from')
     expect(validateDeposit('fixed_deposit', { ...ok, payAccountId: '', running: true })).toBeNull()
     expect(validateDeposit('recurring_deposit', { ...ok, instalment: '5000', payAccountId: '', running: true })).toBe('Choose the account the money comes from')
+  })
+  it('asks a running FD that pays its interest out where the interest goes', () => {
+    expect(validateDeposit('fixed_deposit', { ...ok, payAccountId: '', running: true, interestMode: 'paid_quarterly' })).toBe('Choose the account the interest is paid to')
+    expect(validateDeposit('fixed_deposit', { ...ok, payAccountId: '', running: true, interestMode: 'kept' })).toBeNull()
+  })
+})
+
+describe('payAccountLabel', () => {
+  it('calls the account optional only when nothing needs it', () => {
+    expect(payAccountLabel('fixed_deposit', true, 'kept')).toBe('Account the maturity is paid into (optional)')
+    expect(payAccountLabel('fixed_deposit', true, 'paid_monthly')).toBe('Account the interest and the maturity are paid into')
+    expect(payAccountLabel('fixed_deposit', false, 'kept')).toBe('Paid from')
+    expect(payAccountLabel('recurring_deposit', true, 'kept')).toBe('Instalments are paid from')
+  })
+})
+
+describe('rdPaidTwiceNote', () => {
+  it('warns about a recurring entry only for an RD', () => {
+    expect(rdPaidTwiceNote('recurring_deposit')).toBe('If a recurring entry already pays this RD, stop it under Recurring, or it will be paid twice.')
+    expect(rdPaidTwiceNote('fixed_deposit')).toBeNull()
+  })
+})
+
+describe('showsUnits', () => {
+  it('hides units for a deposit, where they only repeat the amount', () => {
+    expect(showsUnits({ deposit: null })).toBe(true)
+    expect(showsUnits({ deposit: { closed_on: null } })).toBe(false)
+  })
+})
+
+describe('holdingValue', () => {
+  it('shows a closed deposit as closed, not as an estimate of nothing', () => {
+    expect(holdingValue({ market_value: '0', estimated: true, deposit: { closed_on: '2026-03-01' } })).toEqual({ amount: null, note: 'Closed on 2026-03-01' })
+  })
+  it('keeps the estimate note on an open deposit and none on a priced holding', () => {
+    expect(holdingValue({ market_value: '100611.51', estimated: true, deposit: { closed_on: null } })).toEqual({ amount: '100611.51', note: 'estimated' })
+    expect(holdingValue({ market_value: '10', estimated: false, deposit: null })).toEqual({ amount: '10', note: null })
+    expect(holdingValue({ market_value: null, estimated: false, deposit: null })).toEqual({ amount: null, note: null })
   })
 })
 

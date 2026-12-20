@@ -5,7 +5,13 @@ import { normalizeAmount, toUnits } from './txnForm'
 export const isDepositKind = (kind: HoldingKind): boolean => kind === 'fixed_deposit' || kind === 'recurring_deposit'
 
 const TITLES: Record<string, string> = { instalment: 'RD instalment', interest: 'Interest to confirm', maturity: 'Maturity' }
-export const eventTitle = (e: { kind: string }): string => TITLES[e.kind] ?? e.kind
+/** What happened, once it has: a confirmed or skipped interest is just "Interest", a confirmed maturity "Matured". */
+const DONE: Record<string, string> = { interest: 'Interest', maturity: 'Matured' }
+/** An event's name; without a status (the dashboard's upcoming list) it is still waiting. */
+export const eventTitle = (e: { kind: string; status?: string }): string => {
+  if (e.status === 'confirmed' || (e.status === 'skipped' && e.kind === 'interest')) return DONE[e.kind] ?? TITLES[e.kind] ?? e.kind
+  return TITLES[e.kind] ?? e.kind
+}
 
 /** Deposit events due soon, as items for the dashboard's "Coming up" list. */
 export function depositUpcoming(items: DepositUpcoming[]): Upcoming[] {
@@ -29,6 +35,7 @@ export interface DepositForm {
   instalment: string
   payAccountId: string
   running: boolean
+  interestMode?: DepositInterestMode
 }
 
 /** The first thing wrong with a new deposit, in plain words; null when it can be saved. */
@@ -36,7 +43,28 @@ export function validateDeposit(kind: HoldingKind, f: DepositForm): string | nul
   if (!f.maturity || !f.start || f.maturity <= f.start) return 'Choose the maturity date after the start date'
   if (kind === 'recurring_deposit' && toUnits(f.instalment) <= 0n) return 'Enter the monthly instalment'
   if (!f.payAccountId && (kind === 'recurring_deposit' || !f.running)) return 'Choose the account the money comes from'
+  if (!f.payAccountId && f.interestMode && f.interestMode !== 'kept') return 'Choose the account the interest is paid to'
   return null
+}
+
+/** The label of the deposit's account field: optional only for a running FD that keeps its interest. */
+export function payAccountLabel(kind: HoldingKind, running: boolean, interestMode: DepositInterestMode): string {
+  if (kind === 'recurring_deposit') return 'Instalments are paid from'
+  if (!running) return 'Paid from'
+  return interestMode === 'kept' ? 'Account the maturity is paid into (optional)' : 'Account the interest and the maturity are paid into'
+}
+
+/** A new RD's instalments post on their own, so a recurring entry that already pays it would pay it twice. */
+export const rdPaidTwiceNote = (kind: HoldingKind): string | null =>
+  kind === 'recurring_deposit' ? 'If a recurring entry already pays this RD, stop it under Recurring, or it will be paid twice.' : null
+
+/** A deposit's units only repeat its amount (one unit is one unit of currency), so they are not shown. */
+export const showsUnits = (h: { deposit?: unknown | null }): boolean => !h.deposit
+
+/** What a holding's value shows: a closed deposit says when it closed instead of an estimate of nothing. */
+export function holdingValue(h: { market_value: string | null; estimated: boolean; deposit?: { closed_on: string | null } | null }): { amount: string | null; note: string | null } {
+  if (h.deposit?.closed_on) return { amount: null, note: `Closed on ${h.deposit.closed_on}` }
+  return { amount: h.market_value, note: h.market_value && h.estimated ? 'estimated' : null }
 }
 
 /** Everything the deposit fields collect for a new deposit. */

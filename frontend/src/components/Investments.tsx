@@ -14,7 +14,7 @@ import { trendPoints } from '@/lib/reportLook'
 import { Sparkline } from '@/components/reports/Sparkline'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { DepositFields, DepositPanel } from '@/components/Deposits'
-import { emptyDeposit, isDepositKind, toDepositIn, validateDeposit } from '@/lib/deposits'
+import { emptyDeposit, holdingValue, isDepositKind, showsUnits, toDepositIn, validateDeposit } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -109,8 +109,11 @@ export function Investments() {
           <li key={h.id} className={card}>
             <button type="button" className="w-full text-left" aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? null : h.id)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span><span className="font-medium">{h.name}</span> <span className="text-xs text-slate-500">{kindLabel(h.kind)} · {Number(h.units)} units</span></span>
-                <span className="flex items-center gap-3"><HoldingTrend id={h.id} name={h.name} /><span className="tabular-nums font-medium">{h.market_value ? <>{formatMoney(h.market_value, h.currency)}{h.estimated && <span className="ml-1 text-xs font-sans text-slate-500">estimated</span>}</> : <span className="text-xs text-slate-500">no price yet</span>}</span></span>
+                <span><span className="font-medium">{h.name}</span> <span className="text-xs text-slate-500">{kindLabel(h.kind)}{showsUnits(h) && ` · ${Number(h.units)} units`}</span></span>
+                <span className="flex items-center gap-3"><HoldingTrend id={h.id} name={h.name} /><span className="tabular-nums font-medium">{(() => {
+                  const v = holdingValue(h)
+                  return v.amount ? <>{formatMoney(v.amount, h.currency)}{v.note && <span className="ml-1 text-xs font-sans text-slate-500">{v.note}</span>}</> : <span className="text-xs text-slate-500">{v.note ?? 'no price yet'}</span>
+                })()}</span></span>
               </div>
               <p className="text-xs text-slate-500">
                 cost {formatMoney(h.cost, h.currency)}{h.unrealised !== null && <> · <span className={`font-medium ${gainClass(h.unrealised)}`}>{formatMoney(h.unrealised, h.currency)}{gainPercent(h.unrealised, h.cost) && ` (${gainPercent(h.unrealised, h.cost)})`} unrealised</span></>} · realised <span className={gainClass(h.realised)}>{formatMoney(h.realised, h.currency)}</span> · return {percentText(h.xirr)}

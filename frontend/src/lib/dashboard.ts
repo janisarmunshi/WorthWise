@@ -197,4 +197,11 @@ export function projectValues(report: ReportData | undefined): { key: string; la
 }
 
 /** Items that wait as drafts for you to enter the amount; deposit estimates are confirmed on the deposit instead. */
+/** The dashboard's "Coming up": anything overdue first, then the rest by date and name; the first `limit`. */
+export function comingUp(items: Upcoming[], limit = 8): Upcoming[] {
+  return [...items]
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
+    .slice(0, limit)
+}
+
 export const draftsToEnter = (items: Upcoming[]): number => items.filter((u) => u.mode === 'draft' && !u.estimate).length
