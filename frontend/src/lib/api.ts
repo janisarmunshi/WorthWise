@@ -751,12 +751,18 @@ export interface ReportEntry {
   account_name: string
   other_accounts: string
   currency: string
+  primary: string
+  secondary: string
   amount: string
+  converted_primary: string | null
+  converted_secondary: string | null
   converted: string | null
 }
 export interface EntriesData extends ReportMeta {
   entries: ReportEntry[]
-  subtotals: { currency: string; amount: string }[]
+  subtotals: { currency: string; primary: string; secondary: string; amount: string }[]
+  total_primary: string | null
+  total_secondary: string | null
   total: string | null
   total_entries: number
 }

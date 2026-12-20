@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 
 from app.models.account import Account
+from app.models.currency import Currency
 from app.models.enums import AccountType, EntryDirection
 from app.models.payee import Payee
 from app.models.transaction import Transaction, TransactionLine
@@ -23,6 +24,7 @@ from app.schemas.report import (
 from app.services.hidden_amounts import hidden_for_lines
 from app.services.ledger_view import descendant_ids
 from app.services.reporting.context import Col, ReportContext, clean
+from app.services.reporting.parts import _round
 from app.services.reporting.query import has_line_on, ledger_rows, posted_conditions
 from app.services.reporting.values import ZERO, LedgerRow
 
@@ -134,34 +136,50 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
     hidden = await hidden_for_lines(
         rc.ctx.db, [r[10] for r in lines if r[11]], view=rc.view
     )
+    places = dict((await rc.ctx.db.execute(select(Currency.code, Currency.decimals))).all())
+
+    def two(p: Decimal, s: Decimal, code: str) -> tuple[Decimal, Decimal, Decimal]:
+        """Each part to the currency's places; Total is the sum of the two."""
+        p, s = _round(p, places.get(code, 2)), _round(s, places.get(code, 2))
+        return p, s, p + s
+
     found = []
-    subtotals: dict[str, Decimal] = {}
-    total = ZERO
+    sub_p: dict[str, Decimal] = {}
+    sub_s: dict[str, Decimal] = {}
+    tot_p = tot_s = ZERO
     for (txn_id, day, project_id, description, payee, account_id, currency, rate, direction,
          primary, line_id, _) in lines:
-        line_amount = primary + hidden.get(line_id, ZERO)
+        # a viewer without secondary access gets nothing in ``hidden``, so secondary is 0
+        parts = {"primary": primary, "secondary": hidden.get(line_id, ZERO)}
         debit = direction is EntryDirection.debit
         debit_type = types[account_id] in DEBIT_TYPES
-        value = line_amount if debit == debit_type else -line_amount
-        if f.cash_only:  # shown as the effect on cash
-            value = -line_amount if debit else line_amount
-            if f.side is not None:
-                value = line_amount
         project_currency = projects[project_id].base_currency
-        if f.basis == "closing":
-            target = rc.converter.target_for(currency, project_currency)
-            converted = rc.converter.closing(value, currency, target, end)
-        else:
-            converted = rc.converter.movement(
-                LedgerRow(
-                    account_id=account_id, project_id=project_id, currency=currency,
-                    project_currency=project_currency, date=day, project_rate=rate, amount=value,
+        target = rc.converter.target_for(currency, project_currency)
+        values: dict[str, Decimal] = {}
+        converted: dict[str, Decimal | None] = {}
+        for name, line_amount in parts.items():
+            value = line_amount if debit == debit_type else -line_amount
+            if f.cash_only:  # shown as the effect on cash
+                value = -line_amount if debit else line_amount
+                if f.side is not None:
+                    value = line_amount
+            values[name] = value
+            if f.basis == "closing":
+                converted[name] = rc.converter.closing(value, currency, target, end)
+            else:
+                converted[name] = rc.converter.movement(
+                    LedgerRow(
+                        account_id=account_id, project_id=project_id, currency=currency,
+                        project_currency=project_currency, date=day, project_rate=rate,
+                        amount=value,
+                    )
                 )
-            )
-        subtotals[currency] = subtotals.get(currency, ZERO) + value
-        total += converted or ZERO
-        found.append((txn_id, day, project_id, description, payee, account_id, currency, value,
-                      converted))
+        sub_p[currency] = sub_p.get(currency, ZERO) + values["primary"]
+        sub_s[currency] = sub_s.get(currency, ZERO) + values["secondary"]
+        tot_p += converted["primary"] or ZERO
+        tot_s += converted["secondary"] or ZERO
+        found.append((txn_id, day, project_id, description, payee, account_id, currency,
+                      values, converted, target))
 
     meta = rc.meta("entries")
     if not rc.complete:
@@ -184,20 +202,32 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
         return "Split" if len(found_names) > 1 else "".join(found_names)
 
     # figures of several currencies have no total
-    several = rc.converter.mode == "entered" and len(subtotals) > 1
-    return EntriesReport(
-        **meta,
-        entries=[
+    several = rc.converter.mode == "entered" and len(sub_p) > 1
+    out = []
+    for t, d, p, desc, payee, a, c, v, conv, target in page:
+        amount = two(v["primary"], v["secondary"], c)
+        cp, cs = conv["primary"], conv["secondary"]
+        shown = None if cp is None or cs is None else two(cp, cs, target)
+        out.append(
             EntryRow(
                 transaction_id=t, date=d, project_id=p, project_name=projects[p].name,
                 description=desc, payee=payee, account_id=a, account_name=names[a],
-                other_accounts=other_names(t, a), currency=c, amount=v, converted=conv,
+                other_accounts=other_names(t, a), currency=c,
+                primary=amount[0], secondary=amount[1], amount=amount[2],
+                converted_primary=shown and shown[0], converted_secondary=shown and shown[1],
+                converted=shown and shown[2],
             )
-            for t, d, p, desc, payee, a, c, v, conv in page
-        ],
-        subtotals=[CurrencySubtotal(currency=c, amount=v) for c, v in sorted(subtotals.items())],
-        total=None if several else clean(total),
-        total_entries=len(found),
+        )
+    subtotals = []
+    for c in sorted(sub_p):
+        sp, ss, st = two(sub_p[c], sub_s[c], c)
+        subtotals.append(CurrencySubtotal(currency=c, primary=sp, secondary=ss, amount=st))
+    code = rc.currency or ""
+    tp, ts, tt = two(clean(tot_p), clean(tot_s), code)
+    return EntriesReport(
+        **meta, entries=out, subtotals=subtotals,
+        total_primary=None if several else tp, total_secondary=None if several else ts,
+        total=None if several else tt, total_entries=len(found),
     )
 
 

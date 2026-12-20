@@ -126,18 +126,26 @@ class EntryRow(BaseModel):
     account_name: str
     other_accounts: str
     currency: str
+    primary: Decimal
+    secondary: Decimal
     amount: Decimal
+    converted_primary: Decimal | None
+    converted_secondary: Decimal | None
     converted: Decimal | None
 
 
 class CurrencySubtotal(BaseModel):
     currency: str
+    primary: Decimal
+    secondary: Decimal
     amount: Decimal
 
 
 class EntriesReport(ReportMeta):
     entries: list[EntryRow] = []
     subtotals: list[CurrencySubtotal] = []
+    total_primary: Decimal | None = None
+    total_secondary: Decimal | None = None
     total: Decimal | None = None
     total_entries: int = 0
 

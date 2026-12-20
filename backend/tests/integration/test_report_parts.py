@@ -169,3 +169,22 @@ async def test_mixed_member_sees_secondary_only_where_allowed(env):
     assert value(pl, income, f"{w['b']}~secondary") == D(0)
     assert value(pl, income, f"{w['b']}~primary") == D(150)
     assert value(pl, income, f"{w['b']}") == D(150)
+
+
+async def test_entries_list_shows_each_part(env):
+    from tests.integration.test_drilldown import entries
+
+    client, _, _ = env
+    w = await _books(client)
+    for who, want in (("own", (D(70), D(30), D(100))), ("rm", (D(70), D(0), D(70)))):
+        pl = await report(client, w[who], "profit-loss", date_from="2026-01-01")
+        found = await entries(client, w[who], pl, "total:income", "total")
+        assert len(found["entries"]) == 1, who
+        row = found["entries"][0]
+        assert tuple(D(row[k]) for k in ("primary", "secondary", "amount")) == want, who
+        assert tuple(D(row[k]) for k in
+                     ("converted_primary", "converted_secondary", "converted")) == want, who
+        sub = found["subtotals"][0]
+        assert tuple(D(sub[k]) for k in ("primary", "secondary", "amount")) == want, who
+        assert tuple(D(found[k]) for k in ("total_primary", "total_secondary", "total")) == want
+        assert found["restricted"] is (who == "rm")
