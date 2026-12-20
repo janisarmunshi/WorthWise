@@ -8,6 +8,8 @@ import { PassbookHero } from './PassbookHero'
 import { COUNTRY_SETS, chosenCountry, rememberCountry, type Country } from './countries'
 import { CountrySwitcher } from './CountrySwitcher'
 import { FreeBand, NomineeBlock, SharingBlock, ThreeCards, TrustRow } from './HomeSections'
+import { NomineePage } from './NomineePage'
+import { BusinessQuote } from './FamilyBusinessPage'
 import { Logo } from '@/components/brand/Logo'
 import { AUDIENCES, countryFor, type Audience } from './audiences'
 
@@ -78,8 +80,13 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
             <NomineeBlock set={set} />
             <SharingBlock set={set} />
           </>
+        ) : audience === 'nominee' ? (
+          <NomineePage set={set} />
         ) : (
-          <Hero page={page} set={set} />
+          <>
+            <Hero page={page} set={set} />
+            {audience === 'family-business' && <BusinessQuote set={set} />}
+          </>
         )}
 
         {page.highlights && (
