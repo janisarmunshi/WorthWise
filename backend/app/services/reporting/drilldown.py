@@ -222,7 +222,10 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
     for c in sorted(sub_p):
         sp, ss, st = two(sub_p[c], sub_s[c], c)
         subtotals.append(CurrencySubtotal(currency=c, primary=sp, secondary=ss, amount=st))
-    code = rc.currency or ""
+    # as entered with one currency and none named: the total is in that currency
+    code = rc.currency or (
+        next(iter(sub_p)) if rc.converter.mode == "entered" and len(sub_p) == 1 else ""
+    )
     tp, ts, tt = two(clean(tot_p), clean(tot_s), code)
     return EntriesReport(
         **meta, entries=out, subtotals=subtotals,

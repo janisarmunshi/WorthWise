@@ -146,3 +146,20 @@ async def test_missing_rate_lists_no_entries(env):
     body = r.json()
     assert body["complete"] is False and body["entries"] == [] and body["total"] is None
     assert body["missing_rates"][0]["to_currency"] == "INR"
+
+
+async def test_entered_view_single_currency_total_uses_its_places(env):
+    """As entered, one currency: the grand total is rounded like that currency (KWD, 3 places)."""
+    client, _, _ = env
+    own, _ = await make_org(client, currency="KWD")
+    b = await book(client, own, "Kuwait", "KWD")
+    await post_txn(client, own, b, "1.2345", currency="KWD", date="2026-03-05")
+    # no column currency named: the one currency found decides the places
+    r = await client.get(f"{API}/reports/entries", headers=own, params={
+        "date_to": "2026-12-31", "account_type": "expense", "currency_view": "entered"})
+    assert r.status_code == 200, r.text
+    found = r.json()
+    assert [s["currency"] for s in found["subtotals"]] == ["KWD"]
+    sub = found["subtotals"][0]
+    assert D(found["total_primary"]) == D(sub["primary"]) == D("1.235")
+    assert D(found["total"]) == D(sub["amount"]) == D("1.235")
