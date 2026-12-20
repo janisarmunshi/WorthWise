@@ -183,7 +183,3 @@
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }
 @keyframes landing-total-in { from { opacity: 0.2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .landing-total { animation: none; } }
-/* hero messages fade in when they turn over (not under reduced motion) */
-.landing-slide { animation: landing-slide-in 420ms ease-out; }
-@keyframes landing-slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .landing-slide { animation: none; } }

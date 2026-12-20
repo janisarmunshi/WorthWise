@@ -2,17 +2,9 @@ import { useEffect } from 'react'
 import { startLogin } from '@/lib/auth'
 import links from './content.json'
 import { FeatureGuide } from './FeatureGuide'
-import { Hero, slideFor, type Slide } from './Hero'
-import { QuickPick } from './QuickPick'
+import { Hero } from './Hero'
+import { Playground } from './PlaygroundPanel'
 import { AUDIENCES, type Audience } from './audiences'
-
-/** The general page turns over four messages; each audience page keeps its own. */
-const HOME_SLIDES: Slide[] = [
-  { headline: 'All your money, in every currency, adding up.', intro: 'Savings at home, a salary abroad, a flat somewhere else: WorthWise keeps the books and shows the total in the currency you think in.', visual: 'currency', primary: 'signup', more: { label: 'For families', href: '/families' } },
-  { headline: 'Proper books for a family business.', intro: 'Projects for each business or branch, and the right access for partners, staff and your accountant.', visual: 'access', primary: 'signup', more: { label: 'For family businesses', href: '/business' } },
-  { headline: 'Three zeros. Free for ever.', intro: 'Nothing to pay, no adverts, and your data is never sold. If WorthWise earns its place, pay what you think it is worth.', visual: 'zero', primary: 'signup' },
-  { headline: 'Your own server, kept up to date.', intro: 'WorthWise set up on your server for a small one-time fee, with every later upgrade installed at no extra cost.', visual: 'server', primary: 'selfhost', more: { label: 'About self-hosting', href: '/self-hosting' } },
-]
 
 const selfHostMail = () =>
   `mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`
@@ -58,8 +50,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
       </header>
 
       <main>
-        <Hero slides={audience === 'home' ? HOME_SLIDES : [slideFor(page)]} />
-        <QuickPick />
+        {audience === 'home' ? <Playground /> : <Hero page={page} />}
 
         {page.highlights && (
           <section>
@@ -76,14 +67,6 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
             </div>
           </section>
         )}
-
-        <section className="mx-auto max-w-6xl px-5 pt-16 md:px-8">
-          <p className="max-w-3xl leading-relaxed text-[#5b6763]">
-            Also included: receipts attached to entries, vaults for account numbers and documents, a log of who
-            changed what, nominee access for emergencies, a full export of your data whenever you want it, dark mode,
-            and a layout that works on your phone.
-          </p>
-        </section>
 
         <FeatureGuide />
 
