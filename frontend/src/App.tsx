@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
-import { Menu, Monitor, Moon, Sun, Wallet, X } from 'lucide-react'
+import { Logo } from '@/components/brand/Logo'
+import { Menu, Monitor, Moon, Sun, X } from 'lucide-react'
 import { useSession, useTxnNav } from '@/lib/store'
 import { canSeeTab } from '@/lib/permissions'
 import { pathForTab, tabFromPath } from '@/lib/nav'
@@ -226,8 +227,7 @@ export default function App() {
                 {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
             )}
-            <Wallet className="h-6 w-6 text-emerald-600" />
-            <span className="text-lg font-bold">WorthWise</span>
+            <Logo />
           </div>
           <div className="flex items-center gap-3">
             <button
