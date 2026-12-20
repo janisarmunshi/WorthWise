@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
 import { visibleRows } from '@/lib/rows'
-import { cellText, headerGroups, partLabel } from './format'
+import { cellText, headerGroupClass, headerGroups, partLabel } from './format'
 
 interface Props {
   report: ReportData
@@ -45,7 +45,7 @@ export function ReportTable({ report, onDrill, hide, collapsible }: Props) {
                 scope={g.split ? 'colgroup' : 'col'}
                 colSpan={g.span}
                 rowSpan={split && !g.split ? 2 : 1}
-                className={`py-1 pl-3 text-right font-medium whitespace-nowrap ${g.split ? 'text-center' : ''}`}
+                className={headerGroupClass(g)}
               >
                 {g.label}
               </th>

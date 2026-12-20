@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { columnHeading, headerGroups, partLabel } from '@/components/reports/format'
+import { columnHeading, currencyColumns, headerGroupClass, headerGroups, partLabel } from '@/components/reports/format'
 import type { ReportColumn, ReportData } from '@/lib/api'
 
 const col = (key: string, label: string, kind: string, currency: string | null): ReportColumn => ({
@@ -41,4 +41,46 @@ describe('split column headers', () => {
     expect(headerGroups(split).map((g) => [g.label, g.span, g.split])).toEqual([['Total', 3, true], ['Change', 1, false]])
   })
   it('names each part', () => expect(split.columns.map(partLabel)).toEqual(['Primary', 'Secondary', 'Total', '']))
+})
+
+describe('split group headings sit over their columns', () => {
+  it('centres a split group heading and does not also right-align it', () => {
+    const cls = headerGroupClass({ split: true }).split(/\s+/)
+    expect(cls).toContain('text-center')
+    expect(cls).not.toContain('text-right')
+  })
+  it('keeps a single column heading right-aligned', () => {
+    const cls = headerGroupClass({ split: false }).split(/\s+/)
+    expect(cls).toContain('text-right')
+    expect(cls).not.toContain('text-center')
+  })
+})
+
+describe('surplus drill in the as-entered view', () => {
+  const cur = (code: string, p: 'primary' | 'secondary' | 'total'): ReportColumn => ({
+    ...col(p === 'total' ? code : `${code}~${p}`, code, p === 'total' ? 'currency' : 'part', code), part: p, group: code,
+  })
+  const entered = {
+    currency: null,
+    columns: [cur('AED', 'primary'), cur('AED', 'secondary'), cur('AED', 'total'), cur('USD', 'primary'), cur('USD', 'secondary'), cur('USD', 'total')],
+    rows: [{ key: 'net', label: 'Net', kind: 'surplus', section: 's', depth: 0, account_id: null, has_children: false,
+      values: ['1', '2', '3', '4', '5', '9'], drill: [null, null, null, null, null, null] }],
+  } as unknown as ReportData
+
+  it('keeps Primary, Secondary and Total of the clicked currency', () => {
+    const r = currencyColumns(entered, 'USD')
+    expect(r.columns.map((c) => c.key)).toEqual(['USD~primary', 'USD~secondary', 'USD'])
+    expect(r.rows[0].values).toEqual(['4', '5', '9'])
+    expect(r.rows[0].drill).toHaveLength(3)
+  })
+  it('keeps a plain currency column without parts', () => {
+    const plain = { ...entered, columns: [col('AED', 'AED', 'currency', 'AED'), col('USD', 'USD', 'currency', 'USD')],
+      rows: [{ ...entered.rows[0], values: ['3', '9'], drill: [null, null] }] } as unknown as ReportData
+    expect(currencyColumns(plain, 'USD').rows[0].values).toEqual(['9'])
+  })
+  it('shows nothing for a currency that is not there', () => {
+    const r = currencyColumns(entered, 'EUR')
+    expect(r.columns).toEqual([])
+    expect(r.rows).toEqual([])
+  })
 })

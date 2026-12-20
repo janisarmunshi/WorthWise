@@ -7,7 +7,7 @@ import type { ReportQuery } from '@/lib/reportParams'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { MissingRates } from './MissingRates'
 import { ReportTable } from './ReportTable'
-import { amount } from './format'
+import { amount, currencyColumns } from './format'
 
 const PAGE = 50
 
@@ -76,15 +76,8 @@ function Surplus({
   if (q.isError || !q.data) return <p className="text-sm text-rose-600">Could not load income and expenses.</p>
   if (!q.data.complete) return <MissingRates missing={q.data.missing_rates} onOpenRates={onOpenRates} />
   let report = q.data
-  if (drill.txn_currency) {
-    // as entered: only the clicked currency's column
-    const i = report.columns.findIndex((c) => c.key === drill.txn_currency)
-    report = {
-      ...report,
-      columns: i < 0 ? [] : [report.columns[i]],
-      rows: i < 0 ? [] : report.rows.map((r) => ({ ...r, values: [r.values[i]], drill: [r.drill[i]] })),
-    }
-  }
+  // as entered: only the clicked currency's columns (its Primary, Secondary and Total)
+  if (drill.txn_currency) report = currencyColumns(report, drill.txn_currency)
   return <ReportTable report={report} onDrill={onDrill} />
 }
 
