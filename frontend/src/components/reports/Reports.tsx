@@ -287,8 +287,9 @@ function Body({
     const pct = report.rows.find((r) => r.key === 'net_worth_pct')
     const endIndex = report.columns.findIndex((c) => c.key === `${series?.key}:end`)
     const end = worth?.values[endIndex]
-    const delta = worth?.values[endIndex + 1]
-    const percent = pct?.values[endIndex + 1]
+    const changeIndex = report.columns.findIndex((c) => c.key === `${series?.key}:change`)
+    const delta = worth?.values[changeIndex]
+    const percent = pct?.values[changeIndex]
     return (
       <>
         {series && end !== null && end !== undefined && (

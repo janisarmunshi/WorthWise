@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { columnHeading } from '@/components/reports/format'
+import { columnHeading, headerGroups, partLabel } from '@/components/reports/format'
 import type { ReportColumn, ReportData } from '@/lib/api'
 
 const col = (key: string, label: string, kind: string, currency: string | null): ReportColumn => ({
-  key, label, kind, currency, date_from: null, date_to: '2026-12-31', project_id: kind === 'project' ? key : null,
+  key, label, kind, currency, date_from: null, date_to: '2026-12-31', project_id: kind === 'project' ? key : null, part: null, group: null,
+})
+const part = (group: string, label: string, p: 'primary' | 'secondary' | 'total'): ReportColumn => ({
+  ...col(p === 'total' ? group : `${group}~${p}`, label, p === 'total' ? 'total' : 'part', 'INR'), part: p, group,
 })
 
 const report = (currency: string | null, columns: ReportColumn[]) => ({ currency, columns }) as unknown as ReportData
@@ -27,4 +30,15 @@ describe('report column headings', () => {
     const entered = report(null, [col('AED', 'AED', 'currency', 'AED')])
     expect(columnHeading(entered, entered.columns[0])).toBe('AED')
   })
+})
+
+describe('split column headers', () => {
+  const split = report('INR', [
+    part('total', 'Total', 'primary'), part('total', 'Total', 'secondary'), part('total', 'Total', 'total'),
+    col('change', 'Change', 'change', 'INR'),
+  ])
+  it('groups split columns under one heading', () => {
+    expect(headerGroups(split).map((g) => [g.label, g.span, g.split])).toEqual([['Total', 3, true], ['Change', 1, false]])
+  })
+  it('names each part', () => expect(split.columns.map(partLabel)).toEqual(['Primary', 'Secondary', 'Total', '']))
 })

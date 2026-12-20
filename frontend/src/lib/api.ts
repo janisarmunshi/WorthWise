@@ -692,6 +692,8 @@ export interface ReportColumn {
   date_from: string | null
   date_to: string | null
   project_id: string | null
+  part: 'primary' | 'secondary' | 'total' | null
+  group: string | null
 }
 export interface DrillRef {
   account_id: string | null
@@ -714,6 +716,7 @@ export interface ReportRow {
   depth: number
   account_id: string | null
   has_children: boolean
+  percent?: boolean
   values: (string | null)[]
   drill: (DrillRef | null)[]
 }
