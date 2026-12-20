@@ -96,3 +96,30 @@ async def test_projects_say_who_may_enter_secondary(env):
     assert made.status_code == 201 and made.json()["full_amounts"] is True
     done = await client.patch(f"{API}/projects/{w['a']}", json={"name": "A2"}, headers=w["own"])
     assert done.json()["full_amounts"] is True
+
+
+async def test_posting_an_uneven_legacy_draft_is_refused(env):
+    """A draft saved before the rule (uneven secondary parts) cannot be posted."""
+    from sqlalchemy import text
+
+    client, sysdb, _ = env
+    own, project, bank, income = await _owner(client)
+    lines = [_line(bank, "debit", "100", "70"), _line(income, "credit", "100", "70")]
+    r = await client.post(f"{API}/transactions", json=_body(project, "draft", lines), headers=own)
+    assert r.status_code == 201, r.text
+    draft = r.json()
+    credit = next(ln["id"] for ln in draft["lines"] if ln["direction"] == "credit")
+    # the credit line becomes all primary: totals still balance (100 = 100), secondary 30 vs 0
+    async with sysdb() as s:
+        await s.execute(
+            text(
+                "UPDATE transaction_line SET primary_amount = 100, hidden_enc = NULL, "
+                "split_mode = 'none' WHERE id = :x"
+            ),
+            {"x": credit},
+        )
+        await s.commit()
+    r = await client.post(f"{API}/transactions/{draft['id']}/post", headers=own)
+    assert r.status_code == 422 and r.json()["detail"] == UNEVEN
+    got = (await client.get(f"{API}/transactions/{draft['id']}", headers=own)).json()
+    assert got["status"] == "draft"
