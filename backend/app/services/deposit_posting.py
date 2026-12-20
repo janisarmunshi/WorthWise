@@ -79,11 +79,12 @@ async def rebuild(ctx: RequestContext, h: Holding, today: date) -> None:
     done = [e for e in events if e.status != "waiting"]
     await ctx.db.execute(delete(DepositEvent).where(DepositEvent.holding_id == h.id, DepositEvent.status == "waiting"))
     trades = list((await ctx.db.execute(select(HoldingTrade).where(HoldingTrade.holding_id == h.id))).scalars())
-    _, book, principal = figures(trades)
     from_date = max((e.due_date for e in done if e.kind in _PERIODIC), default=h.schedule_from)
-    last_instalment = max((e.due_date for e in done if e.kind == "instalment"), default=None)
+    # the balance as it stood on from_date: instalments after it are projected by the plan, once
+    _, book, principal = figures([t for t in trades if t.on <= from_date])
+    posted = {e.due_date for e in done if e.kind == "instalment"}  # confirmed or skipped: only their interest effect is kept
     for p in plan_events(terms_of(h), from_date, book, principal):
-        if p.kind == "instalment" and last_instalment is not None and p.due <= last_instalment:
-            continue  # already posted or skipped
+        if p.kind == "instalment" and p.due in posted:
+            continue
         ctx.db.add(_event(h, p))
     await ctx.db.flush()

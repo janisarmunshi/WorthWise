@@ -135,3 +135,34 @@ async def test_a_viewer_without_full_amounts_does_not_see_deposits(env, monkeypa
         await s.commit()
     assert (await client.get(f"{API}/holdings", headers=viewer)).json() == []
     assert (await client.get(f"{API}/holdings/{h['id']}", headers=viewer)).status_code == 404
+
+
+async def test_rebuild_counts_posted_instalments_once(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from app.models.holding import DepositEvent, Holding, HoldingTrade
+    from app.services.deposit_posting import rebuild
+
+    client, sysdb, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, name="RD", kind="recurring_deposit", deposit={
+        "rate": "6", "amount": "1000", "instalment": "1000", "maturity_date": "2026-07-01"})
+    hid = uuid.UUID(h["id"])
+    async with sysdb() as s:
+        holding = (await s.execute(select(Holding).where(Holding.id == hid))).scalar_one()
+        # the 1 Feb and 1 Mar instalments were posted: confirmed events with their buy trades
+        for due in (date(2026, 2, 1), date(2026, 3, 1)):
+            ev = (await s.execute(select(DepositEvent).where(DepositEvent.holding_id == hid, DepositEvent.kind == "instalment", DepositEvent.due_date == due))).scalar_one()
+            ev.status, ev.amount = "confirmed", D("1000")
+            s.add(HoldingTrade(household_id=holding.household_id, holding_id=hid, on=due, kind="buy", units=D("1000"), amount=D("1000")))
+        await s.flush()
+        await rebuild(SimpleNamespace(db=s), holding, date(2026, 3, 15))
+        await s.commit()
+    detail = (await client.get(f"{API}/holdings/{h['id']}", headers=own)).json()
+    rows = [(e["kind"], e["due_date"], e["status"]) for e in detail["events"]]
+    assert rows.count(("instalment", "2026-02-01", "confirmed")) == 1 and rows.count(("instalment", "2026-03-01", "confirmed")) == 1
+    assert not [r for r in rows if r[0] == "instalment" and r[1] in ("2026-02-01", "2026-03-01") and r[2] == "waiting"]
+    first = next(e for e in detail["events"] if e["kind"] == "interest")
+    assert first["due_date"] == "2026-04-01" and D(first["expected"]) == D("29.80")
