@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { startLogin } from '@/lib/auth'
 import links from './content.json'
-import { FeatureGuide } from './FeatureGuide'
+import { FeatureBoard } from './FeatureBoard'
 import { Hero } from './Hero'
 import { Playground } from './PlaygroundPanel'
 import { AUDIENCES, type Audience } from './audiences'
@@ -40,7 +40,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
                 {AUDIENCES[a].label}
               </a>
             ))}
-            <a href="#how-it-works" className="landing-focus-light hidden rounded-md px-3 py-2 text-sm text-white/80 hover:text-white md:inline">How it works</a>
+            <a href="#features" className="landing-focus-light hidden rounded-md px-3 py-2 text-sm text-white/80 hover:text-white md:inline">Features</a>
             <button onClick={() => void startLogin()} className="landing-focus-light rounded-md px-3 py-2 text-sm font-medium text-white hover:underline">Sign in</button>
             <button onClick={() => void startLogin({ signup: true })} className="landing-focus-light rounded-md bg-[#E8C47C] px-4 py-2 text-sm font-semibold text-[#0E3B39] hover:bg-[#f0d293]">
               Create free account
@@ -68,7 +68,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
           </section>
         )}
 
-        <FeatureGuide />
+        <FeatureBoard />
 
         <section className="bg-white">
           <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">

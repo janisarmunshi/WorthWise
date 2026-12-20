@@ -60,7 +60,7 @@ export const FEATURES: Feature[] = [
   f('statement-import', 'banks', B, 'Statement import: CSV, OFX, QIF, with duplicates caught', 'Bring in a statement file and lines you already have are flagged.', { guide: 'import', demo: 'import' }),
   f('import-rules', 'banks', B, 'Rules that sort imported lines', 'Set a rule once and similar lines are sorted for you.', { guide: 'import' }),
   f('reconcile', 'banks', B, 'Reconcile against a statement', 'Tick off your entries against the statement and see what is left.', { guide: 'import' }),
-  f('card-due', 'banks', P, 'Card due dates and minimum due', 'Know when a card bill is due and the least you must pay.'),
+  f('card-due', 'banks', P, 'Card due dates and minimum due', 'You would know when a card bill is due and the least you must pay.'),
   f('indian-banks', 'banks', P, 'Ready-made formats for Indian banks', 'Statements from Indian banks would import without matching columns.'),
 
   f('repeating', 'recurring', B, 'Repeating entries, posted or drafted, skip one', 'Entries that come round each month are made for you, and you can skip one.', { guide: 'recurring' }),
