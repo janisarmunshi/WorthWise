@@ -79,30 +79,31 @@
   --c-indigo-800: 55 48 163;
   --c-indigo-900: 49 46 129;
   --c-card: 255 253 249;
+  --c-gain: 70 44 24;
 }
 
 .dark {
   color-scheme: dark;
-  --c-slate-50: 26 17 12;
-  --c-slate-100: 52 38 29;
-  --c-slate-200: 68 52 41;
-  --c-slate-300: 90 72 58;
-  --c-slate-400: 176 158 140;
-  --c-slate-500: 190 174 156;
-  --c-slate-600: 214 202 186;
-  --c-slate-700: 229 220 206;
-  --c-slate-800: 239 230 216;
-  --c-slate-900: 247 242 234;
-  --c-emerald-50: 40 30 14;
-  --c-emerald-100: 64 47 18;
-  --c-emerald-200: 90 66 22;
-  --c-emerald-300: 120 88 28;
-  --c-emerald-400: 201 162 39;
-  --c-emerald-500: 214 178 70;
-  --c-emerald-600: 150 104 34;
-  --c-emerald-700: 228 196 110;
-  --c-emerald-800: 238 216 160;
-  --c-emerald-900: 246 234 204;
+  --c-slate-50: 17 16 20;
+  --c-slate-100: 36 35 41;
+  --c-slate-200: 50 48 57;
+  --c-slate-300: 68 66 76;
+  --c-slate-400: 150 147 162;
+  --c-slate-500: 168 165 178;
+  --c-slate-600: 198 196 207;
+  --c-slate-700: 222 220 228;
+  --c-slate-800: 237 236 241;
+  --c-slate-900: 248 247 250;
+  --c-emerald-50: 30 22 46;
+  --c-emerald-100: 45 32 72;
+  --c-emerald-200: 64 44 104;
+  --c-emerald-300: 96 64 150;
+  --c-emerald-400: 168 112 245;
+  --c-emerald-500: 184 136 250;
+  --c-emerald-600: 124 58 237;
+  --c-emerald-700: 196 160 255;
+  --c-emerald-800: 220 198 255;
+  --c-emerald-900: 238 228 255;
   --c-amber-50: 69 26 3;
   --c-amber-100: 120 53 15;
   --c-amber-200: 146 64 14;
@@ -113,26 +114,26 @@
   --c-amber-700: 252 211 77;
   --c-amber-800: 253 230 138;
   --c-amber-900: 254 243 199;
-  --c-rose-50: 60 16 12;
-  --c-rose-100: 96 24 18;
-  --c-rose-200: 122 30 22;
-  --c-rose-300: 150 34 26;
-  --c-rose-400: 226 120 106;
-  --c-rose-500: 214 84 70;
-  --c-rose-600: 232 130 116;
-  --c-rose-700: 240 168 156;
-  --c-rose-800: 246 200 192;
-  --c-rose-900: 250 226 222;
-  --c-red-50: 60 16 12;
-  --c-red-100: 96 24 18;
-  --c-red-200: 122 30 22;
-  --c-red-300: 150 34 26;
-  --c-red-400: 226 120 106;
-  --c-red-500: 214 84 70;
-  --c-red-600: 232 130 116;
-  --c-red-700: 240 168 156;
-  --c-red-800: 246 200 192;
-  --c-red-900: 250 226 222;
+  --c-rose-50: 52 16 22;
+  --c-rose-100: 84 22 32;
+  --c-rose-200: 112 28 40;
+  --c-rose-300: 150 34 50;
+  --c-rose-400: 246 120 136;
+  --c-rose-500: 242 92 110;
+  --c-rose-600: 248 128 142;
+  --c-rose-700: 252 160 170;
+  --c-rose-800: 254 198 204;
+  --c-rose-900: 255 226 230;
+  --c-red-50: 52 16 22;
+  --c-red-100: 84 22 32;
+  --c-red-200: 112 28 40;
+  --c-red-300: 150 34 50;
+  --c-red-400: 246 120 136;
+  --c-red-500: 242 92 110;
+  --c-red-600: 248 128 142;
+  --c-red-700: 252 160 170;
+  --c-red-800: 254 198 204;
+  --c-red-900: 255 226 230;
   --c-sky-50: 8 47 73;
   --c-sky-100: 12 74 110;
   --c-sky-200: 7 89 133;
@@ -153,11 +154,21 @@
   --c-indigo-700: 165 180 252;
   --c-indigo-800: 199 210 254;
   --c-indigo-900: 224 231 255;
-  --c-card: 38 27 20;
+  --c-card: 28 27 32;
+  --c-gain: 74 222 128;
 }
 
 /* headings in the app use the passbook serif; body text and figures stay in the sans */
 h1, h2, h3 { font-family: var(--font-heading); }
+
+/* the black theme: violet accent, bold sans headings, rounder cards, pill buttons and chips.
+   Shapes change only under .dark; the landing page keeps its own look (see .dark .landing below). */
+.dark :where(h1, h2, h3):not(.landing *) { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-weight: 700; letter-spacing: -0.01em; }
+.dark :not(.landing *).rounded-md { border-radius: 0.625rem; }
+.dark :not(.landing *).rounded-lg { border-radius: 0.875rem; }
+.dark :not(.landing *).rounded-xl, .dark :not(.landing *).rounded-2xl { border-radius: 1.25rem; }
+.dark :is(button, a):not(.landing *):is(.bg-emerald-600, .bg-emerald-700, .bg-rose-600, .bg-slate-800, .border) { border-radius: 9999px; }
+.dark :not(.landing *).rounded:is(.text-xs) { border-radius: 9999px; }
 
 /* white is also the text colour on buttons, so only the background is themed */
 .dark .bg-white { background-color: rgb(var(--c-card)); }
@@ -168,12 +179,12 @@ h1, h2, h3 { font-family: var(--font-heading); }
 /* readable contrast (WCAG AA): in the dark theme the 600 reds are light text tints, so solid red
    buttons keep a deep red under their white text; green buttons darken on hover in both themes;
    the few green 600 texts use the light green */
-.dark .bg-rose-600 { background-color: rgb(150 30 24); }
-.dark .hover\:bg-emerald-700:hover { background-color: rgb(120 82 26); }
-.dark .text-emerald-600 { color: rgb(214 178 70); }
-.dark .hover\:bg-rose-700:hover { background-color: rgb(122 26 20); }
+.dark .bg-rose-600 { background-color: rgb(190 40 60); }
+.dark .hover\:bg-emerald-700:hover { background-color: rgb(109 40 217); }
+.dark .text-emerald-600 { color: rgb(196 160 255); }
+.dark .hover\:bg-rose-700:hover { background-color: rgb(160 30 50); }
 /* white-text buttons on shades that turn into light tints in the dark theme keep a deep background */
-.dark .text-white.bg-slate-800, .dark .text-white.hover\:bg-slate-900:hover { background-color: rgb(68 52 41); }
+.dark .text-white.bg-slate-800, .dark .text-white.hover\:bg-slate-900:hover { background-color: rgb(50 48 57); }
 .dark .text-white.bg-sky-700 { background-color: rgb(3 105 161); }
 .dark .text-white.hover\:bg-sky-800:hover { background-color: rgb(7 89 133); }
 /* amber 600 is too pale under white text in either theme */

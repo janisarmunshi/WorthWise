@@ -37,3 +37,21 @@ describe('passbook colour tokens', () => {
     expect(h).toBeLessThanOrEqual(45)
   })
 })
+
+describe('black and violet dark theme', () => {
+  it('is near-black with charcoal cards', () => {
+    for (const k of ['slate-50', 'card']) expect(Math.max(...dark[k]), k).toBeLessThanOrEqual(36)
+  })
+  it('uses a violet accent', () => {
+    for (const k of ['emerald-600', 'emerald-700']) {
+      expect(hue(dark[k]), k).toBeGreaterThanOrEqual(255)
+      expect(hue(dark[k]), k).toBeLessThanOrEqual(285)
+    }
+  })
+  it('shows gains in green in the dark, and in the brand ink in the light', () => {
+    const h = hue(dark['gain'])
+    expect(h >= 120 && h <= 160).toBe(true)
+    expect(light['gain']).toEqual(light['emerald-700'])
+    for (const bg of [dark['slate-50'], dark['card'], dark['slate-100']]) expect(contrast(dark['gain'], bg)).toBeGreaterThanOrEqual(4.5)
+  })
+})
