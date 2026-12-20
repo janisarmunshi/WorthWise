@@ -110,6 +110,7 @@ class DepositTermsUpdate(BaseModel):
     compounding: Compounding | None = None
     interest_mode: InterestMode | None = None
     instalment: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
+    pay_account_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "DepositTermsUpdate":

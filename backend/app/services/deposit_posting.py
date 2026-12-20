@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 
 from app.api.deps import RequestContext
+from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, ProjectAccessLevel, TransactionStatus
 from app.models.holding import DepositEvent, Holding, HoldingTrade
 from app.schemas.holding import ConfirmIn, DepositIn, DepositTermsUpdate
@@ -312,7 +313,7 @@ async def post_due_instalments(ctx: RequestContext, today: date) -> int:
     rows = (await ctx.db.execute(
         select(DepositEvent.id, DepositEvent.holding_id).where(
             DepositEvent.household_id == ctx.household_id, DepositEvent.kind == "instalment", DepositEvent.status == "waiting", DepositEvent.due_date <= today,
-        ).order_by(DepositEvent.due_date)
+        ).order_by(DepositEvent.due_date, DepositEvent.holding_id, DepositEvent.id)
     )).all()
     made = 0
     stuck: set[uuid.UUID] = set()
@@ -346,14 +347,17 @@ async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate,
     sent = terms.model_fields_set
     if "instalment" in sent and (h.kind != "recurring_deposit" or terms.instalment is None):
         raise _422("only a recurring deposit has an instalment, and it can't be cleared")
-    for name in ("deposit_ref", "rate", "maturity_date", "compounding", "interest_mode", "instalment"):
+    if "pay_account_id" in sent and terms.pay_account_id is not None:
+        acc = (await ctx.db.execute(select(Account).where(Account.id == terms.pay_account_id, Account.household_id == ctx.household_id))).scalar_one_or_none()
+        if acc is None or acc.type != AccountType.asset:
+            raise _422("choose an asset account of this household to pay from")
+    for name in ("deposit_ref", "rate", "maturity_date", "compounding", "interest_mode", "instalment", "pay_account_id"):
         if name in sent:
             setattr(h, name, getattr(terms, name))
-    if h.interest_mode != "kept" and h.pay_account_id is None:
-        raise _422("choose the account the interest is paid to before paying it out")
-    done = (await ctx.db.execute(select(DepositEvent.due_date).where(
-        DepositEvent.holding_id == h.id, DepositEvent.status != "waiting", DepositEvent.kind.in_(_PERIODIC),
-    ))).scalars().all()
+    if h.pay_account_id is None and (h.kind == "recurring_deposit" or h.interest_mode != "kept"):
+        raise _422("choose the account the deposit pays from or pays its interest to")
+    # the plan runs on past everything already settled, instalments included
+    done = (await ctx.db.execute(select(DepositEvent.due_date).where(DepositEvent.holding_id == h.id, DepositEvent.status != "waiting"))).scalars().all()
     after = max([h.schedule_from, *done])
     if h.maturity_date <= after:
         raise _422(f"the maturity date must be after {after}")

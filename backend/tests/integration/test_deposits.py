@@ -629,3 +629,37 @@ async def test_worker_posts_rd_instalments(env, monkeypatch):
     monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 5))
     detail = await _books_agree(client, own, h)
     assert D(detail["deposit"]["book_balance"]) == 3000
+
+
+async def test_fixing_the_pay_account_lets_the_stuck_instalment_post(env, monkeypatch):
+    client, sysdb, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    other, _ = await make_org(client, currency="USD")
+    foreign = (await book(client, other))["cash"]
+    h = await _deposit(client, own, b, **_rd())
+    async with sysdb() as s:
+        await s.execute(text("UPDATE holding SET pay_account_id = CAST(:a AS uuid) WHERE id = CAST(:h AS uuid)"), {"a": foreign, "h": h["id"]})
+        await s.commit()
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 5))
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 0}
+    for bad in (foreign, b["expense"]):
+        r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"pay_account_id": bad}}, headers=own)
+        assert r.status_code == 422, r.text
+    assert (await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"pay_account_id": None}}, headers=own)).status_code == 422
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"pay_account_id": b["cash"]}}, headers=own)
+    assert r.status_code == 200, r.text
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 2}
+    detail = await _books_agree(client, own, h)
+    assert D(detail["deposit"]["book_balance"]) == 3000 and detail["deposit"]["pay_account_id"] == b["cash"]
+
+
+async def test_maturity_must_follow_posted_instalments(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 5, 5))
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 4}
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"maturity_date": "2026-04-15"}}, headers=own)
+    assert r.status_code == 422, r.text
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"maturity_date": "2026-06-15"}}, headers=own)
+    assert r.status_code == 200, r.text
