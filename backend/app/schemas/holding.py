@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Kind = Literal[
-    "stock", "mutual_fund", "bond", "crypto", "fixed_deposit", "retirement", "gold", "property", "vehicle", "other"
+    "stock", "mutual_fund", "bond", "crypto", "fixed_deposit", "recurring_deposit", "retirement", "gold", "property", "vehicle", "other"
 ]
 TradeKind = Literal["buy", "sell", "dividend", "bonus"]
 PriceSource = Literal["amfi", "coingecko"]

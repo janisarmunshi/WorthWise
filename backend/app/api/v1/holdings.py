@@ -35,7 +35,7 @@ VIEW = require_any_permission("transaction.create", "report.view")
 
 # where each kind's ledger account goes: investments, or fixed assets for things you keep
 PARENT = {
-    "stock": "1200", "mutual_fund": "1200", "bond": "1200", "crypto": "1200", "fixed_deposit": "1200",
+    "stock": "1200", "mutual_fund": "1200", "bond": "1200", "crypto": "1200", "fixed_deposit": "1200", "recurring_deposit": "1200",
     "retirement": "1200", "gold": "1400", "property": "1400", "vehicle": "1400", "other": "1400",
 }
 # which kinds of holding each automatic price source can price

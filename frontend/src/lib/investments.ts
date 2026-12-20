@@ -5,6 +5,7 @@ export const HOLDING_KINDS: { value: string; label: string }[] = [
   { value: 'mutual_fund', label: 'Mutual fund' },
   { value: 'bond', label: 'Bond' },
   { value: 'fixed_deposit', label: 'Fixed deposit' },
+  { value: 'recurring_deposit', label: 'Recurring deposit' },
   { value: 'retirement', label: 'PPF / EPF / NPS' },
   { value: 'gold', label: 'Gold' },
   { value: 'crypto', label: 'Crypto' },

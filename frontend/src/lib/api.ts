@@ -407,7 +407,7 @@ export interface ActivityRow {
   transaction_id: string | null
   details: Record<string, unknown> | null
 }
-export type HoldingKind = 'stock' | 'mutual_fund' | 'bond' | 'crypto' | 'fixed_deposit' | 'retirement' | 'gold' | 'property' | 'vehicle' | 'other'
+export type HoldingKind = 'stock' | 'mutual_fund' | 'bond' | 'crypto' | 'fixed_deposit' | 'recurring_deposit' | 'retirement' | 'gold' | 'property' | 'vehicle' | 'other'
 export interface Holding {
   id: string
   name: string

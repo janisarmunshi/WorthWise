@@ -16,8 +16,8 @@ ZERO = Decimal(0)
 CENT = Decimal("0.01")
 UNIT = Decimal("0.00000001")
 
-BUY, SELL, DIVIDEND, BONUS = "buy", "sell", "dividend", "bonus"
-TRADE_TYPES = (BUY, SELL, DIVIDEND, BONUS)
+BUY, SELL, DIVIDEND, BONUS, INTEREST = "buy", "sell", "dividend", "bonus", "interest"
+TRADE_TYPES = (BUY, SELL, DIVIDEND, BONUS, INTEREST)
 
 
 def money(v: Decimal) -> Decimal:
@@ -92,6 +92,28 @@ def apply(state: State, t: Trade) -> Realised | None:
             raise TradeError("a bonus or split needs units and an existing holding")
         # the cost is unchanged, shared over more units: add the units to the oldest lot's share
         state.lots[0].units += t.units
+        return None
+    if t.kind == INTEREST:
+        # a deposit's confirmed interest: one unit is one unit of currency, so the units and the cost grow
+        # together, and no money reaches your pocket. A negative figure takes it back from the oldest lots.
+        if t.amount == 0:
+            raise TradeError("enter the interest")
+        if t.amount > 0:
+            state.lots.append(Lot(t.on, t.amount, t.amount))
+            state.income += t.amount
+            return None
+        need = -t.amount
+        if need > state.units + UNIT:
+            raise TradeError(f"cannot take off {need}: only {state.units} held")
+        while need > UNIT and state.lots:
+            lot = state.lots[0]
+            take = min(need, lot.units)
+            lot.cost -= lot.cost * take / lot.units if lot.units else ZERO
+            lot.units -= take
+            need -= take
+            if lot.units <= UNIT:
+                state.lots.pop(0)
+        state.income += t.amount
         return None
     if t.kind == SELL:
         if t.units <= 0 or t.amount < 0:
