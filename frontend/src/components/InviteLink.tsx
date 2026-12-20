@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { referralText } from '@/lib/whatsapp'
+import { WhatsAppShare } from '@/components/WhatsAppShare'
 import { useQuery } from '@tanstack/react-query'
 import { wwApi } from '@/lib/api'
 
@@ -18,6 +20,7 @@ export function InviteLink({ compact = false }: { compact?: boolean }) {
         <button type="button" onClick={copy} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm rounded-lg">
           {copied ? 'Copied' : 'Copy link'}
         </button>
+        <WhatsAppShare text={referralText(q.data.link)} />
       </div>
       {!compact && (
         <p className="text-sm text-slate-600">

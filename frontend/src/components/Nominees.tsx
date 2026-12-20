@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { inviteText } from '@/lib/whatsapp'
+import { WhatsAppShare } from '@/components/WhatsAppShare'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { wwApi } from '@/lib/api'
 import { INACTIVITY_CHOICES, WAIT_CHOICES, ownerStatus, pickerProjects, projectLabel, scopeText } from '@/lib/nominee'
@@ -57,19 +59,22 @@ export function Nominees() {
   const [wait, setWait] = useState(7)
   const [inactive, setInactive] = useState<number | null>(null)
   const [tellNow, setTellNow] = useState(true)
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; share?: string } | null>(null)
   const refresh = () => void qc.invalidateQueries({ queryKey: ['nominees'] })
   const add = useMutation({
     mutationFn: () => wwApi.addNominee({ email: email.trim(), wait_days: wait, inactivity_days: inactive, all_projects: scope.all, project_ids: scope.all ? [] : scope.ids, notify_now: tellNow }),
     onSuccess: (n) => {
-      setMsg({ ok: true, text: n.notified ? `We emailed ${n.email} a link to accept.` : `${n.email} is named. We will not tell them unless you are away for ${n.inactivity_days} days.` })
+      // a WhatsApp nudge only once they have been emailed: a silent nomination stays silent
+      setMsg(n.notified
+        ? { ok: true, text: `We emailed ${n.email} a link to accept.`, share: inviteText('nominee', n.email, window.location.origin) }
+        : { ok: true, text: `${n.email} is named. We will not tell them unless you are away for ${n.inactivity_days} days.` })
       setEmail(''); setScope({ all: true, ids: [] }); setTellNow(true); refresh()
     },
     onError: (e) => setMsg({ ok: false, text: detail(e) }),
   })
   const tell = useMutation({
     mutationFn: wwApi.notifyNominee,
-    onSuccess: (n) => { setMsg({ ok: true, text: `We emailed ${n.email} a link to accept.` }); refresh() },
+    onSuccess: (n) => { setMsg({ ok: true, text: `We emailed ${n.email} a link to accept.`, share: inviteText('nominee', n.email, window.location.origin) }); refresh() },
     onError: (e) => setMsg({ ok: false, text: detail(e) }),
   })
   const silentWithoutTimer = !tellNow && inactive === null
@@ -176,6 +181,7 @@ export function Nominees() {
         </button>
       </div>
       {msg && <p className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-rose-600'}`}>{msg.text}</p>}
+      {msg?.share && <WhatsAppShare text={msg.share} />}
     </section>
   )
 }
