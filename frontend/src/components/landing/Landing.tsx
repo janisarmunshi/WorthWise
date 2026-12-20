@@ -57,9 +57,9 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
           <section>
             <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
               <h2 className="landing-display max-w-2xl text-3xl font-bold text-[#0E3B39] md:text-4xl">{page.highlightsTitle}</h2>
-              <ul className="mt-10 grid gap-x-10 sm:grid-cols-2">
+              <ul className="mt-10 grid gap-x-10 border-b border-[#0E3B39]/15 sm:grid-cols-2">
                 {page.highlights.map((h) => (
-                  <li key={h.title} className="border-t border-[#0E3B39]/15 py-5 sm:pr-6">
+                  <li key={h.title} className="border-t border-[#0E3B39]/15 py-5">
                     <h3 className="text-lg font-semibold text-[#0E3B39]">{h.title}</h3>
                     <p className="mt-1.5 max-w-prose leading-relaxed">{h.text}</p>
                   </li>

@@ -50,7 +50,7 @@ export function Playground() {
 
   return (
     <section id="try" className="landing-hero bg-[#0E3B39] text-white">
-      <div className="mx-auto grid max-w-6xl items-start gap-10 px-5 pb-20 pt-10 md:px-8 lg:grid-cols-[1fr_1.15fr] lg:pb-24 lg:pt-16">
+      <div className="mx-auto grid max-w-6xl items-start gap-10 px-5 pb-20 pt-10 md:px-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:pb-24 lg:pt-16">
         <div className="max-w-xl lg:pt-6">
           <h1 className="landing-display text-[2.6rem] font-bold leading-[1.05] md:text-[3.5rem]">{home.headline}</h1>
           <p className="mt-6 text-lg leading-relaxed text-white/85">{home.intro}</p>
@@ -67,8 +67,8 @@ export function Playground() {
             Sample books. Nothing you type leaves this page.
           </p>
 
-          <div className="mt-4 grid gap-6 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-            <div className="space-y-4">
+          <div className="mt-4 grid gap-6">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="play-salary" className="text-xs font-semibold uppercase tracking-wide text-[#5b6763]">Salary received, Dubai</label>
                 <div className="mt-1 flex items-center rounded-lg border border-[#0E3B39]/30 bg-white focus-within:border-[#B07D22]">
@@ -84,7 +84,7 @@ export function Playground() {
                 <input id="play-pct" type="range" min={0} max={60} step={5} value={pct} onChange={(e) => setPct(Number(e.target.value))}
                   aria-valuetext={`${pct} percent secondary`}
                   className="landing-focus mt-2 w-full accent-[#0E3B39]" />
-                <div className="mt-1 flex justify-between text-sm">
+                <div className="mt-1 flex flex-wrap justify-between gap-x-3 text-sm">
                   <span>Primary <b className="tabular-nums">{aed.format(books.salaryPrimary)}</b> AED</span>
                   <span className="text-[#8a6118]">Secondary <b className="tabular-nums">{aed.format(books.salarySecondary)}</b> AED</span>
                 </div>
@@ -103,7 +103,8 @@ export function Playground() {
             </div>
 
             <div className="min-w-0">
-              <table className="w-full text-sm">
+              <div className="overflow-x-auto">
+              <table className="w-full whitespace-nowrap text-[13px] tabular-nums sm:text-sm">
                 <caption className="sr-only">Sample accounts in {currency}</caption>
                 <thead>
                   <tr className="text-xs font-medium text-[#5b6763]">
@@ -116,24 +117,25 @@ export function Playground() {
                 <tbody className="tabular-nums">
                   {books.rows.map((r) => (
                     <tr key={r.name} className="border-t border-[#0E3B39]/15">
-                      <th scope="row" className="py-2 pr-2 text-left font-normal">{r.name}</th>
+                      <th scope="row" className="whitespace-normal py-2 pr-2 text-left font-normal">{r.name}</th>
                       <td className="px-1.5 py-2 text-right">{num(r.primary)}</td>
                       <td className={`px-1.5 py-2 text-right ${secClass(r.secondary)}`}>{num(r.secondary)}</td>
                       <td className="py-2 pl-1.5 text-right">{num(r.total)}</td>
                     </tr>
                   ))}
                   <tr className="border-t-2 border-[#0E3B39] font-bold text-[#0E3B39]">
-                    <th scope="row" className="py-2 pr-2 text-left font-bold">Net worth</th>
+                    <th scope="row" className="whitespace-normal py-2 pr-2 text-left font-bold">Net worth</th>
                     <td className="px-1.5 py-2 text-right">{num(books.netWorth.primary)}</td>
                     <td className={`px-1.5 py-2 text-right ${books.netWorth.secondary === 0 ? 'text-[#9aa8a1]' : 'text-[#8a6118]'}`}>{num(books.netWorth.secondary)}</td>
                     <td className="py-2 pl-1.5 text-right">{num(books.netWorth.total)}</td>
                   </tr>
                 </tbody>
               </table>
-              <div className="mt-4 flex items-end justify-between gap-3 rounded-xl bg-[#0E3B39] px-4 py-3">
-                <div className="min-w-0">
+              </div>
+              <div className="landing-networth-card mt-4 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 rounded-xl bg-[#0E3B39] px-4 py-3">
+                <div className="min-w-0 max-w-full">
                   <p className="text-xs text-white/70">Net worth</p>
-                  <p key={`${currency}-${viewer}-${books.netWorth.total}`} className="landing-total landing-display break-all text-2xl font-extrabold text-[#E8C47C] sm:text-3xl" aria-live="polite">
+                  <p key={`${currency}-${viewer}-${books.netWorth.total}`} className="landing-total landing-display landing-networth whitespace-nowrap font-extrabold text-[#E8C47C]" aria-live="polite">
                     {currency} {num(books.netWorth.total)}
                   </p>
                 </div>
