@@ -512,3 +512,120 @@ async def test_closing_where_tds_alone_explains_the_gap(env, monkeypatch):
     assert await _lines(client, own, await _txn(client, own, "Closed early: SBI FD")) == {(accounts[b["cash"]]["name"], "debit"): D("99000"), ("SBI FD", "credit"): D("99000")}
     detail = await _books_agree(client, own, h)
     assert await _balance(client, own, h["account_id"]) == 0 and D(detail["realised"]) == 0
+
+# ---- RD instalments on the timer, editing terms ----
+
+
+def _rd(**over):
+    dep = {"rate": "6", "amount": "1000", "instalment": "1000", "start_date": "2026-01-01", "maturity_date": "2026-07-01"}
+    dep.update(over.pop("deposit", {}))
+    return {"name": "RD", "kind": "recurring_deposit", "deposit": dep} | over
+
+
+async def test_rd_instalments_post_when_due_and_only_once(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    cash = await _balance(client, own, b["cash"])
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 5))
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 2}
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 0}
+    detail = await _books_agree(client, own, h)
+    assert D(detail["deposit"]["book_balance"]) == 3000 and await _balance(client, own, h["account_id"]) == 3000
+    assert await _balance(client, own, b["cash"]) == cash - 2000
+    posted = [e for e in detail["events"] if e["kind"] == "instalment" and e["status"] == "confirmed"]
+    assert [e["due_date"] for e in posted] == ["2026-02-01", "2026-03-01"]
+    assert all(D(e["amount"]) == 1000 and e["transaction_id"] and e["last_error"] is None for e in posted)
+    txns = [t for t in await _txns(client, own) if t["description"] == "RD instalment: RD"]
+    assert sorted(t["date"] for t in txns) == ["2026-02-01", "2026-03-01"]
+    for t in txns:
+        assert sorted((ln["account_id"], ln["direction"], D(ln["amount"])) for ln in t["lines"]) == sorted([(h["account_id"], "debit", D("1000")), (b["cash"], "credit", D("1000"))])
+    buys = [t for t in detail["trades"] if t["kind"] == "buy"]
+    assert len(buys) == 3 and all(D(t["units"]) == D(t["amount"]) for t in buys)
+    assert {t["transaction_id"] for t in buys if t["on"] != "2026-01-01"} == {t["id"] for t in txns}
+
+
+async def test_a_failing_instalment_stops_only_that_deposit(env, monkeypatch):
+    client, sysdb, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    other, _ = await make_org(client, currency="USD")
+    foreign = (await book(client, other))["cash"]  # an account this household can't post to
+    bad = await _deposit(client, own, b, **_rd(name="Bad RD"))
+    good = await _deposit(client, own, b, **_rd(name="Good RD"))
+    async with sysdb() as s:
+        await s.execute(text("UPDATE holding SET pay_account_id = CAST(:a AS uuid) WHERE id = CAST(:h AS uuid)"), {"a": foreign, "h": bad["id"]})
+        await s.commit()
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 5))
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 2}
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 0}
+    inst = [e for e in (await _detail(client, own, bad))["events"] if e["kind"] == "instalment"]
+    assert inst[0]["status"] == "waiting" and inst[0]["last_error"]
+    assert all(e["status"] == "waiting" for e in inst)  # the later ones wait behind it
+    assert [e["status"] for e in (await _detail(client, own, good))["events"] if e["kind"] == "instalment"][:2] == ["confirmed", "confirmed"]
+    await _books_agree(client, own, bad)
+    await _books_agree(client, own, good)
+
+
+async def test_interest_confirms_after_a_later_instalment(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 4, 10))
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 3}
+    q1 = (await _events(client, own, h, "interest"))[0]
+    assert q1["due_date"] == "2026-04-01"
+    r = await _confirm(client, own, h, q1, amount=q1["expected"])
+    assert r.status_code == 201 or r.status_code == 200, r.text
+    assert (await _txn(client, own, "Interest: RD"))["date"] == "2026-04-01"
+    await _books_agree(client, own, h)
+
+
+async def test_closed_deposit_gets_no_more_instalments(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 2, 5))
+    h = await _deposit(client, own, b, **_rd())
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 1}
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-02-05", "amount": "2000", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 200, r.text
+    count = len(await _txns(client, own))
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 6, 5))
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 0}
+    assert len(await _txns(client, own)) == count
+    await _books_agree(client, own, h)
+
+
+async def test_editing_terms_rebuilds_only_waiting_events(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    q1 = (await _events(client, own, h, "interest"))[0]
+    assert (await _confirm(client, own, h, q1, amount="1800")).status_code == 200
+    before = next(e for e in (await _detail(client, own, h))["events"] if e["id"] == q1["id"])
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"rate": "8"}}, headers=own)
+    assert r.status_code == 200, r.text
+    detail = r.json()
+    after = next(e for e in detail["events"] if e["id"] == q1["id"])
+    assert after == before and after["status"] == "confirmed" and D(after["amount"]) == 1800
+    nxt = (await _events(client, own, h, "interest"))[0]
+    assert nxt["due_date"] == "2026-07-01" and D(nxt["expected"]) == D("2036.00")
+    assert D(detail["deposit"]["rate"]) == 8
+    await _books_agree(client, own, h)
+    # a closed deposit can't be edited
+    assert (await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-04-02", "amount": "101800", "pay_account_id": b["cash"]}, headers=own)).status_code == 200
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"rate": "9"}}, headers=own)
+    assert r.status_code == 409 and "closed" in r.json()["detail"]
+
+
+async def test_worker_posts_rd_instalments(env, monkeypatch):
+    from app.core import db as core_db
+    from app.services.recurring_worker import run_once
+
+    client, _, app_sessions = env
+    monkeypatch.setattr(core_db, "SessionFactory", app_sessions)
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    assert await run_once(date(2026, 3, 5)) == 2
+    assert await run_once(date(2026, 3, 5)) == 0
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 5))
+    detail = await _books_agree(client, own, h)
+    assert D(detail["deposit"]["book_balance"]) == 3000

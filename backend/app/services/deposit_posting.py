@@ -14,9 +14,9 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 
 from app.api.deps import RequestContext
-from app.models.enums import AccountType, NormalBalance, TransactionStatus
+from app.models.enums import AccountType, NormalBalance, ProjectAccessLevel, TransactionStatus
 from app.models.holding import DepositEvent, Holding, HoldingTrade
-from app.schemas.holding import ConfirmIn, DepositIn
+from app.schemas.holding import ConfirmIn, DepositIn, DepositTermsUpdate
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services.deposits import Planned, Terms, plan_events
 from app.services.opening import ensure_opening_equity_account
@@ -281,3 +281,81 @@ async def close_deposit(ctx: RequestContext, h: Holding, body: ConfirmIn, today:
     assert body.on is not None
     await _settle(ctx, h, body.on, body, "Closed early")
     await _skip_rest(ctx, h)
+
+
+# ---- instalments on the timer ----
+
+
+async def _post_instalment(ctx: RequestContext, h: Holding, ev: DepositEvent) -> bool:
+    """One instalment: Dr the deposit, Cr the pay account, dated on its due date, with its buy trade. On failure the reason is kept."""
+    if h.pay_account_id is None:
+        ev.last_error = "the deposit has no account to pay its instalments from"
+        return False
+    amount = Decimal(ev.expected)
+    try:
+        async with ctx.db.begin_nested():
+            txn = await _post(ctx, h, ev.due_date, f"RD instalment: {h.name}", [(h.account_id, amount), (h.pay_account_id, -amount)])
+            trade = await _trade(ctx, h, ev.due_date, BUY, amount, txn)
+    except HTTPException as exc:
+        ev.last_error = (exc.detail if isinstance(exc.detail, str) else str(exc.detail))[:500]
+        return False
+    ev.status, ev.amount, ev.transaction_id, ev.trade_id, ev.last_error = "confirmed", amount, txn, trade.id, None
+    await ctx.db.flush()
+    return True
+
+
+async def post_due_instalments(ctx: RequestContext, today: date) -> int:
+    """Post every waiting instalment due on or before ``today`` on an open deposit, oldest first; returns how many were made.
+
+    A deposit whose instalment can't post is left alone from there on (the later ones wait behind it); the others carry on.
+    """
+    rows = (await ctx.db.execute(
+        select(DepositEvent.id, DepositEvent.holding_id).where(
+            DepositEvent.household_id == ctx.household_id, DepositEvent.kind == "instalment", DepositEvent.status == "waiting", DepositEvent.due_date <= today,
+        ).order_by(DepositEvent.due_date)
+    )).all()
+    made = 0
+    stuck: set[uuid.UUID] = set()
+    holdings: dict[uuid.UUID, Holding | None] = {}
+    for event_id, holding_id in rows:
+        if holding_id in stuck:
+            continue
+        if holding_id not in holdings:
+            h = (await ctx.db.execute(select(Holding).where(Holding.id == holding_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+            # a closed deposit, or one this user couldn't write to by hand, is left alone
+            ok = h is not None and h.closed_on is None and ctx.can_access_project(h.project_id, ProjectAccessLevel.editor) and ctx.sees_full_amounts(h.project_id)
+            holdings[holding_id] = h if ok else None
+        h = holdings[holding_id]
+        if h is None:
+            continue
+        # read fresh under the lock: a request that confirmed or skipped it a moment ago has the last word
+        ev = (await ctx.db.execute(select(DepositEvent).where(DepositEvent.id == event_id).with_for_update().execution_options(populate_existing=True))).scalar_one()
+        if ev.status != "waiting":
+            continue
+        if await _post_instalment(ctx, h, ev):
+            made += 1
+        else:
+            stuck.add(holding_id)
+    await ctx.db.flush()
+    return made
+
+
+async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate, today: date) -> None:
+    """Change the terms the schedule is planned from, then plan the waiting events again. Confirmed and skipped ones stay."""
+    h = await _lock(ctx, h)
+    sent = terms.model_fields_set
+    if "instalment" in sent and (h.kind != "recurring_deposit" or terms.instalment is None):
+        raise _422("only a recurring deposit has an instalment, and it can't be cleared")
+    for name in ("deposit_ref", "rate", "maturity_date", "compounding", "interest_mode", "instalment"):
+        if name in sent:
+            setattr(h, name, getattr(terms, name))
+    if h.interest_mode != "kept" and h.pay_account_id is None:
+        raise _422("choose the account the interest is paid to before paying it out")
+    done = (await ctx.db.execute(select(DepositEvent.due_date).where(
+        DepositEvent.holding_id == h.id, DepositEvent.status != "waiting", DepositEvent.kind.in_(_PERIODIC),
+    ))).scalars().all()
+    after = max([h.schedule_from, *done])
+    if h.maturity_date <= after:
+        raise _422(f"the maturity date must be after {after}")
+    await ctx.db.flush()
+    await rebuild(ctx, h, today)

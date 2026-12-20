@@ -19,11 +19,11 @@ from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPr
 from app.models.project import Project
 from app.schemas.holding import (
     CloseIn, ConfirmIn, DepositRead, DocumentRead, EventRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
-    Portfolio, PortfolioHistory, PriceIn, PriceRead, TradeIn, TradeRead,
+    Portfolio, PortfolioHistory, PriceIn, PriceRead, RunDeposits, TradeIn, TradeRead,
 )
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services.account_codes import next_child_code
-from app.services.deposit_posting import close_deposit, confirm_event, figures, open_deposit, skip_event, trade_order
+from app.services.deposit_posting import close_deposit, confirm_event, edit_terms, figures, open_deposit, post_due_instalments, skip_event, trade_order
 from app.services.deposits import accrued
 from app.services.currencies import assert_known_currency, household_currency
 from app.services.portfolio import (
@@ -310,6 +310,12 @@ async def _deposit_for_write(ctx: RequestContext, holding_id: uuid.UUID) -> Hold
     return h
 
 
+@router.post("/holdings/deposits/run-due", response_model=RunDeposits)
+async def run_due_instalments(ctx: RequestContext = Depends(require_permission("transaction.create"))) -> RunDeposits:
+    """Post the recurring-deposit instalments that have fallen due (the timer does the same on its own)."""
+    return RunDeposits(posted=await post_due_instalments(ctx, _today()))
+
+
 @router.post("/holdings/{holding_id}/events/{event_id}/confirm", response_model=HoldingDetail)
 async def confirm_deposit_event(holding_id: uuid.UUID, event_id: uuid.UUID, payload: ConfirmIn, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
     """Post the interest or the maturity as the bank actually paid it."""
@@ -363,7 +369,12 @@ async def update_holding(holding_id: uuid.UUID, payload: HoldingUpdate, ctx: Req
     """Change a holding's notes, code, automatic prices, depreciation or who should receive it."""
     h = await _get(ctx, holding_id)
     ctx.require_project_write(h.project_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    changes.pop("deposit", None)
+    if payload.deposit is not None:
+        h = await _deposit_for_write(ctx, holding_id)
+        await edit_terms(ctx, h, payload.deposit, _today())
+    for field, value in changes.items():
         setattr(h, field, value)
     _check_source(h)
     await ctx.db.flush()

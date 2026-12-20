@@ -101,6 +101,24 @@ class HoldingIn(BaseModel):
         return self
 
 
+class DepositTermsUpdate(BaseModel):
+    """Terms that can change on a running deposit; only the fields sent change. The waiting schedule is planned again."""
+
+    deposit_ref: str | None = Field(default=None, max_length=200)
+    rate: Decimal | None = Field(default=None, gt=0, le=50, max_digits=7, decimal_places=3)
+    maturity_date: date | None = None
+    compounding: Compounding | None = None
+    interest_mode: InterestMode | None = None
+    instalment: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
+
+    @model_validator(mode="after")
+    def _check(self) -> "DepositTermsUpdate":
+        for name in ("rate", "maturity_date", "compounding", "interest_mode"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be cleared")
+        return self
+
+
 class HoldingUpdate(BaseModel):
     """Only the fields sent change; send null to clear one."""
 
@@ -109,6 +127,11 @@ class HoldingUpdate(BaseModel):
     depreciation_rate: Decimal | None = Field(default=None, gt=0, le=100, max_digits=6, decimal_places=3)
     nominee_name: str | None = Field(default=None, max_length=200)
     price_source: PriceSource | None = None
+    deposit: DepositTermsUpdate | None = None
+
+
+class RunDeposits(BaseModel):
+    posted: int
 
 
 class TradeIn(BaseModel):
