@@ -25,7 +25,9 @@ const STRIP = [
 ]
 
 /** The four facts (pages without their own summary), then every feature and where it stands. */
-export function FeatureBoard({ renderDemo, showStrip = true }: { renderDemo?: (id: DemoId) => ReactNode; showStrip?: boolean }) {
+export function FeatureBoard({ renderDemo, showStrip = true, forBusiness = false }: {
+  renderDemo?: (id: DemoId) => ReactNode; showStrip?: boolean; forBusiness?: boolean
+}) {
   const [filter, setFilter] = useState<Filter>('all')
   const [guide, setGuide] = useState<Guide | null>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -59,7 +61,16 @@ export function FeatureBoard({ renderDemo, showStrip = true }: { renderDemo?: (i
 
       <section id="features" className="scroll-mt-4">
         <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
-          <h2 className="landing-display max-w-2xl text-3xl text-[#2B1D16] md:text-4xl">Everything WorthWise does, and what&apos;s coming</h2>
+          {forBusiness ? (
+            <>
+              <h2 className="landing-display max-w-2xl text-3xl text-[#2B1D16] md:text-4xl">For family businesses and accountants</h2>
+              <p className="mt-4 max-w-2xl leading-relaxed text-[#5E4A3C]">
+                The same book also keeps proper accounts: journals, budgets, loans and reports. Here is everything it does, and what is coming next.
+              </p>
+            </>
+          ) : (
+            <h2 className="landing-display max-w-2xl text-3xl text-[#2B1D16] md:text-4xl">Everything WorthWise does, and what&apos;s coming</h2>
+          )}
           <div role="radiogroup" aria-label="Show features by status" className="mt-8 flex flex-wrap gap-2">
             {FILTERS.map((c, i) => {
               const on = filter === c.id

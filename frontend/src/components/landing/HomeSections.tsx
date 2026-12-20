@@ -2,6 +2,7 @@ import { Download, History, Receipt, UserCheck, Vault } from 'lucide-react'
 import type { ReactNode } from 'react'
 import links from './content.json'
 import type { CountrySet } from './countries'
+import { familyFeatures } from './familyFeatures'
 
 const H2 = ({ children }: { children: ReactNode }) => (
   <h2 className="landing-display max-w-2xl text-3xl text-[#2B1D16] md:text-[2.6rem] md:leading-tight">{children}</h2>
@@ -40,6 +41,25 @@ export function FreeBand() {
 }
 
 /** Three things the product does that matter most to a family spread across countries. */
+/** Six plain-English things a family gets, before the full ledger list. */
+export function FamilyFeatures({ set }: { set: CountrySet }) {
+  return (
+    <section aria-labelledby="family-features" className="bg-[#F7F2EA]">
+      <div className="mx-auto max-w-6xl px-5 py-16 md:px-8 md:py-20">
+        <h2 id="family-features" className="landing-display max-w-2xl text-3xl text-[#2B1D16] md:text-4xl">What your family gets</h2>
+        <ul className="mt-8 grid gap-x-12 md:grid-cols-2">
+          {familyFeatures(set).map((f) => (
+            <li key={f.title} className="landing-passbook-row py-5">
+              <h3 className="landing-display text-xl text-[#2B1D16]">{f.title}</h3>
+              <p className="mt-1.5 leading-relaxed text-[#5E4A3C]">{f.text}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
 export function ThreeCards({ set }: { set: CountrySet }) {
   return (
     <section>

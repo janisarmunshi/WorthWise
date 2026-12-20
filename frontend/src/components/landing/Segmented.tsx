@@ -30,7 +30,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, t
         return (
           <button key={o.value} ref={(el) => { refs.current[i] = el }} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)} onKeyDown={(e) => onKey(e, i)}
-            className={`rounded-full border px-3 py-1.5 text-sm ${style(on)}`}>
+            className={`min-h-[44px] rounded-full border px-3.5 py-1.5 text-sm sm:min-h-0 ${style(on)}`}>
             {o.label}
           </button>
         )

@@ -85,7 +85,7 @@ export const AUDIENCES: Record<Audience, AudiencePage> = {
     title: 'Run WorthWise on your own server, with upgrades included',
     description: 'For firms and families whose data must stay in-house: WorthWise set up on your server for a small one-time fee, with every later upgrade installed at no extra cost.',
     headline: 'WorthWise on your own server, kept up to date for you.',
-    intro: 'For firms and families whose records must stay in-house. We set WorthWise up on your server with you for a small one-time fee, and install every later upgrade at no extra cost.',
+    intro: 'Run WorthWise yourself: your records stay on your server, not ours. We set it up with you for a small one-time fee, and install every later upgrade at no extra cost.',
     visual: 'server',
     primary: 'selfhost',
     highlightsTitle: 'Why run it yourself',
