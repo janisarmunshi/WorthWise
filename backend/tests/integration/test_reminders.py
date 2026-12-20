@@ -241,6 +241,8 @@ async def test_digest_lists_deposit_maturity_and_overdue_interest_every_day(env,
     await run_reminders(MORNING)
     body = _mine(mails, sub)[0][2]
     assert "SBI FD: matures" in body and "overdue" not in body
+    matures = next(ln for ln in body.splitlines() if "SBI FD: matures" in ln)
+    assert ", ≈ " in matures and "Rent" in body and "≈" not in next(ln for ln in body.splitlines() if "Rent" in ln)
 
     _org2, sub2, own2, home2, _ = await _org_with_bill(client)
     cash2 = await _cash(client, own2)
@@ -251,7 +253,7 @@ async def test_digest_lists_deposit_maturity_and_overdue_interest_every_day(env,
         mine = _mine(mails, sub2)
         assert len(mine) == day + 1
         assert "SBI FD: interest to confirm, waiting since" in mine[day][2], mine[day][2]
-        assert "1,800.00" in mine[day][2]
+        assert "≈ 1,800.00" in mine[day][2]  # an estimate until the bank's figure is confirmed
 
 
 async def test_deposit_lines_only_for_members_who_could_open_them(env, mails):

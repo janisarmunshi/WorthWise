@@ -45,6 +45,7 @@ class Due:
     project_id: uuid.UUID
     project: str
     kind: str = "other"  # "lending" for money lent, which has its own visibility rule
+    estimate: bool = False  # the amount is a planned figure (deposit interest or maturity), shown with "≈"
 
 
 LENDING = "lending"
@@ -88,7 +89,7 @@ def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
     subject = f"Coming up in {org}: {len(items)} item{'s' if len(items) != 1 else ''} in the next {days} day{'s' if days != 1 else ''}"
     lines = []
     for d in sorted(items, key=lambda x: (x.day, x.title)):
-        money = f"{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
+        money = f"{'≈ ' if d.estimate else ''}{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
         lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {money}")
     body = (
         f"Here is what falls due in {org} over the next {days} day(s):\n\n" + "\n".join(lines)
@@ -160,7 +161,7 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
         title = f"{h.name}: {label}"
         if e.due_date < start:
             title += f", waiting since {fmt_short_date(e.due_date, start)}"
-        items.append(Due(e.due_date, title, e.expected, h.currency, h.project_id, projects.get(h.project_id, ""), HOLDING))
+        items.append(Due(e.due_date, title, e.expected, h.currency, h.project_id, projects.get(h.project_id, ""), HOLDING, estimate=e.kind != "instalment"))
     return items
 
 

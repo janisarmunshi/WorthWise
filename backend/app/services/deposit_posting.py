@@ -90,8 +90,9 @@ async def rebuild(ctx: RequestContext, h: Holding, today: date) -> None:
     # a round confirmed after its due date is dated later, but it is part of the balance the plan starts from
     linked = {e.trade_id for e in done if e.kind in _PERIODIC and e.trade_id is not None}
     _, book, principal = figures([t for t in trades if t.on <= from_date or t.id in linked])
-    posted = {e.due_date for e in done if e.kind == "instalment"}  # confirmed or skipped: only their interest effect is kept
-    for p in plan_events(terms_of(h), from_date, book, principal):
+    posted = {e.due_date for e in done if e.kind == "instalment"}  # confirmed: projected by the plan from here, but not listed again
+    skipped = frozenset(e.due_date for e in done if e.kind == "instalment" and e.status == "skipped")  # never paid: no balance, no interest
+    for p in plan_events(terms_of(h), from_date, book, principal, skipped):
         if p.kind == "instalment" and p.due in posted:
             continue
         ctx.db.add(_event(h, p))
@@ -107,6 +108,13 @@ def _409(detail: str) -> HTTPException:
 
 def _422(detail: str) -> HTTPException:
     return HTTPException(status_code=422, detail=detail)
+
+
+async def check_pay_account(ctx: RequestContext, account_id: uuid.UUID) -> None:
+    """A deposit is paid from, and pays into, an asset or liability account of this household (a bank, or a credit card)."""
+    acc = (await ctx.db.execute(select(Account).where(Account.id == account_id, Account.household_id == ctx.household_id))).scalar_one_or_none()
+    if acc is None or acc.type not in (AccountType.asset, AccountType.liability):
+        raise _422("choose an asset or liability account of this household to pay from")
 
 
 async def _lock(ctx: RequestContext, h: Holding) -> Holding:
@@ -203,6 +211,12 @@ async def _settle(ctx: RequestContext, h: Holding, on: date, body: ConfirmIn, ve
         raise _422(f"the closing date can't be before the deposit's last entry on {last}")
     if M <= 0:
         raise _422("enter what the bank paid")
+    # an instalment not yet in the books would otherwise be taken for interest
+    unposted = (await ctx.db.execute(select(DepositEvent.due_date).where(
+        DepositEvent.holding_id == h.id, DepositEvent.kind == "instalment", DepositEvent.status == "waiting", DepositEvent.due_date <= on,
+    ).order_by(DepositEvent.due_date))).scalars().first()
+    if unposted is not None:
+        raise _409(f"post or skip the instalment of {unposted} first")
     pay = body.pay_account_id or h.pay_account_id
     if M - R > 0 and pay is None:
         raise _422("choose the account that receives the money")
@@ -330,9 +344,9 @@ async def post_due_instalments(ctx: RequestContext, today: date) -> int:
         if h is None:
             continue
         # read fresh under the lock: a request that confirmed or skipped it a moment ago has the last word
-        ev = (await ctx.db.execute(select(DepositEvent).where(DepositEvent.id == event_id).with_for_update().execution_options(populate_existing=True))).scalar_one()
-        if ev.status != "waiting":
-            continue
+        ev = (await ctx.db.execute(select(DepositEvent).where(DepositEvent.id == event_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+        if ev is None or ev.status != "waiting":
+            continue  # a rebuild replaced it since the scan
         if await _post_instalment(ctx, h, ev):
             made += 1
         else:
@@ -347,10 +361,10 @@ async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate,
     sent = terms.model_fields_set
     if "instalment" in sent and (h.kind != "recurring_deposit" or terms.instalment is None):
         raise _422("only a recurring deposit has an instalment, and it can't be cleared")
+    if "start_date" in sent:
+        raise _422("the start date of a deposit with a schedule can't change")
     if "pay_account_id" in sent and terms.pay_account_id is not None:
-        acc = (await ctx.db.execute(select(Account).where(Account.id == terms.pay_account_id, Account.household_id == ctx.household_id))).scalar_one_or_none()
-        if acc is None or acc.type != AccountType.asset:
-            raise _422("choose an asset account of this household to pay from")
+        await check_pay_account(ctx, terms.pay_account_id)
     for name in ("deposit_ref", "rate", "maturity_date", "compounding", "interest_mode", "instalment", "pay_account_id"):
         if name in sent:
             setattr(h, name, getattr(terms, name))
@@ -363,3 +377,37 @@ async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate,
         raise _422(f"the maturity date must be after {after}")
     await ctx.db.flush()
     await rebuild(ctx, h, today)
+
+
+async def add_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate, today: date) -> None:
+    """Give a plain deposit holding its terms: the schedule runs from today on what it already holds. Nothing is posted."""
+    h = await _lock(ctx, h)
+    if h.rate is not None:
+        raise _409("this deposit already has its terms")
+    if terms.rate is None or terms.maturity_date is None:
+        raise _422("give the deposit's interest rate and maturity date")
+    rd = h.kind == "recurring_deposit"
+    if rd and terms.instalment is None:
+        raise _422("a recurring deposit needs its monthly instalment")
+    if not rd and terms.instalment is not None:
+        raise _422("a fixed deposit has no instalment")
+    start = terms.start_date or today
+    if start > today:
+        raise _422("the start date can't be after today")
+    if terms.maturity_date <= today:
+        raise _422(f"the maturity date must be after {today}")
+    mode = terms.interest_mode or "kept"
+    if terms.pay_account_id is None and (rd or mode != "kept"):
+        raise _422("choose the account the deposit pays from or pays its interest to")
+    if terms.pay_account_id is not None:
+        await check_pay_account(ctx, terms.pay_account_id)
+    state, book, principal = figures(await _trades(ctx, h))
+    if state.units <= 0 or book <= 0:
+        raise _422("this holding holds nothing yet; add the deposit as a new holding instead")
+    h.deposit_ref, h.start_date, h.maturity_date, h.rate = terms.deposit_ref, start, terms.maturity_date, terms.rate
+    h.compounding, h.interest_mode, h.instalment, h.pay_account_id = terms.compounding or "quarterly", mode, terms.instalment, terms.pay_account_id
+    h.schedule_from = today
+    await ctx.db.flush()
+    for p in plan_events(terms_of(h), today, book, principal):
+        ctx.db.add(_event(h, p))
+    await ctx.db.flush()

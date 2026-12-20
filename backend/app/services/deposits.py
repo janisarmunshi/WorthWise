@@ -45,14 +45,15 @@ def _dates(start: date, step: int, after: date, before: date) -> list[date]:
         i += 1
 
 
-def plan_events(t: Terms, from_date: date, balance: Decimal, principal: Decimal) -> list[Planned]:
+def plan_events(t: Terms, from_date: date, balance: Decimal, principal: Decimal, skipped: frozenset[date] = frozenset()) -> list[Planned]:
+    """The events after ``from_date``; instalments dated in ``skipped`` were never paid, so they add nothing."""
     if from_date >= t.maturity:
         return []
     kept = t.interest_mode == "kept"
     step = PERIOD_MONTHS[t.compounding] if kept else _PAID_STEP[t.interest_mode]
     interest_dates = _dates(t.start, step, from_date, t.maturity)
     instalment_dates = (
-        _dates(t.start, 1, from_date, t.maturity) if t.kind == "recurring_deposit" and t.instalment else []
+        [k for k in _dates(t.start, 1, from_date, t.maturity) if k not in skipped] if t.kind == "recurring_deposit" and t.instalment else []
     )
     ends = interest_dates + [t.maturity]
 

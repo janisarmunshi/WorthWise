@@ -42,6 +42,8 @@ class DepositIn(BaseModel):
             raise ValueError("the maturity date must be after the start date")
         if not self.running and self.pay_account_id is None:
             raise ValueError("choose the account the deposit is paid from")
+        if self.interest_mode != "kept" and self.pay_account_id is None:
+            raise ValueError("choose the account the interest is paid to")
         return self
 
 
@@ -102,9 +104,13 @@ class HoldingIn(BaseModel):
 
 
 class DepositTermsUpdate(BaseModel):
-    """Terms that can change on a running deposit; only the fields sent change. The waiting schedule is planned again."""
+    """Terms that can change on a running deposit; only the fields sent change. The waiting schedule is planned again.
+
+    Sent to a plain fixed or recurring deposit holding (one with no terms yet), they give it its terms: rate and
+    maturity date are then needed, and ``start_date`` (default today) is the only time it is taken."""
 
     deposit_ref: str | None = Field(default=None, max_length=200)
+    start_date: date | None = None
     rate: Decimal | None = Field(default=None, gt=0, le=50, max_digits=7, decimal_places=3)
     maturity_date: date | None = None
     compounding: Compounding | None = None

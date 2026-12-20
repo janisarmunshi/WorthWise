@@ -34,3 +34,11 @@ def test_accrued_is_simple_interest_by_days():
 def test_nothing_is_planned_on_or_after_maturity():
     assert plan_events(FD, date(2027,1,1), D("100000"), D("100000")) == []
     assert plan_events(FD, date(2027,2,1), D("100000"), D("100000")) == []
+
+def test_skipped_instalments_are_left_out_of_balance_and_interest():
+    t = Terms("recurring_deposit", date(2026,1,1), date(2026,7,1), D("6"), "quarterly", "kept", D("1000"))
+    full = plan_events(t, date(2026,1,1), D("1000"), D("1000"))
+    ev = plan_events(t, date(2026,1,1), D("1000"), D("1000"), skipped=frozenset({date(2026,2,1)}))
+    assert ("instalment", date(2026,2,1)) not in [(e.kind, e.due) for e in ev]
+    assert next(e for e in ev if e.kind == "interest").expected == D("20.10")  # 15.00 on the first 1000 + 5.10 on March's
+    assert full[-1].expected - ev[-1].expected > D("1000")  # the skipped 1000 and the interest it would have earned

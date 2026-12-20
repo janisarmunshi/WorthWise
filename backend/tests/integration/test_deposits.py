@@ -702,3 +702,167 @@ async def test_upcoming_leaves_out_closed_deposits(env, monkeypatch):
     r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-04-10", "amount": "100000", "pay_account_id": b["cash"]}, headers=own)
     assert r.status_code == 200, r.text
     assert (await client.get(f"{API}/deposits/upcoming?days=366", headers=own)).json() == []
+
+
+# ---- final review fixes ----
+
+
+async def test_an_rd_will_not_close_over_an_unposted_instalment(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 5))
+    count = len(await _txns(client, own))
+    body = {"on": "2026-03-05", "amount": "3010", "pay_account_id": b["cash"]}
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json=body, headers=own)
+    assert r.status_code == 409 and "instalment of 2026-02-01" in r.json()["detail"], r.text
+    assert len(await _txns(client, own)) == count
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 2}
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json=body, headers=own)
+    assert r.status_code == 200, r.text
+    interest = await _lines(client, own, await _txn(client, own, "Interest: RD"))
+    assert interest[(INCOME, "credit")] == D("10")  # only what the bank paid above the 3000 put in
+    await _books_agree(client, own, h)
+
+
+async def test_two_deposits_cannot_share_a_name(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    await _deposit(client, own, b)
+    count = len(await _txns(client, own))
+    r = await client.post(f"{API}/holdings", json=_body(b), headers=own)
+    assert r.status_code == 422 and "different name" in r.json()["detail"], r.text
+    assert len(await _txns(client, own)) == count
+    assert len((await client.get(f"{API}/holdings", headers=own)).json()) == 1
+
+
+async def test_adding_terms_later_plans_from_today_on_the_balance(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    r = await client.post(f"{API}/holdings", json={"name": "Old FD", "kind": "fixed_deposit", "project_id": b["project"], "currency": "USD"}, headers=own)
+    assert r.status_code == 201, r.text
+    h = r.json()
+    r = await client.post(f"{API}/holdings/{h['id']}/trades", json={"kind": "buy", "on": "2026-01-01", "units": "50000", "amount": "50000", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 201, r.text
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 1))
+    count = len(await _txns(client, own))
+    terms = {"rate": "7.2", "maturity_date": "2027-01-01", "start_date": "2026-01-01"}
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": terms}, headers=own)
+    assert r.status_code == 200, r.text
+    detail = r.json()
+    assert len(await _txns(client, own)) == count  # nothing posted
+    assert detail["deposit"]["schedule_from"] == "2026-03-01" and detail["deposit"]["start_date"] == "2026-01-01"
+    assert D(detail["deposit"]["book_balance"]) == 50000 and D(detail["deposit"]["principal"]) == 50000
+    assert all(e["due_date"] > "2026-03-01" and e["status"] == "waiting" for e in detail["events"])
+    assert [(e["kind"], e["due_date"], D(e["expected"])) for e in detail["events"]][0] == ("interest", "2026-04-01", D("305.75"))  # 50000 x 7.2% x 31/365
+    assert detail["events"][-1]["kind"] == "maturity"
+    await _books_agree(client, own, h)
+    # once it has terms, a second set is an edit, and a plain holding of another kind takes none
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"rate": "8"}}, headers=own)
+    assert r.status_code == 200, r.text
+    stock = (await client.post(f"{API}/holdings", json={"name": "Shares", "kind": "stock", "project_id": b["project"], "currency": "USD"}, headers=own)).json()
+    assert (await client.patch(f"{API}/holdings/{stock['id']}", json={"deposit": terms}, headers=own)).status_code == 422
+
+
+async def test_adding_terms_later_is_checked(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = (await client.post(f"{API}/holdings", json={"name": "Old RD", "kind": "recurring_deposit", "project_id": b["project"], "currency": "USD"}, headers=own)).json()
+    base = {"rate": "6", "maturity_date": "2027-01-01", "instalment": "1000", "pay_account_id": b["cash"]}
+    # nothing held yet
+    assert (await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": base}, headers=own)).status_code == 422
+    await client.post(f"{API}/holdings/{h['id']}/trades", json={"kind": "buy", "on": "2026-01-01", "units": "1000", "amount": "1000", "pay_account_id": b["cash"]}, headers=own)
+    for bad in ({"maturity_date": None}, {"rate": None}, {"instalment": None}, {"pay_account_id": None}, {"maturity_date": "2025-12-01"}, {"start_date": "2026-02-01"}):
+        sent = {k: v for k, v in (base | bad).items() if v is not None}
+        r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": sent}, headers=own)
+        assert r.status_code == 422, (bad, r.text)
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": base}, headers=own)
+    assert r.status_code == 200, r.text
+    first = r.json()["events"][0]
+    assert (first["kind"], first["due_date"]) == ("instalment", "2026-02-01")
+
+
+async def test_a_running_fd_paying_out_interest_needs_its_account(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 5, 1))
+    r = await client.post(f"{API}/holdings", json=_body(b, deposit={"running": True, "interest_mode": "paid_quarterly", "pay_account_id": None}), headers=own)
+    assert r.status_code == 422, r.text
+    await _deposit(client, own, b, deposit={"running": True, "interest_mode": "paid_quarterly"})
+
+
+async def test_pay_account_rule_is_the_same_on_create_and_edit(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    r = await client.post(f"{API}/holdings", json=_body(b, **_rd(deposit={"pay_account_id": b["expense"]})), headers=own)
+    assert r.status_code == 422, r.text
+    h = await _deposit(client, own, b, **_rd(deposit={"pay_account_id": b["card"]}))  # an RD paid from a credit card
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"pay_account_id": b["card"], "rate": "6.5"}}, headers=own)
+    assert r.status_code == 200, r.text
+
+
+async def test_deposit_closures_are_not_listed_as_sales(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 3, 1))
+    h = await _deposit(client, own, b)
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-03-01", "amount": "100500", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 200, r.text
+    report = (await client.get(f"{API}/portfolio/gains?date_from=2026-01-01&date_to=2026-12-31", headers=own)).json()
+    assert report["rows"] == []
+
+
+async def test_value_now_stops_accruing_at_maturity(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b)
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2027, 3, 1))  # matured, not yet confirmed
+    detail = await _detail(client, own, h)
+    assert D(detail["market_value"]) == D("107200.00")  # 100000 x 7.2% for the one year to maturity
+
+
+async def test_skipped_instalment_leaves_the_maturity_estimate(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    before = D((await _events(client, own, h, "maturity"))[0]["expected"])
+    feb = next(e for e in await _events(client, own, h, "instalment") if e["due_date"] == "2026-02-01")
+    r = await client.post(f"{API}/holdings/{h['id']}/events/{feb['id']}/skip", headers=own)
+    assert r.status_code == 200, r.text
+    after = D((await _events(client, own, h, "maturity"))[0]["expected"])
+    assert before - after > 1000, (before, after)
+    assert D((await _events(client, own, h, "interest"))[0]["expected"]) == D("20.10")
+
+
+async def test_an_instalment_deleted_mid_run_does_not_stop_the_pass(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from sqlalchemy import delete, select
+
+    from app.models.holding import DepositEvent, Holding
+    from app.services.deposit_posting import post_due_instalments
+
+    client, sysdb, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    hid = uuid.UUID(h["id"])
+    async with sysdb() as s:
+        holding = (await s.execute(select(Holding).where(Holding.id == hid))).scalar_one()
+
+        class Racing:
+            """The session, with a rebuild deleting the due instalment just after the scan."""
+
+            def __init__(self):
+                self.calls = 0
+
+            async def execute(self, *a, **k):
+                result = await s.execute(*a, **k)
+                self.calls += 1
+                if self.calls == 1:
+                    await s.execute(delete(DepositEvent).where(DepositEvent.holding_id == hid, DepositEvent.kind == "instalment", DepositEvent.due_date <= date(2026, 2, 5)))
+                return result
+
+            async def flush(self):
+                await s.flush()
+
+        ctx = SimpleNamespace(db=Racing(), household_id=holding.household_id, can_access_project=lambda *a: True, sees_full_amounts=lambda *a: True)
+        assert await post_due_instalments(ctx, date(2026, 2, 5)) == 0
+        await s.rollback()

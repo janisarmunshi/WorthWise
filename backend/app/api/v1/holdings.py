@@ -15,7 +15,7 @@ from app.services import attachments as att
 from app.api.deps import RequestContext, require_any_permission, require_permission
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
-from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
+from app.models.holding import DEPOSIT_KINDS, DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.project import Project
 from app.schemas.holding import (
     CloseIn, ConfirmIn, DepositRead, DepositUpcoming, DocumentRead, EventRead, GainRow, GainsReport, HistoryPoint, HoldingDetail, HoldingIn, HoldingRead, HoldingUpdate, KindShare,
@@ -23,7 +23,9 @@ from app.schemas.holding import (
 )
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services.account_codes import next_child_code
-from app.services.deposit_posting import close_deposit, confirm_event, edit_terms, figures, open_deposit, post_due_instalments, skip_event, trade_order
+from app.services.deposit_posting import (
+    add_terms, check_pay_account, close_deposit, confirm_event, edit_terms, figures, open_deposit, post_due_instalments, skip_event, trade_order,
+)
 from app.services.deposits import accrued
 from app.services.currencies import assert_known_currency, household_currency
 from app.services.portfolio import (
@@ -115,9 +117,12 @@ def _deposit_summary(h: Holding, trades: list[HoldingTrade], events: list[Deposi
     state, book, principal = figures([t for t in trades if t.on <= as_of])
     closed = h.closed_on is not None and h.closed_on <= as_of
     # interest is confirmed as an `interest` trade when kept, a `dividend` trade when paid out
-    since = max((t.on for t in trades if t.on <= as_of and t.kind in ("interest", "dividend")), default=h.schedule_from)
+    # (never before the schedule began: terms added to a holding later accrue from that day)
+    since = max([t.on for t in trades if t.on <= as_of and t.kind in ("interest", "dividend")] + [h.schedule_from])
     base = book if h.interest_mode == "kept" else principal
-    value = Decimal(0) if closed or state.units <= 0 else money(book + accrued(base, Decimal(h.rate), since, as_of))
+    # nothing accrues past the maturity date, even before the maturity is confirmed
+    until = min(as_of, h.maturity_date)
+    value = Decimal(0) if closed or state.units <= 0 else money(book + accrued(base, Decimal(h.rate), since, until))
     waiting = sorted((e for e in (events or []) if e.status == "waiting"), key=_order)
     card = DepositRead(
         deposit_ref=h.deposit_ref, start_date=h.start_date, maturity_date=h.maturity_date, schedule_from=h.schedule_from, rate=h.rate,
@@ -198,6 +203,12 @@ async def create_holding(payload: HoldingIn, ctx: RequestContext = Depends(requi
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="investments need access to the full amounts of the project")
     currency = await assert_known_currency(ctx.db, payload.currency)
     account = await _account(ctx, payload.name, PARENT[payload.kind], AccountType.asset, NormalBalance.debit, currency=currency)
+    if payload.deposit is not None:
+        # a deposit's account holds exactly its book balance, so it can't share one with another holding
+        if (await ctx.db.execute(select(Holding.id).where(Holding.account_id == account.id))).first() is not None:
+            raise _422(f"a holding called {payload.name} already exists; give this deposit a different name")
+        if payload.deposit.pay_account_id is not None:
+            await check_pay_account(ctx, payload.deposit.pay_account_id)
     h = Holding(household_id=ctx.household_id, project_id=project.id, account_id=account.id, name=payload.name, kind=payload.kind, currency=currency, symbol=payload.symbol, notes=payload.notes, created_by=ctx.user.id,
                 depreciation_rate=payload.depreciation_rate, nominee_name=payload.nominee_name, price_source=payload.price_source)
     _check_source(h)
@@ -300,12 +311,13 @@ async def add_trade(holding_id: uuid.UUID, payload: TradeIn, ctx: RequestContext
     return await _detail(ctx, h)
 
 
-async def _deposit_for_write(ctx: RequestContext, holding_id: uuid.UUID) -> Holding:
+async def _deposit_for_write(ctx: RequestContext, holding_id: uuid.UUID, *, plain_ok: bool = False) -> Holding:
+    """A deposit the caller may write to; with ``plain_ok``, also a deposit-kind holding that has no terms yet."""
     h = await _get(ctx, holding_id)
     ctx.require_project_write(h.project_id)
     if not ctx.sees_full_amounts(h.project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="investments need access to the full amounts of the project")
-    if not h.is_deposit:
+    if not h.is_deposit and not (plain_ok and h.kind in DEPOSIT_KINDS):
         raise _422("this holding has no deposit schedule")
     return h
 
@@ -394,8 +406,11 @@ async def update_holding(holding_id: uuid.UUID, payload: HoldingUpdate, ctx: Req
     changes = payload.model_dump(exclude_unset=True)
     changes.pop("deposit", None)
     if payload.deposit is not None:
-        h = await _deposit_for_write(ctx, holding_id)
-        await edit_terms(ctx, h, payload.deposit, _today())
+        h = await _deposit_for_write(ctx, holding_id, plain_ok=True)
+        if h.is_deposit:
+            await edit_terms(ctx, h, payload.deposit, _today())
+        else:  # details added later: the schedule starts today
+            await add_terms(ctx, h, payload.deposit, _today())
     for field, value in changes.items():
         setattr(h, field, value)
     _check_source(h)
@@ -556,8 +571,8 @@ async def gains(
     end = date_to or _today()
     rows: list[GainRow] = []
     for h in (await ctx.db.execute(select(Holding).where(Holding.household_id == ctx.household_id).order_by(Holding.name))).scalars():
-        if not _visible(ctx, h):
-            continue
+        if not _visible(ctx, h) or h.is_deposit:
+            continue  # a deposit's return is interest; closing it is not a sale
         for r in _state(await _trades(ctx, h)).realised:
             if (date_from and r.sold < date_from) or r.sold > end:
                 continue
