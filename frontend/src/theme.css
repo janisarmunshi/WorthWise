@@ -183,3 +183,12 @@
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }
 @keyframes landing-total-in { from { opacity: 0.2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .landing-total { animation: none; } }
+/* the promises as a ledger: hairline between lines, a double rule under the last, like a closed account */
+.landing-ledger { border-top: 1px solid rgb(14 59 57 / 0.15); border-bottom: 3px double #B07D22; }
+.landing-ledger > div + div { border-top: 1px solid rgb(14 59 57 / 0.15); }
+/* the steps as one numbered line: down the left on a phone, across the top from md up */
+.landing-step::before { content: ''; position: absolute; background: rgb(176 125 34 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
+.landing-step:last-child::before { display: none; }
+@media (min-width: 768px) {
+  .landing-step::before { left: 40px; right: -2.5rem; top: 19px; bottom: auto; width: auto; height: 2px; }
+}
