@@ -46,6 +46,8 @@ def _dates(start: date, step: int, after: date, before: date) -> list[date]:
 
 
 def plan_events(t: Terms, from_date: date, balance: Decimal, principal: Decimal) -> list[Planned]:
+    if from_date >= t.maturity:
+        return []
     kept = t.interest_mode == "kept"
     step = PERIOD_MONTHS[t.compounding] if kept else _PAID_STEP[t.interest_mode]
     interest_dates = _dates(t.start, step, from_date, t.maturity)

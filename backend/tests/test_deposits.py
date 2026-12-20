@@ -30,3 +30,7 @@ def test_a_running_deposit_starts_with_a_stub_from_today():
 def test_accrued_is_simple_interest_by_days():
     assert accrued(D("100000"), D("7.3"), date(2026,1,1), date(2026,1,11)) == D("200.00")
     assert accrued(D("100000"), D("7.3"), date(2026,1,11), date(2026,1,1)) == D("0")
+
+def test_nothing_is_planned_on_or_after_maturity():
+    assert plan_events(FD, date(2027,1,1), D("100000"), D("100000")) == []
+    assert plan_events(FD, date(2027,2,1), D("100000"), D("100000")) == []
