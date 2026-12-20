@@ -12,7 +12,7 @@ export function BusinessQuote({ set }: { set: CountrySet }) {
             posts journals and can never touch cash.&rdquo;
           </p>
           <footer className="mt-4 text-sm text-[#5E4A3C]">
-            {b.owner}, with {b.staff} on the {b.shop} and {b.accountant} as accountant. {b.warehouse} is hers alone.
+            {b.owner}, with {b.staff} on the {b.shop} and {b.accountant} as accountant. {b.staff} cannot see the {b.warehouse}.
           </footer>
         </blockquote>
       </div>
