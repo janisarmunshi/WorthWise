@@ -46,6 +46,7 @@ from app.services.txn_lifecycle import (
     assert_can_touch_amounts,
     assert_dates_unlocked,
     assert_may_hide,
+    assert_secondary_even,
     assert_not_reversed,
     build_lines,
     has_hidden_amounts,
@@ -182,6 +183,7 @@ async def create_transaction(
     )
     lines = build_lines(payload.lines, session_key(ctx.db))
     assert_may_hide(ctx, payload.project_id, lines)
+    assert_secondary_even(lines)
     txn.lines.extend(lines)
 
     # Double-entry: a posted transaction must balance. Drafts may be unbalanced while editing.
@@ -385,6 +387,7 @@ async def edit_transaction(
     if payload.lines is not None:
         lines = build_lines(payload.lines, session_key(ctx.db))
         assert_may_hide(ctx, txn.project_id, lines)
+        assert_secondary_even(lines)
         txn.lines = lines
     await assert_account_currencies(ctx, [ln.account_id for ln in txn.lines], txn.currency)
     txn.project_rate = None  # a draft has none; posting looks it up
@@ -497,6 +500,7 @@ async def correct_transaction(
     )
     lines = build_lines(payload.lines, session_key(ctx.db))
     assert_may_hide(ctx, new.project_id, lines)
+    assert_secondary_even(lines)
     new.lines.extend(lines)
     if not has_hidden_amounts(orig) or has_hidden_amounts(new):
         # a split entry's receipt usually shows the full total; it stays on the original
