@@ -183,7 +183,21 @@
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }
 @keyframes landing-total-in { from { opacity: 0.2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .landing-total { animation: none; } }
-/* hero messages fade in when they turn over (not under reduced motion) */
-.landing-slide { animation: landing-slide-in 420ms ease-out; }
-@keyframes landing-slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .landing-slide { animation: none; } }
+/* the landing page stays light under the app's dark theme: undo the global dark overrides it would catch */
+.dark .landing { color-scheme: light; }
+.dark .landing .bg-white { background-color: #fff; }
+.dark .landing input, .dark .landing select, .dark .landing textarea { background-color: transparent; color: #0E3B39; }
+.dark .landing input::placeholder, .dark .landing textarea::placeholder { color: #5b6763; }
+.dark .landing ::selection { background: rgb(232 196 124 / 0.5); }
+/* the playground's net worth never breaks inside the number: it scales with the width of its card instead */
+.landing-networth-card { container-type: inline-size; }
+.landing-networth { font-size: clamp(1rem, 7.5cqi, 1.875rem); line-height: 1.15; }
+/* the promises as a ledger: hairline between lines, a double rule under the last, like a closed account */
+.landing-ledger { border-top: 1px solid rgb(14 59 57 / 0.15); border-bottom: 3px double #B07D22; }
+.landing-ledger > div + div { border-top: 1px solid rgb(14 59 57 / 0.15); }
+/* the steps as one numbered line: down the left on a phone, across the top from md up */
+.landing-step::before { content: ''; position: absolute; background: rgb(176 125 34 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
+.landing-step:last-child::before { display: none; }
+@media (min-width: 768px) {
+  .landing-step::before { left: 40px; right: -2.5rem; top: 19px; bottom: auto; width: auto; height: 2px; }
+}
