@@ -28,12 +28,17 @@ export function groupColors(rows: ReportRow[]): Map<string, number> {
   const out = new Map<string, number>()
   if (!heads.length) return out
   const top = Math.min(...heads.map((r) => r.depth))
-  heads.filter((r) => r.depth === top).forEach((r, i) => out.set(r.key, i % GROUP_PALETTE.length))
+  const tops = heads.filter((r) => r.depth === top)
+  // a tree under one root (all expenses, say): its children are the groups, headings or not
+  const groups = tops.length === 1
+    ? rows.filter((r) => r.depth === top + 1 && (r.kind === 'account' || r.kind === 'direct'))
+    : tops
+  groups.forEach((r, i) => out.set(r.key, i % GROUP_PALETTE.length))
   return out
 }
 
-const NOT_PERIOD = new Set(['total', 'change', 'change_pct', 'project', 'currency'])
-const isPeriod = (kind: string) => !NOT_PERIOD.has(kind)
+/** Month, quarter or year columns; debit/credit, start/end, projects and totals are not periods. */
+export const isPeriod = (kind: string) => kind === 'period'
 
 /** Changes make sense when at least two period columns share a part. */
 export function canShowChanges(report: ReportData): boolean {
@@ -72,7 +77,8 @@ export function changesOf(report: ReportData): ReportData {
     rows: report.rows.map((r) => ({
       ...r,
       values: r.values.map((v, i) => {
-        if (!isPeriod(report.columns[i].kind)) return v
+        // a total or other non-period column has no change of its own
+        if (!isPeriod(report.columns[i].kind)) return null
         const p = prevOf.get(i)
         const before = p === undefined ? null : r.values[p]
         return v === null || before === null ? null : minus(v, before)
@@ -80,6 +86,16 @@ export function changesOf(report: ReportData): ReportData {
       drill: r.drill.map(() => null),
     })),
   }
+}
+
+/** Sections where a fall is good news: less owed, less spent. */
+const FALL_IS_GOOD = new Set(['liability', 'expense'])
+
+/** Whether a change is good or bad news for the family; null when there is no change. */
+export function changeTone(section: string, change: string | null): 'good' | 'bad' | null {
+  if (change === null || /^-?0*(\.0*)?$/.test(change.trim())) return null
+  const fell = change.trim().startsWith('-')
+  return FALL_IS_GOOD.has(section) === fell ? 'good' : 'bad'
 }
 
 /** A holding's prices as a trend line, oldest first; none with fewer than three prices. */

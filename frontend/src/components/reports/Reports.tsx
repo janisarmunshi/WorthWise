@@ -79,7 +79,12 @@ export function Reports() {
   const known = projects.data
   const selected = known ? filters.projects.filter((id) => known.some((p) => p.id === id)) : filters.projects
   const effective = { ...filters, projects: selected }
-  const query = reportQuery(effective, known ?? [], new Date(), fiscalStart)
+  // the balance sheet has its own layout switch: months side by side, or projects side by side
+  const layout = filters.balanceLayout ?? 'months'
+  const forView: ReportFilters = view.key === 'balance-sheet'
+    ? { ...effective, columns: layout === 'project' ? 'project' : 'month' }
+    : effective
+  const query = reportQuery(forView, known ?? [], new Date(), fiscalStart)
   // spending and income share one endpoint
   const extra =
     view.report === 'analysis' ? { kind: view.key === 'income' ? 'income' : 'expense', group_by: groupBy } : {}
@@ -151,9 +156,25 @@ export function Reports() {
             <DrillDown query={query} drill={drill.ref} title={drill.title} onClose={close} onDrill={open} onOpenRates={openRates} />
           ) : (
             <>
+              {view.key === 'balance-sheet' && (
+                <div role="radiogroup" aria-label="Balance sheet layout" className="mb-2 inline-flex rounded-full border border-slate-200 p-0.5 text-sm no-print">
+                  {([['months', 'Across months'], ['project', 'By project']] as const).map(([value, text]) => (
+                    <button key={value} type="button" role="radio" aria-checked={layout === value} onClick={() => change({ balanceLayout: value })}
+                      className={`rounded-full px-3 py-1 ${layout === value ? 'bg-slate-800 text-white' : 'text-slate-600'}`}>
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              )}
               <FilterBar
-                filters={effective}
-                onChange={change}
+                filters={forView}
+                onChange={(patch) => {
+                  // on the balance sheet the Columns control picks the layout, leaving other reports alone
+                  if (view.key === 'balance-sheet' && patch.columns) {
+                    const { columns, ...rest } = patch
+                    change({ ...rest, balanceLayout: columns === 'project' ? 'project' : 'months' })
+                  } else change(patch)
+                }}
                 projects={known ?? []}
                 multi={hasNoSingleTotal(effective.view, known ?? [], effective.projects)}
                 myCurrency={myCurrency}
@@ -316,18 +337,39 @@ function Body({
     const changeIndex = report.columns.findIndex((c) => c.key === `${series?.key}:change`)
     const delta = worth?.values[changeIndex]
     const percent = pct?.values[changeIndex]
+    const owned = Math.max(0, Number(report.rows.find((r) => r.key === 'total:asset')?.values[endIndex] ?? 0))
+    const owed = Math.abs(Number(report.rows.find((r) => r.key === 'total:liability')?.values[endIndex] ?? 0))
+    const ownedShare = owned + owed > 0 ? (owned / (owned + owed)) * 100 : 100
     return (
       <>
         {series && end !== null && end !== undefined && (
-          <p className="mb-2">
-            <span className="text-2xl font-semibold">{series.currency} {amount(end, series.currency)}</span>
+          <section aria-label="Net worth" className="mb-4 rounded-xl border border-slate-200 p-4">
+            <p className="text-sm text-slate-500">Net worth at the end of the period</p>
+            <p className="mt-1 tabular-nums">
+              <span className="mr-1.5 text-base font-medium text-slate-500">{series.currency}</span>
+              <span className="text-3xl font-semibold">{amount(end, series.currency)}</span>
+            </p>
             {delta !== null && delta !== undefined && (
-              <span className="ml-2 text-sm text-slate-600">
+              <p className={`mt-1 text-sm font-medium ${Number(delta) >= 0 ? 'text-gain' : 'text-rose-600'}`}>
                 {Number(delta) >= 0 ? '▲' : '▼'} {amount(delta.replace(/^-/, ''), series.currency)}
-                {percent !== null && percent !== undefined && ` (${Number(percent).toFixed(1)}%)`} over the period
-              </span>
+                {percent !== null && percent !== undefined && ` (${Number(percent).toFixed(1)}%)`}
+                <span className="font-normal text-slate-500"> over the period</span>
+              </p>
             )}
-          </p>
+            {owned + owed > 0 && (
+              <div className="mt-3">
+                <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full" role="img"
+                  aria-label={`Owned ${amount(owned.toFixed(2), series.currency)}, owed ${amount(owed.toFixed(2), series.currency)}`}>
+                  <span className="rounded-l-full bg-emerald-600" style={{ width: `${ownedShare}%` }} />
+                  {owed > 0 && <span className="flex-1 rounded-r-full bg-rose-500" />}
+                </div>
+                <div className="mt-1.5 flex justify-between text-xs text-slate-500 tabular-nums">
+                  <span>Owned {amount(owned.toFixed(2), series.currency)}</span>
+                  <span>Owed {amount(owed.toFixed(2), series.currency)}</span>
+                </div>
+              </div>
+            )}
+          </section>
         )}
         {series && (
           <NetWorthChart

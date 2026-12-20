@@ -27,7 +27,7 @@ describe('display helpers', () => {
     expect(kindLabel('mystery')).toBe('mystery')
     expect(percentText(0.1234)).toBe('12.3%')
     expect(percentText(null)).toBe('—')
-    expect(gainClass('5')).toMatch(/emerald/)
+    expect(gainClass('5')).toBe('text-gain')
     expect(gainClass('-5')).toMatch(/rose/)
     expect(gainClass('0')).toBe('')
   })

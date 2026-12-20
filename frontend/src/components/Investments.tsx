@@ -9,7 +9,9 @@ import { localToday } from '@/lib/dates'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { DocumentList, openDocument } from '@/components/DocumentList'
 import { errorText } from '@/components/TransactionForm'
-import { HOLDING_KINDS, TRADE_LABELS, financialYear, gainClass, kindLabel, percentText, tradeProblem, type TradeForm } from '@/lib/investments'
+import { HOLDING_KINDS, TRADE_LABELS, financialYear, gainClass, gainPercent, kindLabel, percentText, tradeProblem, type TradeForm } from '@/lib/investments'
+import { trendPoints } from '@/lib/reportLook'
+import { Sparkline } from '@/components/reports/Sparkline'
 import { normalizeAmount } from '@/lib/txnForm'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
@@ -55,7 +57,7 @@ export function Investments() {
       {p && (
         <section className={`${card} space-y-3`} aria-label="Portfolio">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-5 text-sm">
-            <div><p className="text-xs text-slate-500">Value now</p><p className="text-xl font-semibold">{money(p.value)}</p></div>
+            <div><p className="text-xs text-slate-500">Value now</p><p className="text-2xl font-semibold tabular-nums">{money(p.value)}</p></div>
             <div><p className="text-xs text-slate-500">Cost</p><p className="font-medium">{money(p.cost)}</p></div>
             <div><p className="text-xs text-slate-500">Unrealised gain</p><p className={`font-medium ${gainClass(p.unrealised)}`}>{money(p.unrealised)}</p></div>
             <div><p className="text-xs text-slate-500">Realised gain</p><p className={`font-medium ${gainClass(p.realised)}`}>{money(p.realised)}</p></div>
@@ -101,10 +103,10 @@ export function Investments() {
             <button type="button" className="w-full text-left" aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? null : h.id)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span><span className="font-medium">{h.name}</span> <span className="text-xs text-slate-500">{kindLabel(h.kind)} · {Number(h.units)} units</span></span>
-                <span className="font-mono">{h.market_value ? <>{formatMoney(h.market_value, h.currency)}{h.estimated && <span className="ml-1 text-xs font-sans text-slate-500">estimated</span>}</> : <span className="text-xs text-slate-500">no price yet</span>}</span>
+                <span className="flex items-center gap-3"><HoldingTrend id={h.id} name={h.name} /><span className="tabular-nums font-medium">{h.market_value ? <>{formatMoney(h.market_value, h.currency)}{h.estimated && <span className="ml-1 text-xs font-sans text-slate-500">estimated</span>}</> : <span className="text-xs text-slate-500">no price yet</span>}</span></span>
               </div>
               <p className="text-xs text-slate-500">
-                cost {formatMoney(h.cost, h.currency)}{h.unrealised !== null && <> · <span className={gainClass(h.unrealised)}>{formatMoney(h.unrealised, h.currency)} unrealised</span></>} · realised <span className={gainClass(h.realised)}>{formatMoney(h.realised, h.currency)}</span> · return {percentText(h.xirr)}
+                cost {formatMoney(h.cost, h.currency)}{h.unrealised !== null && <> · <span className={`font-medium ${gainClass(h.unrealised)}`}>{formatMoney(h.unrealised, h.currency)}{gainPercent(h.unrealised, h.cost) && ` (${gainPercent(h.unrealised, h.cost)})`} unrealised</span></>} · realised <span className={gainClass(h.realised)}>{formatMoney(h.realised, h.currency)}</span> · return {percentText(h.xirr)}
               </p>
             </button>
             {open === h.id && <HoldingPanel id={h.id} currency={h.currency} canRecord={canRecord} onChanged={refresh} onError={fail} />}
@@ -114,6 +116,14 @@ export function Investments() {
       <Gains />
     </div>
   )
+}
+
+/** The price line of one holding, once it has at least three prices. */
+function HoldingTrend({ id, name }: { id: string; name: string }) {
+  const k = useOrgKey()
+  const detail = useQuery({ queryKey: k('holding', id), queryFn: () => wwApi.getHolding(id), staleTime: 5 * 60_000 })
+  const points = trendPoints(detail.data?.prices ?? [])
+  return points ? <Sparkline points={points} label={`${name} price trend`} /> : null
 }
 
 function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: string; currency: string; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {

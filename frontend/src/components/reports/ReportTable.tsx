@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
 import { visibleRows } from '@/lib/rows'
-import { GROUP_PALETTE, groupColors } from '@/lib/reportLook'
+import { GROUP_PALETTE, changeTone, groupColors, isPeriod } from '@/lib/reportLook'
 import { useIsDark } from '@/lib/theme'
 import { cellText, headerGroupClass, headerGroups, partLabel } from './format'
 
@@ -34,7 +34,7 @@ export function ReportTable({ report, onDrill, hide, collapsible, changes = fals
   const lastIndex = (() => {
     const t = report.columns.findIndex((c) => c.kind === 'total' && !c.part)
     if (t >= 0) return t
-    const periods = report.columns.map((c, i) => [c, i] as const).filter(([c]) => !['change', 'change_pct'].includes(c.kind))
+    const periods = report.columns.map((c, i) => [c, i] as const).filter(([c]) => isPeriod(c.kind))
     return periods.length > 1 ? periods[periods.length - 1][1] : -1
   })()
   const toggle = (key: string) =>
@@ -103,7 +103,7 @@ export function ReportTable({ report, onDrill, hide, collapsible, changes = fals
                   )}
                   {collapsible && row.has_children && row.depth > 1 ? (
                     <button onClick={() => toggle(row.key)} aria-expanded={open.has(row.key)} className="hover:text-emerald-700">
-                      {open.has(row.key) ? 'â–¾' : 'â–¸'} {row.label}
+                      {open.has(row.key) ? '▾' : '▸'} {row.label}
                     </button>
                   ) : (
                     row.label
@@ -115,12 +115,13 @@ export function ReportTable({ report, onDrill, hide, collapsible, changes = fals
                 const text = cellText(report, row, i)
                 const ref = row.drill[i]
                 const neg = raw !== null && raw.trim().startsWith('-')
-                const tone = changes && raw !== null && !/^-?0(\.0*)?$/.test(raw) ? (neg ? 'text-rose-600' : 'text-gain') : neg ? 'text-rose-600' : ''
-                const shown = changes && text && raw !== null && !neg && !/^-?0(\.0*)?$/.test(raw) ? `+${text}` : changes && raw === null ? 'â€”' : text
+                const news = changes ? changeTone(row.section, raw) : null
+                const tone = news === 'good' ? 'text-gain' : news === 'bad' || (!changes && neg) ? 'text-rose-600' : ''
+                const shown = changes && text && raw !== null && !neg && !/^-?0(\.0*)?$/.test(raw) ? `+${text}` : changes && raw === null ? '—' : text
                 return (
                   <td key={c.key} className={`py-2 pl-3 pr-4 text-right whitespace-nowrap ${tone} ${i === lastIndex && !bottom && !strong ? 'bg-slate-50/70' : ''}`}>
                     {ref && text ? (
-                      <button onClick={() => onDrill(ref, `${row.label} â€” ${c.label}`)} className="hover:underline hover:text-emerald-700" title="Show the entries behind this figure">
+                      <button onClick={() => onDrill(ref, `${row.label} — ${c.label}`)} className="hover:underline hover:text-emerald-700" title="Show the entries behind this figure">
                         {shown}
                       </button>
                     ) : (

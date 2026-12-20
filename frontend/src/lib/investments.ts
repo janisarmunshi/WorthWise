@@ -44,7 +44,15 @@ export function tradeProblem(t: TradeForm): string | null {
 export const percentText = (rate: number | null | undefined): string => (rate === null || rate === undefined ? '—' : `${(rate * 100).toFixed(1)}%`)
 
 /** Positive amounts green, negative red, zero plain. */
-export const gainClass = (v: string | null): string => (v === null ? '' : Number(v) > 0 ? 'text-emerald-700' : Number(v) < 0 ? 'text-rose-600' : '')
+export const gainClass = (v: string | null): string => (v === null ? '' : Number(v) > 0 ? 'text-gain' : Number(v) < 0 ? 'text-rose-600' : '')
+
+/** Unrealised gain as a share of cost, signed ("+12.5%"); null when there is nothing to divide by. */
+export const gainPercent = (unrealised: string | null, cost: string): string | null => {
+  const c = Number(cost)
+  if (unrealised === null || !c) return null
+  const p = (Number(unrealised) / Math.abs(c)) * 100
+  return `${p > 0 ? '+' : ''}${p.toFixed(1)}%`
+}
 
 /** The financial year (April to March) a date falls in, as its two bounds, for the gains filter. */
 export function financialYear(today: string, startMonth: number): { from: string; to: string } {

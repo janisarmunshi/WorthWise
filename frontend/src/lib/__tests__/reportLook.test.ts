@@ -24,6 +24,11 @@ describe('groupColors', () => {
     expect(c.has('a')).toBe(false)
     expect(c.get('x7')).toBe(9 % GROUP_PALETTE.length)
   })
+  it('under a single root, colours the root\'s children, headings or not', () => {
+    const rows = [row('root', [], 1, true), row('food', [], 2, true), row('groceries', [], 3), row('rent', [], 2), { ...row('direct', [], 2), kind: 'direct' as const }]
+    const c = groupColors(rows)
+    expect([...c.entries()]).toEqual([['food', 0], ['rent', 1], ['direct', 2]])
+  })
 })
 
 describe('changes', () => {
@@ -33,9 +38,13 @@ describe('changes', () => {
     expect(canShowChanges(report([col('total', 'total')], []))).toBe(false)
     expect(canShowChanges(report([col('p1', 'project'), col('p2', 'project'), col('total', 'total')], []))).toBe(false)
   })
-  it('subtracts the previous period and leaves the first empty', () => {
+  it('is only for month, quarter or year columns, not debit and credit or start and end', () => {
+    expect(canShowChanges(report([col('total:debit', 'debit'), col('total:credit', 'credit')], []))).toBe(false)
+    expect(canShowChanges(report([col('total:start', 'start'), col('total:end', 'end'), col('total:change', 'change')], []))).toBe(false)
+  })
+  it('subtracts the previous period and leaves the first and the total empty', () => {
     const r = changesOf(report([...months, col('total', 'total')], [row('cash', ['100', '150', '120.5', '370.5'])]))
-    expect(r.rows[0].values).toEqual([null, '50', '-29.5', '370.5'])
+    expect(r.rows[0].values).toEqual([null, '50', '-29.5', null])
     expect(r.rows[0].drill.every((d) => d === null)).toBe(true)
   })
   it('keeps unknown values unknown', () =>
@@ -51,5 +60,28 @@ describe('trendPoints', () => {
     expect(trendPoints([{ as_of: '2026-01-01', price: '1' }, { as_of: '2026-02-01', price: '2' }])).toBeNull()
     expect(trendPoints([{ as_of: '2026-03-01', price: '3' }, { as_of: '2026-01-01', price: '1' }, { as_of: '2026-02-01', price: '2.5' }]))
       .toEqual([{ date: '2026-01-01', value: 1 }, { date: '2026-02-01', value: 2.5 }, { date: '2026-03-01', value: 3 }])
+  })
+})
+
+describe('gainPercent', () => {
+  it('is the unrealised gain over cost', async () => {
+    const { gainPercent } = await import('@/lib/investments')
+    expect(gainPercent('25', '100')).toBe('+25.0%')
+    expect(gainPercent('-12.5', '50')).toBe('-25.0%')
+    expect(gainPercent('0', '100')).toBe('0.0%')
+    expect(gainPercent(null, '100')).toBeNull()
+    expect(gainPercent('5', '0')).toBeNull()
+  })
+})
+
+describe('changeTone', () => {
+  it('is good when assets or income rise and when debt or spending fall', async () => {
+    const { changeTone } = await import('@/lib/reportLook')
+    expect(changeTone('asset', '50')).toBe('good')
+    expect(changeTone('asset', '-50')).toBe('bad')
+    expect(changeTone('liability', '-1960')).toBe('good')
+    expect(changeTone('expense', '300')).toBe('bad')
+    expect(changeTone('income', '0.00')).toBeNull()
+    expect(changeTone('asset', null)).toBeNull()
   })
 })
