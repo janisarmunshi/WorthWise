@@ -1,7 +1,7 @@
 import type { Account, CurrencyTransferBody, Transaction } from './api'
 import { localToday } from './dates'
 import { formatMoney } from './money'
-import { normalizeAmount, toUnits, unitsToString } from './txnForm'
+import { normalizeAmount, plainAmount, toUnits, unitsToString } from './txnForm'
 
 export interface TransferSideState {
   project_id: string
@@ -109,9 +109,9 @@ export function fromHalves(a: Transaction, b: Transaction, accounts: Account[], 
     date: mode === 'duplicate' ? localToday() : sent.date,
     description: sent.description && !NEUTRAL.has(sent.description) ? sent.description : '',
     notes: sent.notes ?? '', reference_no: sent.reference_no ?? '', payee_id: sent.payee_id ?? '',
-    sent: { project_id: sent.project_id, account_id: left.account_id, currency: sent.currency, amount: put.primary_amount },
-    arrived: { project_id: arrived.project_id, account_id: got.account_id, currency: arrived.currency, amount: got.primary_amount },
-    fee: fee > 0n ? unitsToString(fee) : '',
+    sent: { project_id: sent.project_id, account_id: left.account_id, currency: sent.currency, amount: plainAmount(toUnits(put.primary_amount)) },
+    arrived: { project_id: arrived.project_id, account_id: got.account_id, currency: arrived.currency, amount: plainAmount(toUnits(got.primary_amount)) },
+    fee: fee > 0n ? plainAmount(fee) : '',
   }
 }
 

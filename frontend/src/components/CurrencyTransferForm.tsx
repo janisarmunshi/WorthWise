@@ -88,7 +88,7 @@ export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts,
             <AccountPicker value={x.account_id} accounts={transferAccounts(accounts)} onChange={(id) => setS((v) => ({ ...v, [key]: withAccount(v[key], id, accounts) }))} />
           </div>
         </div>
-        <label className="block text-xs text-slate-600">
+        <div className="block text-xs text-slate-600">
           {sent ? 'Amount sent' : 'Amount that arrived'}
           <span className="mt-1 flex gap-2">
             {fixed ? (
@@ -96,9 +96,9 @@ export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts,
             ) : (
               <CurrencySelect value={x.currency} onChange={(currency) => setSide(key, { currency })} title={sent ? 'Currency sent' : 'Currency that arrived'} className={`${field} w-24`} />
             )}
-            <input value={x.amount} inputMode="decimal" onFocus={(e) => e.target.select()} onChange={(e) => setSide(key, { amount: e.target.value })} className={`${field} flex-1 min-w-0 text-right`} />
+            <input aria-label={sent ? 'Amount sent' : 'Amount that arrived'} value={x.amount} inputMode="decimal" onFocus={(e) => e.target.select()} onChange={(e) => setSide(key, { amount: e.target.value })} className={`${field} flex-1 min-w-0 text-right`} />
           </span>
-        </label>
+        </div>
         {sent && (
           <label className="block text-xs text-slate-600">
             Fee, if any{from ? ` (${from}, on top)` : ''}

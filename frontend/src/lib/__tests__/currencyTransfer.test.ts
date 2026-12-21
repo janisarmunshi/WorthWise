@@ -68,9 +68,9 @@ describe('currency transfer form', () => {
     const arrived = { id: 'a', project_id: 'p2', date: '2026-03-05', currency: 'GHS', description: 'Currency transfer received', lines: [line('accra', 'debit', '39000.0000'), line('ex', 'credit', '39000.0000')] } as unknown as Transaction
     for (const [x, y] of [[sent, arrived], [arrived, sent]]) {
       const s = fromHalves(x, y, accounts, 'correct')!
-      expect(s.sent).toEqual({ project_id: 'p1', account_id: 'barclays', currency: 'GBP', amount: '2000.0000' })
-      expect(s.arrived).toEqual({ project_id: 'p2', account_id: 'accra', currency: 'GHS', amount: '39000.0000' })
-      expect([s.fee, s.description, s.notes, s.date]).toEqual(['4.0000', '', 'app', '2026-03-05'])
+      expect(s.sent).toEqual({ project_id: 'p1', account_id: 'barclays', currency: 'GBP', amount: '2000' })
+      expect(s.arrived).toEqual({ project_id: 'p2', account_id: 'accra', currency: 'GHS', amount: '39000' })
+      expect([s.fee, s.description, s.notes, s.date]).toEqual(['4', '', 'app', '2026-03-05'])
     }
     expect(fromHalves(arrived, arrived, accounts, 'correct')).toBeNull()
   })
