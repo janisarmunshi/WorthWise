@@ -4,7 +4,7 @@ import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { emptyLaterTerms, eventTitle, laterTermsProblem, payAccountLabel, rdPaidTwiceNote, showsEstimate, tdsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
+import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, rdPaidTwiceNote, showsEstimate, tdsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
 const primary = 'px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -217,7 +217,8 @@ export function AddDepositDetails({ d, accounts, onSaved, onError }: { d: Holdin
   const [t, setT] = useState<LaterTerms>(emptyLaterTerms)
   const set = (patch: Partial<LaterTerms>) => setT((x) => ({ ...x, ...patch }))
   const holds = toUnits(d.units) > 0n
-  const problem = laterTermsProblem(d.kind, t, today)
+  const problem = laterTermsProblem(d.kind, t, today, d.units)
+  const earned = interestSoFar(t, d.units)
   const save = useMutation({ mutationFn: () => wwApi.updateHolding(d.id, { deposit: toLaterTerms(d.kind, t) }), onSuccess: onSaved, onError })
   const accountLabel = rd ? 'Instalments are paid from' : t.interestMode === 'kept' ? 'Account the maturity is paid into (optional)' : 'Account the interest and the maturity are paid into'
   return (
@@ -229,7 +230,7 @@ export function AddDepositDetails({ d, accounts, onSaved, onError }: { d: Holdin
         <>
           <p className="text-xs text-slate-600">
             With its rate and maturity date, WorthWise reminds you when interest is due and when it matures{rd ? ', and posts each instalment from now on' : ''}.
-            What you have already recorded stays as it is, and nothing is posted when you save.
+            What you have already recorded stays as it is. Nothing is posted when you save, except interest the bank has already added, if you enter its balance.
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             <Labelled label="Interest rate, % a year"><input inputMode="decimal" value={t.rate} onChange={(e) => set({ rate: e.target.value })} placeholder="e.g. 7.1" className={`${field} w-full text-right`} /></Labelled>
@@ -240,7 +241,9 @@ export function AddDepositDetails({ d, accounts, onSaved, onError }: { d: Holdin
             <Labelled label="What happens to interest"><select value={t.interestMode} onChange={(e) => set({ interestMode: e.target.value as DepositInterestMode })} className={`${field} w-full`}>{Object.entries(INTEREST_MODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labelled>
             <AccountSelect label={accountLabel} value={t.payAccountId} onChange={(v) => set({ payAccountId: v })} accounts={payableAccounts(accounts, d.account_id)} blank="Choose an account…" />
             <Labelled label="Deposit or receipt number (optional)"><input value={t.ref} onChange={(e) => set({ ref: e.target.value })} className={`${field} w-full`} /></Labelled>
+            <Labelled label={`Balance the bank shows today (optional; ${formatMoney(d.units, d.currency)} is recorded)`}><input inputMode="decimal" value={t.balance} onChange={(e) => set({ balance: e.target.value })} className={`${field} w-full text-right`} /></Labelled>
           </div>
+          {earned && <p className="text-xs text-slate-700" role="note">{formatMoney(earned, d.currency)} will be recorded today as interest earned, so the deposit matches the bank.</p>}
           {rdPaidTwiceNote(d.kind) && <p className="text-xs text-amber-800">{rdPaidTwiceNote(d.kind)}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-600" role="status">{problem ?? ''}</p>

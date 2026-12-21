@@ -117,6 +117,8 @@ class DepositTermsUpdate(BaseModel):
     interest_mode: InterestMode | None = None
     instalment: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
     pay_account_id: uuid.UUID | None = None
+    # only when the terms are first added: what the bank shows today, so interest added before is booked
+    balance_today: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=4)
 
     @model_validator(mode="after")
     def _check(self) -> "DepositTermsUpdate":
