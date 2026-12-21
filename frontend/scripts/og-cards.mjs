@@ -34,6 +34,10 @@ const cards = {
     headline: 'Shared books, with the right access for each person.', title: gh.business.shop,
     rows: [[`${gh.business.owner}, owner`, 'everything'], [`${gh.business.staff}, staff`, 'enters sales'], [`${gh.business.accountant}, accountant`, 'reports, not cash']], total: ['Each branch', 'its own project'],
   },
+  'sending-money-home-to-build-a-house-in-ghana': {
+    headline: 'Building a house in Ghana from abroad: keep track of every cedi.', title: 'The house, March',
+    rows: [['Sent', '£4,500'], ['Arrived', 'GH₵87,800'], ['Spent', 'GH₵78,000']], total: ['Should be left', 'GH₵9,800'],
+  },
   'self-hosting': {
     headline: 'WorthWise on your own server, kept up to date for you.', title: 'Your server',
     rows: [['Your records', 'stay with you'], ['Features', 'every one'], ['Set-up', 'one-time fee']], total: ['Upgrades', 'no extra cost'],

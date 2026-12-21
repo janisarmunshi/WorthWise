@@ -1,4 +1,6 @@
 /** What search engines and link previews read: written into each public page when the site is built. */
+import { ARTICLES, articleHref } from '@/articles'
+import type { Article } from '@/articles/types'
 import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
 
 export const SITE = 'https://worthwise.marketmantra.tech'
@@ -21,33 +23,57 @@ const structuredData = () => ({
   ],
 })
 
-/** The tags of one page's <head>, its title included. */
-export function headTags(a: Audience): string {
-  const page = AUDIENCES[a]
-  const url = urlOf(a)
+const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`
+
+function basicTags(page: { title: string; description: string; url: string; image: string; type: 'website' | 'article' }): string[] {
+  const { url } = page
   const title = esc(page.title)
   const description = esc(page.description)
-  const tags = [
+  return [
     `<title>${title}</title>`,
     `<meta name="description" content="${description}" />`,
     `<link rel="canonical" href="${url}" />`,
-    '<meta property="og:type" content="website" />',
+    `<meta property="og:type" content="${page.type}" />`,
     '<meta property="og:site_name" content="WorthWise" />',
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
     `<meta property="og:url" content="${url}" />`,
-    `<meta property="og:image" content="${SITE}/og/${a}.png" />`,
+    `<meta property="og:image" content="${SITE}/og/${page.image}.png" />`,
     '<meta property="og:image:width" content="1200" />',
     '<meta property="og:image:height" content="630" />',
     `<meta property="og:image:alt" content="${title}" />`,
     '<meta name="twitter:card" content="summary_large_image" />',
   ]
+}
+
+/** The tags of one public page's <head>, its title included. */
+export function headTags(a: Audience): string {
+  const tags = basicTags({ ...AUDIENCES[a], url: urlOf(a), image: a, type: 'website' })
   if (a === 'home' || countryFor(a)) {
     for (const [lang, target] of LANGUAGES) tags.push(`<link rel="alternate" hreflang="${lang}" href="${urlOf(target)}" />`)
   }
-  if (a === 'home') tags.push(`<script type="application/ld+json">${JSON.stringify(structuredData()).replace(/</g, '\\u003c')}</script>`)
+  if (a === 'home') tags.push(ld(structuredData()))
   return tags.join('\n    ')
 }
+
+export function articleHead(a: Article): string {
+  const url = SITE + articleHref(a.slug)
+  const maker = { '@type': 'Organization', name: 'MarketYantra', url: `${SITE}/` }
+  return [
+    ...basicTags({ ...a, url, image: a.slug, type: 'article' }),
+    `<meta property="article:published_time" content="${a.published}" />`,
+    ld({
+      '@context': 'https://schema.org', '@type': 'Article', headline: a.heading, description: a.description, datePublished: a.published,
+      image: `${SITE}/og/${a.slug}.png`, mainEntityOfPage: url, author: maker, publisher: maker, inLanguage: 'en',
+    }),
+  ].join('\n    ')
+}
+
+export const articlesHead = (): string => basicTags({
+  title: 'Articles on family money across countries | WorthWise',
+  description: 'Practical articles for families who earn in one country and build in another: sending money home, keeping records together, and sharing without arguments.',
+  url: `${SITE}/articles/`, image: 'home', type: 'website',
+}).join('\n    ')
 
 /** Runs before the first paint. The ready-made page is for signed-out visitors at its own address; everyone
  * else (signed in, an app address, a sign-in or nominee link) sees nothing until the app has started. */
@@ -58,6 +84,6 @@ export function bootGuard(path: string): string {
 }
 
 export const sitemapXml = (): string =>
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${PAGES.map((a) => `  <url><loc>${urlOf(a)}</loc></url>`).join('\n')}\n</urlset>\n`
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...PAGES.map(urlOf), `${SITE}/articles/`, ...ARTICLES.map((a) => SITE + articleHref(a.slug))].map((u) => `  <url><loc>${u}</loc></url>`).join('\n')}\n</urlset>\n`
 
 export const robotsTxt = (): string => `User-agent: *\nDisallow: /api/\nDisallow: /callback\n\nSitemap: ${SITE}/sitemap.xml\n`
