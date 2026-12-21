@@ -13,7 +13,7 @@ import { HOLDING_KINDS, TRADE_LABELS, financialYear, gainClass, gainPercent, kin
 import { trendPoints } from '@/lib/reportLook'
 import { Sparkline } from '@/components/reports/Sparkline'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { DepositFields, DepositPanel } from '@/components/Deposits'
+import { AddDepositDetails, DepositFields, DepositPanel } from '@/components/Deposits'
 import { emptyDeposit, holdingValue, isDepositKind, showsUnits, toDepositIn, validateDeposit } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
@@ -161,6 +161,7 @@ function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: str
   const px = normalizeAmount(price)
   return (
     <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
+      {canRecord && isDepositKind(d.kind) && <AddDepositDetails d={d} accounts={accounts.data ?? []} onSaved={onChanged} onError={onError} />}
       {canRecord ? <>
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Kind of trade" value={t.kind} onChange={(e) => set({ kind: e.target.value as TradeForm['kind'] })} className={`${field} bg-white`}>{Object.entries(TRADE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>

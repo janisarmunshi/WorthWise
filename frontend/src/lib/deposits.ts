@@ -1,4 +1,4 @@
-import type { DepositCompounding, DepositIn, DepositInterestMode, DepositUpcoming, HoldingKind } from './api'
+import type { DepositCompounding, DepositIn, DepositInterestMode, DepositTermsUpdate, DepositUpcoming, HoldingKind } from './api'
 import type { Upcoming } from './dashboard'
 import { normalizeAmount, toUnits } from './txnForm'
 
@@ -103,3 +103,46 @@ export const showsEstimate = (e: { kind: string; status: string }): boolean => e
 /** TDS may be left empty (nothing deducted); anything typed must be an amount. */
 export const tdsProblem = (text: string): string | null =>
   text.trim() === '' || normalizeAmount(text) !== null ? null : 'Enter TDS as an amount, or leave it empty'
+
+/** Terms for a deposit entered before deposits had them: its money is already in the holding. */
+export interface LaterTerms {
+  ref: string
+  rate: string
+  /** when it was opened, if known: lines up the RD's instalment days; empty means today */
+  start: string
+  maturity: string
+  instalment: string
+  compounding: DepositCompounding
+  interestMode: DepositInterestMode
+  payAccountId: string
+}
+
+export const emptyLaterTerms = (): LaterTerms => ({
+  ref: '', rate: '', start: '', maturity: '', instalment: '', compounding: 'quarterly', interestMode: 'kept', payAccountId: '',
+})
+
+/** The first thing wrong, in plain words; null when the details can be saved. */
+export function laterTermsProblem(kind: HoldingKind, t: LaterTerms, today: string): string | null {
+  const rd = kind === 'recurring_deposit'
+  if (toUnits(t.rate) <= 0n) return 'Enter the interest rate'
+  if (!t.maturity || t.maturity <= today) return 'Choose a maturity date after today'
+  if (t.start && t.start > today) return 'The start date can’t be after today'
+  if (rd && toUnits(t.instalment) <= 0n) return 'Enter the monthly instalment'
+  if (!t.payAccountId && rd) return 'Choose the account the instalments are paid from'
+  if (!t.payAccountId && t.interestMode !== 'kept') return 'Choose the account the interest is paid to'
+  return null
+}
+
+export function toLaterTerms(kind: HoldingKind, t: LaterTerms): DepositTermsUpdate & { start_date?: string } {
+  const rd = kind === 'recurring_deposit'
+  return {
+    deposit_ref: t.ref.trim() || null,
+    rate: normalizeAmount(t.rate) ?? '0',
+    maturity_date: t.maturity,
+    ...(t.start ? { start_date: t.start } : {}),
+    compounding: t.compounding,
+    interest_mode: t.interestMode,
+    ...(rd ? { instalment: normalizeAmount(t.instalment) } : {}),
+    pay_account_id: t.payAccountId || null,
+  }
+}

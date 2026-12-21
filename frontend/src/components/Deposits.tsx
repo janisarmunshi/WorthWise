@@ -4,7 +4,7 @@ import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { eventTitle, payAccountLabel, rdPaidTwiceNote, showsEstimate, tdsProblem, validateDeposit, type DepositDraft } from '@/lib/deposits'
+import { emptyLaterTerms, eventTitle, laterTermsProblem, payAccountLabel, rdPaidTwiceNote, showsEstimate, tdsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
 const primary = 'px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -207,6 +207,48 @@ function TermsForm({ d, accounts, onSaved, onError }: { d: HoldingDetail; accoun
       <div className="flex justify-end mt-2"><button type="button" className={primary} disabled={problem !== null || save.isPending} onClick={() => save.mutate()}>Save terms</button></div>
       {save.isSuccess && <p className="text-xs text-emerald-700 text-right" role="status">Saved</p>}
     </details>
+  )
+}
+
+/** For an FD or RD entered before deposits had terms: give it a rate and maturity date, and it gets a schedule from today. */
+export function AddDepositDetails({ d, accounts, onSaved, onError }: { d: HoldingDetail; accounts: Account[]; onSaved: () => void; onError: (e: unknown) => void }) {
+  const rd = d.kind === 'recurring_deposit'
+  const today = localToday()
+  const [t, setT] = useState<LaterTerms>(emptyLaterTerms)
+  const set = (patch: Partial<LaterTerms>) => setT((x) => ({ ...x, ...patch }))
+  const holds = toUnits(d.units) > 0n
+  const problem = laterTermsProblem(d.kind, t, today)
+  const save = useMutation({ mutationFn: () => wwApi.updateHolding(d.id, { deposit: toLaterTerms(d.kind, t) }), onSuccess: onSaved, onError })
+  const accountLabel = rd ? 'Instalments are paid from' : t.interestMode === 'kept' ? 'Account the maturity is paid into (optional)' : 'Account the interest and the maturity are paid into'
+  return (
+    <section aria-label="Deposit details" className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+      <p className="font-medium">{rd ? 'Add the RD’s details' : 'Add the FD’s details'}</p>
+      {!holds ? (
+        <p className="text-xs text-slate-600">Record the money in this deposit first, as a Buy below. Then you can add its rate and maturity date here.</p>
+      ) : (
+        <>
+          <p className="text-xs text-slate-600">
+            With its rate and maturity date, WorthWise reminds you when interest is due and when it matures{rd ? ', and posts each instalment from now on' : ''}.
+            What you have already recorded stays as it is, and nothing is posted when you save.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Labelled label="Interest rate, % a year"><input inputMode="decimal" value={t.rate} onChange={(e) => set({ rate: e.target.value })} placeholder="e.g. 7.1" className={`${field} w-full text-right`} /></Labelled>
+            <Labelled label="Maturity date"><input type="date" value={t.maturity} min={today} onChange={(e) => set({ maturity: e.target.value })} className={`${field} w-full`} /></Labelled>
+            {rd && <Labelled label="Monthly instalment"><input inputMode="decimal" value={t.instalment} onChange={(e) => set({ instalment: e.target.value })} className={`${field} w-full text-right`} /></Labelled>}
+            <Labelled label={rd ? 'Date it was opened (optional; sets the instalment day)' : 'Date it was opened (optional)'}><input type="date" value={t.start} max={today} onChange={(e) => set({ start: e.target.value })} className={`${field} w-full`} /></Labelled>
+            <Labelled label="How interest is added"><select value={t.compounding} onChange={(e) => set({ compounding: e.target.value as DepositCompounding })} className={`${field} w-full`}>{Object.entries(COMPOUNDING).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labelled>
+            <Labelled label="What happens to interest"><select value={t.interestMode} onChange={(e) => set({ interestMode: e.target.value as DepositInterestMode })} className={`${field} w-full`}>{Object.entries(INTEREST_MODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Labelled>
+            <AccountSelect label={accountLabel} value={t.payAccountId} onChange={(v) => set({ payAccountId: v })} accounts={payableAccounts(accounts, d.account_id)} blank="Choose an account…" />
+            <Labelled label="Deposit or receipt number (optional)"><input value={t.ref} onChange={(e) => set({ ref: e.target.value })} className={`${field} w-full`} /></Labelled>
+          </div>
+          {rdPaidTwiceNote(d.kind) && <p className="text-xs text-amber-800">{rdPaidTwiceNote(d.kind)}</p>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-slate-600" role="status">{problem ?? ''}</p>
+            <button type="button" className={`${primary} ml-auto`} disabled={problem !== null || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save details'}</button>
+          </div>
+        </>
+      )}
+    </section>
   )
 }
 
