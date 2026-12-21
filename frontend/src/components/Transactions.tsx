@@ -213,7 +213,7 @@ export function Transactions() {
             <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); resetPage() }} title="To" className={field} />
             <div className="flex items-center gap-1">
               <div className="flex-1 min-w-0">
-                <AccountPicker value={accountId} accounts={accounts.data ?? []} includeHeadings placeholder="Any account" onChange={(id) => { setAccountId(id); resetPage() }} />
+                <AccountPicker label="Filter by account" value={accountId} accounts={accounts.data ?? []} includeHeadings placeholder="Any account" onChange={(id) => { setAccountId(id); resetPage() }} />
               </div>
               {accountId && <button onClick={() => { setAccountId(''); resetPage() }} className="text-xs text-slate-400 hover:text-slate-700">clear</button>}
             </div>

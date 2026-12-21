@@ -35,6 +35,7 @@ from app.schemas.import_transactions import (
     ImportPreviewResponse,
     ImportPreviewRow,
 )
+from app.services.account_visibility import assert_visible_accounts, hidden_account_ids
 from app.services.balances import view_conditions
 from app.services.currencies import assert_known_currency
 from app.services.headings import assert_not_exchange, heading_detail, heading_ids
@@ -194,6 +195,8 @@ async def preview_import(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="invalid source account"
         )
+    hidden = await hidden_account_ids(ctx)
+    await assert_visible_accounts(ctx, [source.id])
     try:
         if kind == "ofx":
             parsed_rows = parse_ofx(content)
@@ -218,12 +221,13 @@ async def preview_import(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     duplicates = await _mark_duplicates(ctx, source, parsed_rows)
-    headings = await heading_ids(ctx.db, household_id=ctx.household_id)
+    # a rule pointing at a heading, or at an account they may not know of, must not be suggested
+    unusable = hidden | await heading_ids(ctx.db, household_id=ctx.household_id)
     preview_rows = []
     for row, is_duplicate in zip(parsed_rows, duplicates, strict=True):
         _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name)
-        if category_account_id is not None and uuid.UUID(str(category_account_id)) in headings:
-            category_account_id = None  # a rule pointing at a heading must not be suggested
+        if category_account_id is not None and uuid.UUID(str(category_account_id)) in unusable:
+            category_account_id = None
         preview_rows.append(
             ImportPreviewRow(
                 row_number=row.row_number,

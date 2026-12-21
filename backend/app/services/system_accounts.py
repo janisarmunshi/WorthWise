@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import uuid
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.seed import COA_ADDONS
@@ -22,6 +24,7 @@ EXCHANGE_GAIN_LOSS_NAME = "Exchange loss and gain"
 
 # left free, so a template added later still finds its own codes unused
 _TEMPLATE_CODES = frozenset(row[0] for rows in COA_ADDONS.values() for row in rows)
+_MAX_CODE_ATTEMPTS = 3
 
 
 async def _by_key(db: AsyncSession, household_id: uuid.UUID, key: str) -> Account | None:
@@ -53,32 +56,42 @@ async def _create(
     heading: str,
     locked: bool,
 ) -> Account:
-    accounts = (
-        (await db.execute(select(Account).where(Account.household_id == household_id)))
-        .scalars()
-        .all()
+    for _ in range(_MAX_CODE_ATTEMPTS):
+        accounts = (
+            (await db.execute(select(Account).where(Account.household_id == household_id)))
+            .scalars()
+            .all()
+        )
+        used = {a.code for a in accounts} | _TEMPLATE_CODES
+        parent = next((a for a in accounts if a.code == heading and a.type is type_), None)
+        code = (
+            next_child_code(heading, used)
+            if parent is not None
+            else next_top_level_code(heading[0], used)
+        )
+        account = Account(
+            household_id=household_id,
+            code=code,
+            name=name,
+            type=type_,
+            normal_balance=normal,
+            parent_account_id=parent.id if parent is not None else None,
+            currency=None,
+            system_locked=locked,
+            system_key=key,
+        )
+        try:
+            # Savepoint: someone adding an account at this moment may take the code first.
+            async with db.begin_nested():
+                db.add(account)
+                await db.flush()
+            return account
+        except IntegrityError:
+            continue
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="could not allocate an account code, please retry",
     )
-    used = {a.code for a in accounts} | _TEMPLATE_CODES
-    parent = next((a for a in accounts if a.code == heading and a.type is type_), None)
-    code = (
-        next_child_code(heading, used)
-        if parent is not None
-        else next_top_level_code(heading[0], used)
-    )
-    account = Account(
-        household_id=household_id,
-        code=code,
-        name=name,
-        type=type_,
-        normal_balance=normal,
-        parent_account_id=parent.id if parent is not None else None,
-        currency=None,
-        system_locked=locked,
-        system_key=key,
-    )
-    db.add(account)
-    await db.flush()
-    return account
 
 
 async def ensure_currency_exchange(db: AsyncSession, household_id: uuid.UUID) -> Account:

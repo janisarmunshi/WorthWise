@@ -25,6 +25,7 @@ from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.account import AccountCreate, AccountRead, AccountUpdate, details_json
 from app.schemas.ledger import LedgerResponse
+from app.services.account_visibility import hidden_account_ids
 from app.services.account_codes import (
     DEFAULT_NORMAL_BALANCE,
     SERIES_BY_TYPE,
@@ -59,7 +60,7 @@ async def _get_owned_account(ctx: RequestContext, account_id: uuid.UUID) -> Acco
         )
     )
     account = result.scalar_one_or_none()
-    if account is None:
+    if account is None or account.id in await hidden_account_ids(ctx):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="account not found")
     return account
 
@@ -78,7 +79,11 @@ async def _assert_valid_parent(
         select(Account).where(Account.id == parent_account_id)
     )
     parent = result.scalar_one_or_none()
-    if parent is None or parent.household_id != ctx.household_id:
+    if (
+        parent is None
+        or parent.household_id != ctx.household_id
+        or parent.id in await hidden_account_ids(ctx)
+    ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid parent_account_id")
     if parent.system_key in (CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS):
         raise HTTPException(
@@ -195,7 +200,8 @@ async def list_accounts(
         stmt = stmt.where(Account.is_active.is_(True))
     stmt = stmt.order_by(Account.code)
     result = await ctx.db.execute(stmt)
-    accounts = list(result.scalars().all())
+    hidden = await hidden_account_ids(ctx)
+    accounts = [a for a in result.scalars().all() if a.id not in hidden]
 
     balances = await _visible_balances(ctx, accounts)
     openings = await _opening_amounts(ctx, accounts)

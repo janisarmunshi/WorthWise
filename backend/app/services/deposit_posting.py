@@ -19,6 +19,7 @@ from app.models.enums import AccountType, NormalBalance, ProjectAccessLevel, Tra
 from app.models.holding import DepositEvent, Holding, HoldingTrade
 from app.schemas.holding import ConfirmIn, DepositIn, DepositTermsUpdate
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
+from app.services.account_visibility import assert_visible_accounts
 from app.services.deposits import Planned, Terms, plan_events
 from app.services.opening import ensure_opening_equity_account
 from app.services.portfolio import BUY, DIVIDEND, INTEREST, SELL, State, Trade, apply, money, replay
@@ -115,6 +116,7 @@ async def check_pay_account(ctx: RequestContext, account_id: uuid.UUID) -> None:
     acc = (await ctx.db.execute(select(Account).where(Account.id == account_id, Account.household_id == ctx.household_id))).scalar_one_or_none()
     if acc is None or acc.type not in (AccountType.asset, AccountType.liability):
         raise _422("choose an asset or liability account of this household to pay from")
+    await assert_visible_accounts(ctx, [account_id])
 
 
 async def _lock(ctx: RequestContext, h: Holding) -> Holding:

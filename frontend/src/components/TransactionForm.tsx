@@ -348,13 +348,13 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-14 text-xs text-slate-600">From</span>
             <div className="flex-1 min-w-[12rem]">
-              <AccountPicker value={transferIn.fromId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('from', id)} onEnter={focusNext} />
+              <AccountPicker label="From account" value={transferIn.fromId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('from', id)} onEnter={focusNext} />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-14 text-xs text-slate-600">To</span>
             <div className="flex-1 min-w-[12rem]">
-              <AccountPicker value={transferIn.toId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('to', id)} onEnter={focusNext} />
+              <AccountPicker label="To account" value={transferIn.toId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('to', id)} onEnter={focusNext} />
             </div>
           </div>
           <label className="flex flex-wrap items-center gap-2 text-sm">
@@ -380,7 +380,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           // on a phone the account takes its own row and the figures wrap beneath it
           <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-1.5 items-center pb-2 sm:pb-0 border-b border-slate-100 sm:border-0 last:border-0">
             <div className="basis-full sm:basis-auto sm:flex-1 min-w-0">
-              <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
+              <AccountPicker label={`Account, line ${i + 1}`} value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
             </div>
             <select aria-label={`Debit or credit, line ${i + 1}`} value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setDirection(r.key, e.target.value as 'debit' | 'credit')} className={`${cell} w-12`}>
               <option value="debit">Dr</option>

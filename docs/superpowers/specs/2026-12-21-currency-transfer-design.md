@@ -71,6 +71,8 @@ Someone who can open only one of the projects sees only that half:
 - They never receive the other half's project, account, currency, amount, fee, rate or entry id. This
   holds for the entry, its history, lists, reports, exports and error messages.
 - They do see that the entry is a currency transfer.
+- The account list leaves out asset and liability accounts used only in projects they cannot open, and
+  an entry of theirs cannot use one. Categories, headings and unused accounts stay listed.
 - The default descriptions are neutral ("Currency transfer sent", "Currency transfer received"). A typed
   description goes on both halves, and the form says so when the projects differ.
 - Notes, reference and receipt stay on the sending half.

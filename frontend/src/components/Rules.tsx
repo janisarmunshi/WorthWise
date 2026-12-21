@@ -138,7 +138,9 @@ export function Rules() {
     onSuccess: () => qc.invalidateQueries({ queryKey: k('rules') }),
   })
 
-  const accountName = (id: unknown) => accounts.data?.find((a) => a.id === id)?.name ?? String(id)
+  // an account used only in projects this person cannot open is not in their list
+  const actionValue = (field: string, value: unknown) =>
+    accounts.data?.find((a) => a.id === value)?.name ?? (field === 'account_id' || field === 'category_account_id' ? 'an account you cannot see' : String(value))
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4">
@@ -162,7 +164,7 @@ export function Rules() {
               </span>
               <span className="text-slate-400"> → </span>
               <span className="text-slate-800">
-                {rule.actions.map((a) => `${a.field} = ${accountName(a.value)}`).join(', ')}
+                {rule.actions.map((a) => `${a.field} = ${actionValue(a.field, a.value)}`).join(', ')}
               </span>
             </div>
             <button type="button" onClick={() => remove.mutate(rule.id)} title="Delete rule" aria-label="Delete rule" className="icon-btn text-slate-400 hover:bg-slate-100 hover:text-rose-600">

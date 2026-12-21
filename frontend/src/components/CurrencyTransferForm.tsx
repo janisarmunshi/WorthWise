@@ -87,7 +87,7 @@ export function CurrencyTransferForm({ mode, initial, initialFile = null, txnId,
         <div className="block text-xs text-slate-600">
           Account
           <div className="mt-1">
-            <AccountPicker value={x.account_id} accounts={transferAccounts(accounts)} onChange={(id) => setS((v) => ({ ...v, [key]: withAccount(v[key], id, accounts) }))} />
+            <AccountPicker label={sent ? 'Account the money leaves' : 'Account the money arrives in'} value={x.account_id} accounts={transferAccounts(accounts)} onChange={(id) => setS((v) => ({ ...v, [key]: withAccount(v[key], id, accounts) }))} />
           </div>
         </div>
         <div className="block text-xs text-slate-600">
