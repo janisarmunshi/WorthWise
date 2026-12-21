@@ -14,6 +14,8 @@ export interface Article {
   /** YYYY-MM-DD */
   published: string
   minutes: number
+  /** The line above the closing button. */
+  closing: string
   /** The public page the closing button opens. */
   next: { path: string; label: string }
   Body: ComponentType
