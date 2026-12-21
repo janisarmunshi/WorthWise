@@ -25,6 +25,8 @@ from app.models.payee import Payee
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import (
+    CurrencyTransferCreate,
+    CurrencyTransferRead,
     ReverseBody,
     TransactionCreate,
     TransactionHistoryEntry,
@@ -34,6 +36,7 @@ from app.schemas.transaction import (
     VoidBody,
 )
 from app.services import attachments as att
+from app.services import currency_transfer as transfers
 from app.services.currencies import assert_known_currency
 from app.services.headings import assert_posting_accounts
 from app.services.hidden_amounts import full_lines, open_hidden, sees_no_hidden, session_key
@@ -135,6 +138,7 @@ async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[Transactio
     names = await payee_names(ctx, txns)
     replaced = await replaced_by_ids(ctx, txns)
     reversed_ = await reversed_by_ids(ctx, txns)
+    others = await transfers.visible_others(ctx, txns)
     return [
         TransactionRead.from_transaction(
             t,
@@ -142,6 +146,7 @@ async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[Transactio
             payee_name=names.get(t.payee_id) if t.payee_id else None,
             replaced_by_id=replaced.get(t.id),
             reversed_by_id=reversed_.get(t.id),
+            transfer_other_id=others.get(t.id),
         )
         for t in txns
     ]
@@ -195,6 +200,24 @@ async def create_transaction(
     await ctx.db.flush()
     await record(ctx, action="txn.create", txn=txn, details=_header_details(txn))
     return await _read_one(ctx, txn)
+
+
+async def _read_pair(
+    ctx: RequestContext, halves: tuple[Transaction, Transaction]
+) -> CurrencyTransferRead:
+    sent, arrived = await _read(ctx, list(halves))
+    return CurrencyTransferRead(sent=sent, arrived=arrived)
+
+
+@router.post(
+    "/currency-transfers", response_model=CurrencyTransferRead, status_code=status.HTTP_201_CREATED
+)
+async def create_currency_transfer(
+    payload: CurrencyTransferCreate,
+    ctx: RequestContext = Depends(_ENTRY),
+) -> CurrencyTransferRead:
+    """Money sent in one currency and received in another: two linked, posted entries."""
+    return await _read_pair(ctx, await transfers.create(ctx, payload))
 
 
 def _like_pattern(term: str) -> str:
@@ -436,16 +459,26 @@ async def void_transaction(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
-    require_status(
-        txn, TransactionStatus.draft, TransactionStatus.posted, detail="transaction is already void"
-    )
-    assert_can_touch_amounts(ctx, txn)
-    await assert_not_reversed(ctx, txn)
-    await assert_not_reconciled(ctx, txn)
-    await assert_dates_unlocked(ctx, txn.date)
-    void_txn(ctx, txn, body.reason)
-    await ctx.db.flush()
-    await record(ctx, action="txn.void", txn=txn, details={"reason": body.reason})
+    other = await transfers.other_half_to_change(ctx, txn)
+    # the reason was typed for this entry; the other half may have readers who can't open this one
+    halves = [(txn, body.reason)]
+    if other is not None:
+        halves.append((other, transfers.OTHER_VOIDED))
+    for half, _ in halves:
+        require_status(
+            half,
+            TransactionStatus.draft,
+            TransactionStatus.posted,
+            detail="transaction is already void",
+        )
+        assert_can_touch_amounts(ctx, half)
+        await assert_not_reversed(ctx, half)
+        await assert_not_reconciled(ctx, half)
+        await assert_dates_unlocked(ctx, half.date)
+    for half, reason in halves:
+        void_txn(ctx, half, reason)
+        await ctx.db.flush()
+        await record(ctx, action="txn.void", txn=half, details={"reason": reason})
     return await _read_one(ctx, txn)
 
 
@@ -462,6 +495,11 @@ async def correct_transaction(
     """Atomically void the original ("corrected") and post the replacement."""
     orig = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(orig.project_id, [ln.account_id for ln in orig.lines])
+    if orig.transfer_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="this entry is part of a transfer between currencies; correct the whole transfer",
+        )
     require_status(orig, TransactionStatus.posted, detail="only posted entries can be corrected")
     if orig.reversal_of_id is not None:
         # Ruling R15: the replacement would not be a reversal, so the original would count again.
@@ -527,6 +565,41 @@ async def correct_transaction(
 
 
 @router.post(
+    "/transactions/{txn_id}/correct-transfer",
+    response_model=CurrencyTransferRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def correct_currency_transfer(
+    txn_id: uuid.UUID,
+    payload: CurrencyTransferCreate,
+    ctx: RequestContext = Depends(_ENTRY),
+) -> CurrencyTransferRead:
+    """Void both halves and post the corrected transfer, all in one step (from either half)."""
+    orig = await _load_transaction(ctx, txn_id)
+    await ctx.require_entry_rights(orig.project_id, [ln.account_id for ln in orig.lines])
+    other = await transfers.other_half_to_change(ctx, orig)
+    if other is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="this is not a transfer between currencies"
+        )
+    for half in (orig, other):
+        require_status(half, TransactionStatus.posted, detail="only posted entries can be corrected")
+        if half.reversal_of_id is not None:  # Ruling R15, as for an ordinary entry
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="void the reversal and reverse again"
+            )
+        assert_can_touch_amounts(ctx, half)
+        await assert_not_reversed(ctx, half)
+        await assert_not_reconciled(ctx, half)
+        await assert_dates_unlocked(ctx, half.date)
+    new = await transfers.replace(ctx, (orig, other), payload)
+    for half in (orig, other):
+        void_txn(ctx, half, "corrected")
+    await ctx.db.flush()
+    return await _read_pair(ctx, new)
+
+
+@router.post(
     "/transactions/{txn_id}/reverse",
     response_model=TransactionRead,
     status_code=status.HTTP_201_CREATED,
@@ -538,12 +611,23 @@ async def reverse_transaction(
 ) -> TransactionRead:
     orig = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(orig.project_id, [ln.account_id for ln in orig.lines])
-    require_status(orig, TransactionStatus.posted, detail="only posted entries can be reversed")
-    # Ruling R16 (user decision): Reverse of an entry with hidden amounts needs shadow visibility.
-    assert_can_touch_amounts(ctx, orig)
+    other = await transfers.other_half_to_change(ctx, orig)
+    halves = [orig] if other is None else [orig, other]
+    for half in halves:
+        await _assert_reversible(ctx, half)
     rev_date = (body.date if body else None) or date.today()
     # Only the reversal's own date is checked: this is the supported fix for a locked period.
     await assert_dates_unlocked(ctx, rev_date)
+    # the two reversals are a linked pair of their own: voiding one voids both
+    link = uuid.uuid4() if other is not None else None
+    made = [await _post_reversal(ctx, half, rev_date, link) for half in halves]
+    return await _read_one(ctx, made[0])
+
+
+async def _assert_reversible(ctx: RequestContext, orig: Transaction) -> None:
+    require_status(orig, TransactionStatus.posted, detail="only posted entries can be reversed")
+    # Ruling R16 (user decision): Reverse of an entry with hidden amounts needs shadow visibility.
+    assert_can_touch_amounts(ctx, orig)
     # Ruling R5: no heading-account check here. A reversal only nets out an existing posting, and
     # blocking it would leave entries on accounts that have since become headings unfixable.
     # The accounts must still belong to this household.
@@ -562,6 +646,10 @@ async def reverse_transaction(
             status_code=status.HTTP_409_CONFLICT, detail="this entry has already been reversed"
         )
 
+
+async def _post_reversal(
+    ctx: RequestContext, orig: Transaction, rev_date: date, transfer_id: uuid.UUID | None
+) -> Transaction:
     rev = Transaction(
         household_id=ctx.household_id,
         project_id=orig.project_id,
@@ -576,6 +664,7 @@ async def reverse_transaction(
         reversal_of_id=orig.id,
         # Ruling R7: reversing an opening entry nets the opening balance to 0.
         is_opening=orig.is_opening,
+        transfer_id=transfer_id,
     )
     rev.lines.extend(mirror_lines(orig, session_key(ctx.db)))
     # A reversal cancels its original exactly, so it carries the same rate. An older original
@@ -598,7 +687,7 @@ async def reverse_transaction(
         txn=rev,
         details={"reversal_of": str(orig.id), **summarize(rev.lines)},
     )
-    return await _read_one(ctx, rev)
+    return rev
 
 
 # --- receipt attachments ------------------------------------------------------------------------

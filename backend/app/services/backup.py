@@ -214,6 +214,8 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 idmap[str(row["id"])] = str(uuid.uuid4())
                 tables_of.setdefault(name, set()).add(str(row["id"]))
 
+    transfers: dict[str, str] = {}  # both halves of a transfer get the same new link
+
     counts: dict[str, int] = {}
     deferred: list[tuple[Any, str, str, str]] = []  # (table, column, new row id, new target id)
     for name in TABLES:
@@ -232,6 +234,8 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                     v = idmap[str(v)]
                 elif col.name == "household_id":
                     v = str(ctx.household_id)
+                elif name == "transaction" and col.name == "transfer_id" and v is not None:
+                    v = transfers.setdefault(str(v), str(uuid.uuid4()))
                 elif col.foreign_keys:
                     target = next(iter(col.foreign_keys)).column.table.name
                     if target == PEOPLE:

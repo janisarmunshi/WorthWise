@@ -55,5 +55,5 @@ Files: `lib/transfer.ts`, `lib/api.ts`, `lib/accounts.ts`, `components/CurrencyT
 - Same transfer submitted twice at once on a new organization: both succeed, one of each system account.
 - Restoring a backup beside the original organization: no clash on the unique index.
 - Very small amounts: anything that rounds to zero is refused.
-- An archived project, or one the person can only view, on either side: refused, nothing saved.
+- A project the person can only view, on either side: refused, nothing saved.
 - Voiding a reversal brings both halves back, never one.

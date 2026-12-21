@@ -122,6 +122,7 @@ class AccountRead(ORMModel):
     currency: str | None
     is_active: bool
     system_locked: bool
+    system_key: str | None = None
     # Signed amount of the current opening entry (normal side positive), or 0; never the column.
     opening_balance: Decimal = Decimal("0")
     # In ``balance_currency``. When the account and its sub-accounts hold several currencies it is

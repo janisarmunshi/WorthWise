@@ -45,7 +45,7 @@ export const FEATURES: Feature[] = [
   f('entry-shortcuts', 'ledger', B, 'Duplicate an entry, saved templates, entry by keyboard', 'Copy an entry, save one as a template, and enter things without the mouse.', { guide: 'entries' }),
   f('opening-balances', 'ledger', B, 'Opening balances as dated entries', 'Start from what you had on a given day.'),
   f('lock-books', 'ledger', B, 'Lock the books up to a date', 'Close a period so old entries cannot be changed by accident.'),
-  f('transfers', 'ledger', B, 'Transfers between your own accounts', 'Move money from one of your accounts to another in one entry.', { guide: 'entries' }),
+  f('transfers', 'ledger', B, 'Transfers between your own accounts', 'Move money from one of your accounts to another, even between currencies: type what left and what arrived.', { guide: 'entries' }),
   f('primary-secondary', 'ledger', B, 'Primary and secondary amounts side by side', 'Split an amount into a part everyone sees and a private part.'),
 
   f('multi-currency', 'currencies', B, 'Any currency per account, dated rates, reports in any currency', 'Each account keeps its own currency, and reports convert to the one you choose.', { guide: 'currencies' }),

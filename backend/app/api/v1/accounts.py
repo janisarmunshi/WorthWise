@@ -36,7 +36,7 @@ from app.services.balances import (
     compute_opening_amounts,
     rollup,
 )
-from app.services.headings import heading_ids
+from app.services.headings import CURRENCY_EXCHANGE, heading_ids
 from app.services.csv_safe import safe_text
 from app.services.currencies import assert_known_currency, household_settings
 from app.services.ledger_view import account_ledger, descendant_ids
@@ -80,6 +80,11 @@ async def _assert_valid_parent(
     parent = result.scalar_one_or_none()
     if parent is None or parent.household_id != ctx.household_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid parent_account_id")
+    if parent.system_key == CURRENCY_EXCHANGE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"'{parent.code} {parent.name}' cannot have sub-accounts",
+        )
 
     # Walk up from the proposed parent; if we hit self_id, it's a cycle.
     if self_id is not None:
@@ -514,6 +519,15 @@ async def update_account(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="system accounts cannot be deactivated",
+            )
+        if (
+            account.system_key == CURRENCY_EXCHANGE
+            and "currency" in data
+            and data["currency"] != account.currency
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="this account holds every currency",
             )
     if data.get("is_cash"):
         _assert_can_be_cash(account.type)

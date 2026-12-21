@@ -1,9 +1,9 @@
 import type { Account } from './api'
 
-/** Accounts a transaction line may post to: active, non-heading, ordered by code. */
+/** Accounts a transaction line may post to: active, non-heading, not Currency exchange; by code. */
 export function postingAccounts(accounts: Account[]): Account[] {
   return accounts
-    .filter((a) => a.is_active && !a.is_heading)
+    .filter((a) => a.is_active && !a.is_heading && a.system_key !== 'currency_exchange')
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }))
 }
 
