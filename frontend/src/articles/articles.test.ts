@@ -8,6 +8,7 @@ import { resolvePublicPath } from '@/components/landing/audiences'
 import { sourceFrom } from '@/lib/signupSource'
 import { ARTICLES, articleHref } from '.'
 import { ArticlePage, ArticlesIndex } from './ArticlePages'
+import { HOME, SHARES } from './FamilyBudget'
 import { LEFT, SENT, SPENT } from './SendingMoneyHome'
 
 describe('articles', () => {
@@ -21,7 +22,7 @@ describe('articles', () => {
     expect(data).toMatchObject({ '@type': 'Article', headline: a.heading, datePublished: a.published })
     // the closing button opens a real public page, and tells us which article brought the visitor
     const next = new URL(a.next.path, SITE)
-    expect(resolvePublicPath(next.pathname).audience).not.toBe('home')
+    if (next.pathname !== '/') expect(resolvePublicPath(next.pathname).audience).not.toBe('home')
     expect(sourceFrom(next.search)).toMatch(/^article-/)
     // no buttons: these pages have no script to answer them
     const html = renderToStaticMarkup(createElement(ArticlePage, { article: a }))
@@ -38,5 +39,8 @@ describe('articles', () => {
     const total = (v: number[]) => v.reduce((x, y) => x + y, 0)
     expect(total(SENT.map((r) => r.cedis)) - total(SPENT.map((r) => r.cedis))).toBe(LEFT)
     expect([total(SENT.map((r) => r.pounds)), total(SENT.map((r) => r.cedis)), total(SPENT.map((r) => r.cedis))]).toEqual([4500, 87800, 78000]) // also on the preview picture
+    // the family budget: the shares cover the plan, in the 6 to 4 proportion of their pay
+    expect([total(HOME.map((r) => r.plan)), total(HOME.map((r) => r.spent)), total(SHARES.map((r) => r.share))]).toEqual([2800, 2820, 2800])
+    for (const r of SHARES) expect(r.share / 2800).toBeCloseTo(r.pay / total(SHARES.map((x) => x.pay)))
   })
 })

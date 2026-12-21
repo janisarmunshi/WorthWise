@@ -44,7 +44,7 @@ export function ArticlePage({ article }: { article: Article }) {
         </p>
         <div className="article-body mt-8"><Body /></div>
         <div className="mt-12 border-t-2 border-[#C9A227] pt-8">
-          <p className="landing-display text-2xl">Keep the house money in one place you can both see.</p>
+          <p className="landing-display text-2xl">{article.closing}</p>
           <a href={article.next.path} className="landing-focus mt-5 inline-block rounded-[3px] bg-[#2B1D16] px-5 py-3 font-semibold text-[#EFE6D8] hover:bg-[#3d2a20]">{article.next.label}</a>
         </div>
       </article>

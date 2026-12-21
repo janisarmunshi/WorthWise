@@ -38,6 +38,10 @@ const cards = {
     headline: 'Building a house in Ghana from abroad: keep track of every cedi.', title: 'The house, March',
     rows: [['Sent', '£4,500'], ['Arrived', 'GH₵87,800'], ['Spent', 'GH₵78,000']], total: ['Should be left', 'GH₵9,800'],
   },
+  'share-a-family-budget-without-sharing-everything': {
+    headline: 'Sharing a family budget without sharing everything.', title: 'Home, one month',
+    rows: [['Daniel puts in', '£1,680'], ['Grace puts in', '£1,120'], ['Spent', '£2,820']], total: ['Everything else', 'stays private'],
+  },
   'self-hosting': {
     headline: 'WorthWise on your own server, kept up to date for you.', title: 'Your server',
     rows: [['Your records', 'stay with you'], ['Features', 'every one'], ['Set-up', 'one-time fee']], total: ['Upgrades', 'no extra cost'],
