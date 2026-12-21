@@ -21,50 +21,51 @@ export interface AudiencePage {
   steps?: { title: string; text: string }[]
 }
 
+// search results cut a description off at about 160 characters
 const COUNTRY_DESCRIPTION = (where: string, currencies: string) =>
-  `Family money in ${currencies}, added up in one clear total. Share the house fund with family, keep your private money private, and name a nominee who can see it all if something happens to you. Free for ever. ${where}`
+  `Family money in ${currencies}, in one clear total. Share the house fund, keep private money private, name a nominee. Free, for families in ${where}.`
 
 export const AUDIENCES: Record<Audience, AudiencePage> = {
   home: {
     path: '/',
     label: 'WorthWise',
     title: 'WorthWise: family money in every currency, one clear total',
-    description: 'Savings at home, a salary abroad, land back home: one clear total in the currency you think in. Share with family, keep your private money private, and name a nominee. Free for ever.',
+    description: 'Savings at home, a salary abroad, land back home: one clear total. Share with family, keep private money private, name a nominee. Free for ever.',
     primary: 'signup',
   },
   ghana: {
     path: '/ghana',
     label: 'Ghana',
     title: 'WorthWise for Ghanaian families: GH₵, £ and $ in one total',
-    description: COUNTRY_DESCRIPTION('Made for families in Ghana and abroad.', 'GH₵, £ and $'),
+    description: COUNTRY_DESCRIPTION('Ghana and abroad', 'GH₵, £ and $'),
     primary: 'signup',
   },
   nigeria: {
     path: '/nigeria',
     label: 'Nigeria',
     title: 'WorthWise for Nigerian families: ₦, £ and $ in one total',
-    description: COUNTRY_DESCRIPTION('Made for families in Nigeria and abroad.', '₦, £ and $'),
+    description: COUNTRY_DESCRIPTION('Nigeria and abroad', '₦, £ and $'),
     primary: 'signup',
   },
   india: {
     path: '/india',
     label: 'India',
     title: 'WorthWise for Indian families: ₹, AED and $ in one total',
-    description: COUNTRY_DESCRIPTION('Made for families in India and the Gulf.', '₹, AED and $'),
+    description: COUNTRY_DESCRIPTION('India and the Gulf', '₹, AED and $'),
     primary: 'signup',
   },
   nominee: {
     path: '/nominee',
     label: 'Nominee access',
     title: 'Nominee access: your family will know where the money is',
-    description: 'Name a nominee who can see your books, read only, if something happens to you. You choose the waiting period, you can refuse, and every vault entry they open is logged. It is not a will.',
+    description: 'Name a nominee who can see your books, read only, if something happens to you. You choose the waiting period and can refuse. It is not a will.',
     primary: 'signup',
   },
   'family-business': {
     path: '/family-business',
     label: 'Family business',
     title: 'WorthWise for family businesses: shared books with the right access',
-    description: 'Keep each business, branch or property as a project. Invite partners, staff and your accountant and decide who enters, who views and who sees full amounts. Free for ever.',
+    description: 'Keep each business or branch as a project. Invite partners, staff and your accountant, and decide who enters and who sees full amounts. Free for ever.',
     headline: 'Proper books for a family business, shared with the right people.',
     intro: 'Keep each business, branch or property as its own project. Invite partners, staff and your accountant, and decide who enters entries, who only looks, and who sees full amounts.',
     visual: 'access',
@@ -83,7 +84,7 @@ export const AUDIENCES: Record<Audience, AudiencePage> = {
     path: '/self-hosting',
     label: 'On your own server',
     title: 'Run WorthWise on your own server, with upgrades included',
-    description: 'For firms and families whose data must stay in-house: WorthWise set up on your server for a small one-time fee, with every later upgrade installed at no extra cost.',
+    description: 'For data that must stay in-house: WorthWise set up on your own server for a small one-time fee, with every later upgrade installed at no extra cost.',
     headline: 'WorthWise on your own server, kept up to date for you.',
     intro: 'Run WorthWise yourself: your records stay on your server, not ours. We set it up with you for a small one-time fee, and install every later upgrade at no extra cost.',
     visual: 'server',
@@ -103,6 +104,9 @@ export const AUDIENCES: Record<Audience, AudiencePage> = {
   },
 }
 
+/** The address the server gives a public page: each is a folder with its own ready-made file, so it ends in a slash. */
+export const publicHref = (path: string): string => (path === '/' ? '/' : `${path}/`)
+
 /** The old audience pages and where they live now. */
 const MOVED: Record<string, Audience> = { '/families': 'ghana', '/business': 'family-business' }
 
@@ -111,7 +115,7 @@ const MOVED: Record<string, Audience> = { '/families': 'ghana', '/business': 'fa
 export function resolvePublicPath(pathname: string): { audience: Audience; redirectTo?: string; source: string } {
   const path = pathname.replace(/\/+$/, '') || '/'
   const moved = MOVED[path]
-  if (moved) return { audience: moved, redirectTo: AUDIENCES[moved].path, source: `page${path.replace('/', '-')}` }
+  if (moved) return { audience: moved, redirectTo: publicHref(AUDIENCES[moved].path), source: `page${path.replace('/', '-')}` }
   const found = (Object.keys(AUDIENCES) as Audience[]).find((a) => AUDIENCES[a].path === path)
   if (!found || found === 'home') return { audience: 'home', source: 'home' }
   return { audience: found, source: `page-${found}` }

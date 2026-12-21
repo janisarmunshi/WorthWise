@@ -12,23 +12,23 @@ import { FamilyFeatures, FreeBand, NomineeBlock, SharingBlock, ThreeCards, Trust
 import { NomineePage } from './NomineePage'
 import { BusinessQuote } from './FamilyBusinessPage'
 import { Logo } from '@/components/brand/Logo'
-import { AUDIENCES, countryFor, type Audience } from './audiences'
+import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
 
 const selfHostMail = () =>
   `mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`
 
 /** The public pages for people who are not signed in: the general one, or one written for an audience. */
-export function Landing({ audience = 'home' }: { audience?: Audience }) {
+export function Landing({ audience = 'home', country }: { audience?: Audience; country?: Country }) {
   const page = AUDIENCES[audience]
   const steps = page.steps ?? STEPS
   const fixed = countryFor(audience)
-  const [picked, setPicked] = useState<Country>(() => fixed ?? chosenCountry())
+  const [picked, setPicked] = useState<Country>(() => fixed ?? country ?? chosenCountry())
   const set = COUNTRY_SETS[fixed ?? picked]
   const passbookPage = audience === 'home' || fixed != null
   // a country page is its own address; elsewhere the choice changes the sample family in place
   const pickCountry = (c: Country) => {
     rememberCountry(c)
-    if (fixed) window.location.assign(COUNTRY_SETS[c].path)
+    if (fixed) window.location.assign(publicHref(COUNTRY_SETS[c].path))
     else setPicked(c)
   }
 
@@ -53,7 +53,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
           </a>
           <nav className="flex items-center gap-0.5 sm:gap-2">
             {(['family-business', 'nominee', 'self-hosting'] as Audience[]).map((a) => (
-              <a key={a} href={AUDIENCES[a].path}
+              <a key={a} href={publicHref(AUDIENCES[a].path)}
                 className={`landing-focus-light hidden rounded-md px-3 py-2 text-sm lg:inline ${audience === a ? 'bg-[#EFE6D8]/15 text-[#EFE6D8]' : 'text-[#EFE6D8]/80 hover:text-[#EFE6D8]'}`}>
                 {AUDIENCES[a].label}
               </a>
@@ -141,7 +141,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
                       Ask about self-hosting
                     </a>
                     <p className="mt-2 break-words text-sm text-[#5E4A3C]">{links.contact_email}</p>
-                    <a href="/self-hosting" className="landing-focus mt-1 inline-block rounded text-sm text-[#2B1D16] underline">More about self-hosting</a>
+                    <a href="/self-hosting/" className="landing-focus mt-1 inline-block rounded text-sm text-[#2B1D16] underline">More about self-hosting</a>
                   </div>
                 )}
               </div>
@@ -180,7 +180,7 @@ export function Landing({ audience = 'home' }: { audience?: Audience }) {
           <div className="space-y-1">
             <p className="flex flex-wrap gap-x-4 gap-y-1">
               {(Object.keys(AUDIENCES) as Audience[]).filter((a) => a !== audience).map((a) => (
-                <a key={a} href={AUDIENCES[a].path} className="landing-focus-light rounded text-[#EFE6D8] hover:underline">{AUDIENCES[a].label}</a>
+                <a key={a} href={publicHref(AUDIENCES[a].path)} className="landing-focus-light rounded text-[#EFE6D8] hover:underline">{AUDIENCES[a].label}</a>
               ))}
             </p>
             <p>WorthWise is a MarketYantra product.</p>

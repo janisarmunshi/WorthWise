@@ -3,8 +3,8 @@ import { AUDIENCES, countryFor, resolvePublicPath } from '../audiences'
 
 describe('public pages', () => {
   it('sends the old audience pages to their new homes and still credits them', () => {
-    expect(resolvePublicPath('/families')).toEqual({ audience: 'ghana', redirectTo: '/ghana', source: 'page-families' })
-    expect(resolvePublicPath('/business/').redirectTo).toBe('/family-business')
+    expect(resolvePublicPath('/families')).toEqual({ audience: 'ghana', redirectTo: '/ghana/', source: 'page-families' })
+    expect(resolvePublicPath('/business/').redirectTo).toBe('/family-business/')
     expect(resolvePublicPath('/business').source).toBe('page-business')
   })
   it('maps each page path to its page and anything else to the general page', () => {

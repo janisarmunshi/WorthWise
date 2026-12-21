@@ -7,9 +7,10 @@ import { canSeeTab } from '@/lib/permissions'
 import { pathForTab, tabFromPath } from '@/lib/nav'
 import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
+import { startsReady } from '@/lib/boot'
 import { wantsAutoSignIn } from '@/lib/profile'
 import { captureReferrer, captureSource, takeReferrer, takeSource } from '@/lib/signupSource'
-import { hasNomineeToken, keepNomineeToken, takeNomineeToken } from '@/lib/nominee'
+import { hasNomineeToken, isNomineeAddress, keepNomineeToken, takeNomineeToken } from '@/lib/nominee'
 import { NomineeWelcome, NomineeBanner } from '@/components/NomineeBanner'
 import { goToTab } from '@/lib/nav'
 import { wwApi } from '@/lib/api'
@@ -71,7 +72,7 @@ type TabKey = (typeof TABS)[number]['key']
 type BootState = 'loading' | 'callback' | 'ready'
 
 // a nominee email link: keep its token across sign-in, then continue on Profile
-if (window.location.pathname === '/nominee' && keepNomineeToken(window.location.search)) {
+if (isNomineeAddress(window.location.pathname) && keepNomineeToken(window.location.search)) {
   // Profile opens once the nomination is accepted, so it shows the result
   window.history.replaceState({}, '', '/')
 }
@@ -94,7 +95,8 @@ export default function App() {
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  const [boot, setBoot] = useState<BootState>('loading')
+  const [boot, setBoot] = useState<BootState>(() =>
+    startsReady(window.location.pathname, window.location.search, claims != null, tokenStore.getAccessToken() != null) ? 'ready' : 'loading')
   const txnRequest = useTxnNav((s) => s.request)
   useEffect(() => {
     if (txnRequest && txnRequest.action !== 'open') setTab('transactions')

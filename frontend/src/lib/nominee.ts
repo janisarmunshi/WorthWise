@@ -51,6 +51,9 @@ export function pickerProjects(
   return [...live, ...chosen.filter((p) => p.archived && !have.has(p.id)).map((p) => ({ id: p.id, name: projectLabel(p) }))]
 }
 
+/** The address nominee emails link to; the server adds the slash. */
+export const isNomineeAddress = (pathname: string): boolean => /^\/nominee\/?$/.test(pathname)
+
 const TOKEN_KEY = 'ww-nominee-token'
 
 /** The token from a nominee email link, kept across sign-in. */
