@@ -22,49 +22,49 @@ export interface AudiencePage {
 }
 
 // search results cut a description off at about 160 characters
-const COUNTRY_DESCRIPTION = (where: string, currencies: string) =>
-  `Family money in ${currencies}, in one clear total. Share the house fund, keep private money private, name a nominee. Free, for families in ${where}.`
+const COUNTRY_DESCRIPTION = (where: string, what: string, currencies: string) =>
+  `Track ${what} and net worth in ${currencies}. Share the house fund, keep private money private. Free, for families in ${where}.`
 
 export const AUDIENCES: Record<Audience, AudiencePage> = {
   home: {
     path: '/',
     label: 'WorthWise',
-    title: 'WorthWise: family money in every currency, one clear total',
+    title: 'WorthWise: free multi-currency family budget and net worth tracker',
     description: 'Savings at home, a salary abroad, land back home: one clear total. Share with family, keep private money private, name a nominee. Free for ever.',
     primary: 'signup',
   },
   ghana: {
     path: '/ghana',
     label: 'Ghana',
-    title: 'WorthWise for Ghanaian families: GH₵, £ and $ in one total',
-    description: COUNTRY_DESCRIPTION('Ghana and abroad', 'GH₵, £ and $'),
+    title: 'Family budget and net worth app for Ghana: GH₵, £, $ | WorthWise',
+    description: COUNTRY_DESCRIPTION('Ghana and abroad', 'family spending, budgets', 'GH₵, £ and $'),
     primary: 'signup',
   },
   nigeria: {
     path: '/nigeria',
     label: 'Nigeria',
-    title: 'WorthWise for Nigerian families: ₦, £ and $ in one total',
-    description: COUNTRY_DESCRIPTION('Nigeria and abroad', '₦, £ and $'),
+    title: 'Family budget and net worth app for Nigeria: ₦, £, $ | WorthWise',
+    description: COUNTRY_DESCRIPTION('Nigeria and abroad', 'family spending, budgets', '₦, £ and $'),
     primary: 'signup',
   },
   india: {
     path: '/india',
     label: 'India',
-    title: 'WorthWise for Indian families: ₹, AED and $ in one total',
-    description: COUNTRY_DESCRIPTION('India and the Gulf', '₹, AED and $'),
+    title: 'Net worth tracker for Indian families and NRIs: ₹, AED | WorthWise',
+    description: COUNTRY_DESCRIPTION('India and the Gulf', 'savings, FDs, property', '₹, AED and $'),
     primary: 'signup',
   },
   nominee: {
     path: '/nominee',
     label: 'Nominee access',
-    title: 'Nominee access: your family will know where the money is',
+    title: 'Let your family know where the money is: nominees | WorthWise',
     description: 'Name a nominee who can see your books, read only, if something happens to you. You choose the waiting period and can refuse. It is not a will.',
     primary: 'signup',
   },
   'family-business': {
     path: '/family-business',
     label: 'Family business',
-    title: 'WorthWise for family businesses: shared books with the right access',
+    title: 'Free family business bookkeeping, with access per person | WorthWise',
     description: 'Keep each business or branch as a project. Invite partners, staff and your accountant, and decide who enters and who sees full amounts. Free for ever.',
     headline: 'Proper books for a family business, shared with the right people.',
     intro: 'Keep each business, branch or property as its own project. Invite partners, staff and your accountant, and decide who enters entries, who only looks, and who sees full amounts.',
@@ -83,7 +83,7 @@ export const AUDIENCES: Record<Audience, AudiencePage> = {
   'self-hosting': {
     path: '/self-hosting',
     label: 'On your own server',
-    title: 'Run WorthWise on your own server, with upgrades included',
+    title: 'Self-hosted family and business accounting | WorthWise',
     description: 'For data that must stay in-house: WorthWise set up on your own server for a small one-time fee, with every later upgrade installed at no extra cost.',
     headline: 'WorthWise on your own server, kept up to date for you.',
     intro: 'Run WorthWise yourself: your records stay on your server, not ours. We set it up with you for a small one-time fee, and install every later upgrade at no extra cost.',
