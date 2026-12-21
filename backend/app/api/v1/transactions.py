@@ -146,7 +146,7 @@ async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[Transactio
             payee_name=names.get(t.payee_id) if t.payee_id else None,
             replaced_by_id=replaced.get(t.id),
             reversed_by_id=reversed_.get(t.id),
-            transfer_other_id=others.get(t.id),
+            transfer_other=others.get(t.id),
         )
         for t in txns
     ]

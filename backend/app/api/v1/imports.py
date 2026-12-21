@@ -37,7 +37,7 @@ from app.schemas.import_transactions import (
 )
 from app.services.balances import view_conditions
 from app.services.currencies import assert_known_currency
-from app.services.headings import heading_detail, heading_ids
+from app.services.headings import assert_not_exchange, heading_detail, heading_ids
 from app.services.hidden_amounts import full_lines, open_hidden, session_key
 from app.services.import_csv import ImportError_, ImportRow, parse_csv
 from app.services.import_statements import detect_format, parse_ofx, parse_qif
@@ -282,6 +282,9 @@ async def confirm_import(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"books are locked up to {lock_date.isoformat()}: {listing}",
             )
+    await assert_not_exchange(
+        ctx.db, household_id=ctx.household_id, account_ids=accounts_by_id.keys()
+    )
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)
     if source_account.id in headings:
         raise HTTPException(

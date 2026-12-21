@@ -432,3 +432,109 @@ async def test_a_backup_keeps_the_pair_beside_the_original(env):
     bal = await balances(client, new)
     assert bal["Barclays"] == bal["House account"] == 0
     assert (await balances(client, w["own"]))["Barclays"] == -2004
+
+
+@pytest.mark.parametrize("damage", ["lone half", "three halves", "same currency"])
+async def test_a_backup_with_a_broken_pair_is_refused(env, damage):
+    client, _, _ = env
+    w = await world(client)
+    await send(client, w)
+    data = json.loads((await client.get(f"{API}/export/data", headers=w["own"])).content)
+    rows = data["tables"]["transaction"]
+    if damage == "lone half":
+        rows[0]["transfer_id"] = None
+    elif damage == "three halves":
+        rows.append(rows[0] | {"id": str(uuid.uuid4()), "currency": "USD"})
+    else:
+        rows[0]["currency"] = rows[1]["currency"]
+    new, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=new, files={"file": ("b.json", json.dumps(data), "application/json")})
+    assert r.status_code == 400 and "transfer between currencies" in r.json()["detail"], r.text
+
+
+# --- from the review ------------------------------------------------------------------------------
+
+
+async def test_turning_a_transfer_round_keeps_the_receipt_and_links_in_their_projects(env):
+    client, _, _ = env
+    w = await world(client)
+    own = w["own"]
+    t = await send(client, w)
+    r = await client.post(f"{API}/transactions/{t['sent']['id']}/attachment", headers=own,
+                          files={"file": ("barclays.pdf", b"%PDF-1.4 receipt", "application/pdf")})
+    assert r.status_code == 200, r.text
+    turned = {"date": DAY, "sent": body(w)["arrived"], "arrived": body(w)["sent"]}
+    r = await client.post(f"{API}/transactions/{t['sent']['id']}/correct-transfer", json=turned, headers=own)
+    assert r.status_code == 201, r.text
+    house, personal = r.json()["sent"], r.json()["arrived"]
+    assert (house["project_id"], house["has_attachment"], house["replaces_id"]) == (w["house"], False, t["arrived"]["id"])
+    assert (personal["project_id"], personal["has_attachment"], personal["replaces_id"]) == (w["personal"], True, t["sent"]["id"])
+
+
+async def test_an_ordinary_correction_keeps_the_receipt(env):
+    client, _, _ = env
+    w = await world(client)
+    own = w["own"]
+    t = await send(client, w)
+    await client.post(f"{API}/transactions/{t['sent']['id']}/attachment", headers=own,
+                      files={"file": ("barclays.pdf", b"%PDF-1.4 receipt", "application/pdf")})
+    r = await client.post(f"{API}/transactions/{t['arrived']['id']}/correct-transfer", json=body(w, fee="5"), headers=own)
+    assert (r.json()["sent"]["has_attachment"], r.json()["arrived"]["has_attachment"]) == (True, False)
+
+
+async def test_an_import_cannot_post_to_the_exchange_account(env):
+    client, _, _ = env
+    w = await world(client)
+    own = w["own"]
+    await send(client, w)
+    exchange = next(a["id"] for a in (await client.get(f"{API}/accounts", headers=own)).json() if a["name"] == "Currency exchange")
+    row = {"date": DAY, "payee_name": "X", "amount": "5", "account_id": exchange}
+    r = await client.post(f"{API}/transactions/import/confirm", headers=own, json={
+        "project_id": w["personal"], "source_account_id": w["bank"], "currency": "GBP", "rows": [row]})
+    assert r.status_code == 400 and "transfers between currencies" in r.text, r.text
+    assert len(await entries(client, own)) == 2
+
+
+@pytest.mark.parametrize("path", ["void", "reverse", "correct-transfer"])
+async def test_changes_from_both_sides_at_once_happen_once(env, path):
+    client, _, _ = env
+    w = await world(client)
+    own = w["own"]
+    payload = {"void": {"reason": "x"}, "reverse": {"date": "2026-04-01"}, "correct-transfer": body(w, arrived={"amount": "39200"})}[path]
+    for _ in range(3):
+        t = await send(client, w)
+        got = await asyncio.gather(*[
+            client.post(f"{API}/transactions/{t[half]['id']}/{path}", json=payload, headers=own)
+            for half in ("sent", "arrived", "sent", "arrived")])
+        codes = sorted(r.status_code for r in got)
+        assert codes == [201 if path != "void" else 200, 409, 409, 409], [r.text[:200] for r in got]
+
+
+async def test_the_fee_account_stays_usable(env):
+    client, _, _ = env
+    w = await world(client)
+    own = w["own"]
+    t = await send(client, w)
+    fee = next(a for a in (await client.get(f"{API}/accounts", headers=own)).json() if a["name"] == "Exchange loss and gain")
+    r = await client.post(f"{API}/accounts", json={"name": "Wise fees", "parent_account_id": fee["id"]}, headers=own)
+    assert r.status_code == 400
+    r = await client.patch(f"{API}/accounts/{fee['id']}", json={"currency": "GBP"}, headers=own)
+    assert r.status_code == 400
+    await client.post(f"{API}/transactions/{t['sent']['id']}/void", json={"reason": "x"}, headers=own)
+    r = await client.patch(f"{API}/accounts/{fee['id']}", json={"is_active": False}, headers=own)
+    assert r.status_code == 200, r.text
+    await send(client, w)
+    listed = {a["name"]: a["is_active"] for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    assert listed["Exchange loss and gain"] is True
+
+
+async def test_the_reader_is_told_whether_they_may_change_the_pair(env):
+    client, sysdb, _ = env
+    w = await world(client)
+    t = await send(client, w)
+    one = t["arrived"]["id"]
+    assert t["arrived"]["transfer_can_change"] is True
+    look = await member(client, sysdb, w, {w["house"]: "editor", w["personal"]: "viewer"})
+    assert (await get(client, look, one))["transfer_can_change"] is False
+    alone = await member(client, sysdb, w, {w["house"]: "editor"})
+    assert (await get(client, alone, one))["transfer_can_change"] is False

@@ -193,11 +193,24 @@ def _lending_stops(row: dict) -> dict:
     return {**row, "stops": {address: row["stopped_at"]}} if address else row
 
 
+def _check_transfers(rows: list[dict]) -> None:
+    """A transfer between currencies is two entries in two currencies; half of one could never be
+    changed again."""
+    halves: dict[str, list[str]] = {}
+    for row in rows:
+        if row.get("transfer_id"):
+            halves.setdefault(str(row["transfer_id"]), []).append(str(row.get("currency")))
+    if any(len(c) != 2 or c[0] == c[1] for c in halves.values()):
+        raise RestoreError("a transfer between currencies in this file is missing one of its sides")
+
+
 async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
         raise RestoreError("this is not a WorthWise backup file")
     if not await is_empty(ctx):
         raise RestoreError("restore only works into a new, empty organization")
+
+    _check_transfers(data["tables"].get("transaction") or [])
 
     # the chart of accounts a new organization starts with is replaced by the backup's
     vis = _table("account_project_visibility")

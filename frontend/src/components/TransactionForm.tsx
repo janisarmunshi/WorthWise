@@ -73,6 +73,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const [kind, setKind] = useState<'entry' | 'transfer'>('entry')
   const [repeated, setRepeated] = useState<string | null>(null)
   // set while money is moving between two currencies: that has its own form
+  const [carried, setCarried] = useState<File | null>(null)
   const [exchange, setExchange] = useState<CurrencyTransferState | null>(null)
 
   const payees = useQuery({ queryKey: k('payees'), queryFn: wwApi.listPayees })
@@ -209,11 +210,20 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       <CurrencyTransferForm
         mode="new"
         initial={exchange}
+        initialFile={file}
         projects={projects}
         accounts={accounts}
-        onCancel={() => setExchange(null)}
+        onCancel={(typed, receipt) => {
+          // keep what still fits an entry in one currency
+          setExchange(null)
+          setFile(receipt)
+          setCarried(receipt)
+          set({ date: typed.date, description: typed.description, notes: typed.notes, payee_id: typed.payee_id, reference_no: typed.reference_no })
+          setTransferAmount(typed.sent.amount)
+        }}
         onSaved={(t, warning) => {
           setExchange(null)
+          setFile(null)
           setKind('entry')
           setF(emptyForm(f.project_id, f.currency))
           onSaved(t, warning)
@@ -419,6 +429,8 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         <label className="flex items-center gap-2">
           Attachment
           <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-xs" />
+          {/* a receipt carried back from the two-currency form: the box itself cannot show it */}
+          {file && carried === file && <span className="truncate">{file.name}</span>}
         </label>
       </div>
 

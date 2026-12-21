@@ -4,6 +4,8 @@
 * ``account.system_key``: names an account the app itself posts to (one per household and key).
 
 Both are empty for everything that exists. Downgrade drops them; the entries stay, unlinked.
+Upgrading again does not bring the links back, so save both columns before a downgrade if any
+transfer has been entered.
 
 Revision ID: 0030_currency_transfer
 Revises: 0029_deposits

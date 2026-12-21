@@ -125,7 +125,7 @@ export function SendingMoneyHome() {
       <ul>
         <li>Make the house its own project, and invite the person at home to that project only. Your salary and savings stay out of their sight.</li>
         <li>Give each stage its own expense category, so a report shows what each one has cost so far.</li>
-        <li>Record each transfer once: what left your account in pounds, the fee, and what arrived in cedis. The person at home sees the cedis, not your pounds or your bank. Your total shows in the currency you think in.</li>
+        <li>Record each transfer once: what left your account in pounds, the fee, and what arrived in cedis. If you send into the house project, the person at home sees the cedis that arrived, not the pounds you sent or your bank balance. Your total shows in the currency you think in.</li>
         <li>Attach the photo of the receipt to the entry, so it is not lost in a chat.</li>
       </ul>
       <p>

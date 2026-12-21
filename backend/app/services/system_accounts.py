@@ -15,9 +15,8 @@ from app.db.seed import COA_ADDONS
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance
 from app.services.account_codes import next_child_code, next_top_level_code
-from app.services.headings import CURRENCY_EXCHANGE, heading_ids
+from app.services.headings import CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS, heading_ids
 
-EXCHANGE_GAIN_LOSS = "exchange_gain_loss"
 CURRENCY_EXCHANGE_NAME = "Currency exchange"
 EXCHANGE_GAIN_LOSS_NAME = "Exchange loss and gain"
 
@@ -101,6 +100,9 @@ async def ensure_exchange_gain_loss(db: AsyncSession, household_id: uuid.UUID) -
     """The expense account transfer fees go to: the household's own if it has one by that name."""
     found = await _locked_lookup(db, household_id, EXCHANGE_GAIN_LOSS)
     if found is not None:
+        if not found.is_active:  # in use again, so it must be back in the account list
+            found.is_active = True
+            await db.flush()
         return found
     named = (
         (

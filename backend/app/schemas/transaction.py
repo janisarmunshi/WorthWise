@@ -172,6 +172,8 @@ class TransactionRead(ORMModel):
     # half of a transfer between currencies; the other half's id only if the reader may open it
     is_transfer: bool = False
     transfer_other_id: uuid.UUID | None = None
+    # whether the reader may void, reverse or correct it: that takes rights on both projects
+    transfer_can_change: bool = False
     attachment_name: str | None = None
     has_attachment: bool = False
     lines: list[TransactionLineRead]
@@ -185,7 +187,7 @@ class TransactionRead(ORMModel):
         payee_name: str | None = None,
         replaced_by_id: uuid.UUID | None = None,
         reversed_by_id: uuid.UUID | None = None,
-        transfer_other_id: uuid.UUID | None = None,
+        transfer_other: tuple[uuid.UUID, bool] | None = None,
     ) -> TransactionRead:
         return cls(
             id=txn.id,
@@ -209,7 +211,8 @@ class TransactionRead(ORMModel):
             is_opening=txn.is_opening,
             recurring_entry_id=txn.recurring_entry_id,
             is_transfer=txn.transfer_id is not None,
-            transfer_other_id=transfer_other_id,
+            transfer_other_id=transfer_other[0] if transfer_other else None,
+            transfer_can_change=bool(transfer_other and transfer_other[1]),
             attachment_name=txn.attachment_name,
             has_attachment=bool(txn.attachment_url),
             lines=[

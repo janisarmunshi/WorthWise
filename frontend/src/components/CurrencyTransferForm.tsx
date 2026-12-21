@@ -18,20 +18,22 @@ const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 interface Props {
   mode: 'new' | 'correct'
   initial: CurrencyTransferState
+  /** A receipt already chosen in the ordinary form. */
+  initialFile?: File | null
   /** Either half of the transfer being corrected. */
   txnId?: string
   projects: Project[]
   accounts: Account[]
   onSaved: (t: Transaction, warning?: string) => void
-  onCancel: () => void
+  onCancel: (typed: CurrencyTransferState, file: File | null) => void
 }
 
 /** Money that leaves in one currency and arrives in another: one form, saved as two linked entries. */
-export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts, onSaved, onCancel }: Props) {
+export function CurrencyTransferForm({ mode, initial, initialFile = null, txnId, projects, accounts, onSaved, onCancel }: Props) {
   const qc = useQueryClient()
   const k = useOrgKey()
   const [s, setS] = useState(initial)
-  const [file, setFile] = useState<File | null>(null)
+  const [file, setFile] = useState<File | null>(initialFile)
   const [error, setError] = useState<string | null>(null)
   const set = (patch: Partial<CurrencyTransferState>) => setS((x) => ({ ...x, ...patch }))
   const setSide = (side: 'sent' | 'arrived', patch: Partial<TransferSideState>) => setS((x) => ({ ...x, [side]: { ...x[side], ...patch } }))
@@ -72,7 +74,7 @@ export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts,
   const canSubmit = problem === null && !save.isPending
   const submit = () => { if (canSubmit) { setError(null); save.mutate() } }
   // wait for the day's rate rather than first saying there is none
-  const summary = day.isLoading ? null : rateSummary(s, day.data ?? null)
+  const summary = day.isLoading || day.isError ? null : rateSummary(s, day.data ?? null)
   const nameOf = (id: string) => projects.find((p) => p.id === id)?.name ?? 'the other project'
 
   const side = (key: 'sent' | 'arrived') => {
@@ -132,7 +134,7 @@ export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts,
       <p className="text-xs text-slate-500 mt-1 mb-3">
         {mode === 'correct'
           ? 'Saving voids both sides of the original transfer and posts this one in its place.'
-          : 'Type what left one account and what arrived in the other. Both sides are saved together.'}
+          : 'Type what left one account and what arrived in the other. Both sides are saved together, and always as posted.'}
       </p>
       <div className="flex flex-wrap gap-2 mb-2">
         <input type="date" aria-label="Date" value={s.date} onChange={(e) => set({ date: e.target.value })} className={field} />
@@ -155,7 +157,7 @@ export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts,
         {summary && <p className="text-slate-600">{summary}</p>}
       </div>
 
-      <details className="mt-3" open={!!(s.payee_id || s.reference_no || s.notes) || undefined}>
+      <details className="mt-3" open={!!(initial.payee_id || initial.reference_no || initial.notes || initialFile) || undefined}>
         <summary className="text-xs text-slate-600 cursor-pointer">Payee, reference, notes and receipt (kept with the money that left)</summary>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <select aria-label="Payee" value={s.payee_id} onChange={(e) => set({ payee_id: e.target.value })} className={field}>
@@ -167,6 +169,7 @@ export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts,
           <label className="text-xs text-slate-600 sm:col-span-2 flex items-center gap-2">
             Attachment
             <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-xs min-w-0" />
+            {file && file === initialFile && <span className="truncate">{file.name}</span>}
           </label>
         </div>
       </details>
@@ -174,7 +177,7 @@ export function CurrencyTransferForm({ mode, initial, txnId, projects, accounts,
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-slate-500" role="status">{problem ?? ''}</p>
         <div className="flex items-center gap-2 ml-auto">
-          <button type="button" onClick={onCancel} className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">{mode === 'new' ? 'Back' : 'Cancel'}</button>
+          <button type="button" onClick={() => onCancel(s, file)} className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">{mode === 'new' ? 'Back' : 'Cancel'}</button>
           <button type="submit" disabled={!canSubmit} title="Ctrl+Enter" className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg">
             {save.isPending ? 'Saving…' : mode === 'correct' ? 'Post correction' : 'Save transfer'}
           </button>

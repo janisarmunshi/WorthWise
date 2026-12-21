@@ -19,7 +19,12 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import RequestContext
 from app.models.account import Account
-from app.models.enums import AccountType, EntryDirection, TransactionStatus
+from app.models.enums import (
+    AccountType,
+    EntryDirection,
+    ProjectAccessLevel,
+    TransactionStatus,
+)
 from app.models.project import Project
 from app.models.transaction import Transaction
 from app.schemas.transaction import CurrencyTransferCreate, TransactionLineInput, TransferSide
@@ -50,20 +55,27 @@ HOLDS_MONEY = frozenset({AccountType.asset, AccountType.liability})
 DR, CR = EntryDirection.debit, EntryDirection.credit
 
 
-async def _load_other_half(ctx: RequestContext, txn: Transaction) -> Transaction | None:
-    return (
+async def _lock_other_half(ctx: RequestContext, txn: Transaction) -> Transaction | None:
+    """The other half, with both held until commit and ``txn`` itself read again.
+
+    Two people changing the transfer from opposite sides take turns (always locking in id order, so
+    they cannot block each other), and the second sees what the first did.
+    """
+    pair = (
+        Transaction.household_id == ctx.household_id,
+        Transaction.transfer_id == txn.transfer_id,
+        Transaction.deleted_at.is_(None),
+    )
+    await ctx.db.execute(select(Transaction.id).where(*pair).order_by(Transaction.id).with_for_update())
+    halves = (
         await ctx.db.execute(
             select(Transaction)
-            .where(
-                Transaction.household_id == ctx.household_id,
-                Transaction.transfer_id == txn.transfer_id,
-                Transaction.id != txn.id,
-                Transaction.deleted_at.is_(None),
-            )
+            .where(*pair)
             .options(selectinload(Transaction.lines))
             .execution_options(populate_existing=True)
         )
-    ).scalar_one_or_none()
+    ).scalars().all()
+    return next((t for t in halves if t.id != txn.id), None)
 
 
 async def other_half_to_change(ctx: RequestContext, txn: Transaction) -> Transaction | None:
@@ -71,7 +83,7 @@ async def other_half_to_change(ctx: RequestContext, txn: Transaction) -> Transac
     it. Never None for a half on its own: that would change one side and leave the other."""
     if txn.transfer_id is None:
         return None
-    other = await _load_other_half(ctx, txn)
+    other = await _lock_other_half(ctx, txn)
     if other is not None:
         try:
             await ctx.require_entry_rights(other.project_id, [ln.account_id for ln in other.lines])
@@ -83,8 +95,9 @@ async def other_half_to_change(ctx: RequestContext, txn: Transaction) -> Transac
 
 async def visible_others(
     ctx: RequestContext, txns: list[Transaction]
-) -> dict[uuid.UUID, uuid.UUID]:
-    """Entry id -> the other half's id, only where the caller can open the other half's project."""
+) -> dict[uuid.UUID, tuple[uuid.UUID, bool]]:
+    """Entry id -> the other half's id and whether the caller may change the pair, only where the
+    caller can open the other half's project."""
     shared = {t.transfer_id for t in txns if t.transfer_id is not None}
     if not shared:
         return {}
@@ -97,15 +110,21 @@ async def visible_others(
             )
         )
     ).all()
-    halves: dict[uuid.UUID, list[uuid.UUID]] = {}
+    halves: dict[uuid.UUID, dict[uuid.UUID, uuid.UUID]] = {}
     for transfer, txn_id, project in rows:
         if ctx.can_access_project(project):
-            halves.setdefault(transfer, []).append(txn_id)
+            halves.setdefault(transfer, {})[txn_id] = project
+
+    def may_change(*projects: uuid.UUID) -> bool:
+        return ctx.has_permission("transaction.create") and all(
+            ctx.can_access_project(p, ProjectAccessLevel.editor) for p in projects
+        )
+
     return {
-        t.id: other
+        t.id: (other, may_change(t.project_id, project))
         for t in txns
         if t.transfer_id is not None
-        for other in halves.get(t.transfer_id, [])
+        for other, project in halves.get(t.transfer_id, {}).items()
         if other != t.id
     }
 
@@ -252,11 +271,20 @@ async def replace(
     if not sending:
         old = (old[1], old[0])
     new = await _build(ctx, body)
-    for before, after in zip(old, new, strict=True):
+    # A transfer entered the wrong way round: each old half is replaced by the new one in its own
+    # project, so nothing of one project's entry (its receipt, its id) moves into the other.
+    straight = sum(a.project_id == b.project_id for a, b in zip(old, new, strict=True))
+    crossed = sum(a.project_id == b.project_id for a, b in zip(old, reversed(new), strict=True))
+    turned = crossed > straight
+    pairs = list(zip(old, reversed(new) if turned else new, strict=True))
+    for i, (before, after) in enumerate(pairs):
         after.replaces_id = before.id
-        att.copy_attachment_fields(before, after)
+        moved = before.project_id != after.project_id
+        # moved on purpose to a third project: the receipt goes along, as in an ordinary correction
+        if not moved or (not turned and after.project_id != old[1 - i].project_id):
+            att.copy_attachment_fields(before, after)
     await ctx.db.flush()
-    for before, after in zip(old, new, strict=True):
+    for before, after in pairs:
         await record(
             ctx,
             action="txn.correct",

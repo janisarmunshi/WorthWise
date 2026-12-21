@@ -225,6 +225,8 @@ export interface Transaction {
   is_transfer?: boolean
   /** The other half; null when its project is not open to this person. */
   transfer_other_id?: string | null
+  /** Whether this person may void, reverse or correct it: that takes rights on both projects. */
+  transfer_can_change?: boolean
   attachment_name: string | null
   has_attachment: boolean
   lines: TxnLine[]
