@@ -16,6 +16,7 @@ from app.models.payee import Payee
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import TransactionLineInput
+from app.services.account_visibility import assert_visible_accounts
 from app.services.hidden_amounts import LineKey, seal
 from app.services.ledger import (
     QUANT,
@@ -251,7 +252,9 @@ async def stamp_project_rate(
 
 
 async def assert_account_currencies(ctx: RequestContext, account_ids, currency: str) -> None:
-    """422 when a line is on an account that holds a different, fixed currency."""
+    """422 when a line is on an account that holds a different, fixed currency; 400 on one the
+    caller may not know about."""
+    await assert_visible_accounts(ctx, account_ids)
     wrong = (
         await ctx.db.execute(
             select(Account)

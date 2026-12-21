@@ -8,7 +8,9 @@ import { formatMoney } from '@/lib/money'
 import { errorText } from '@/lib/errors'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { RepeatPanel } from '@/components/RepeatPanel'
+import { CurrencyTransferForm } from '@/components/CurrencyTransferForm'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
+import { changesCurrency, newCurrencyTransfer, type CurrencyTransferState } from '@/lib/currencyTransfer'
 import {
   clearSecondary, emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
   secondaryAllowed, secondaryAtRisk, secondaryInvalid, sendableForm, secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
@@ -70,6 +72,9 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const [repeating, setRepeating] = useState(false)
   const [kind, setKind] = useState<'entry' | 'transfer'>('entry')
   const [repeated, setRepeated] = useState<string | null>(null)
+  // set while money is moving between two currencies: that has its own form
+  const [carried, setCarried] = useState<File | null>(null)
+  const [exchange, setExchange] = useState<CurrencyTransferState | null>(null)
 
   const payees = useQuery({ queryKey: k('payees'), queryFn: wwApi.listPayees })
   const templates = useQuery({ queryKey: k('templates'), queryFn: wwApi.listTemplates })
@@ -179,13 +184,18 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
       return { ...s, lines: [{ ...emptyRow('debit'), account_id: d?.account_id ?? '', primary }, { ...emptyRow('credit'), account_id: c?.account_id ?? '', primary }] }
     })
   }
-  const pickTransfer = (side: 'from' | 'to', id: string) =>
+  const startExchange = (fromId: string, toId: string) =>
+    setExchange(newCurrencyTransfer(accounts, { ...f, fromId, toId, amount: transferIn.amount }))
+  const pickTransfer = (side: 'from' | 'to', id: string) => {
+    const [fromId, toId] = side === 'from' ? [id, transferIn.toId] : [transferIn.fromId, id]
+    if (changesCurrency(accounts, fromId, toId)) return startExchange(fromId, toId)
     setF((s) => {
       const lines = s.lines.map((r) => (r.direction === (side === 'to' ? 'debit' : 'credit') ? { ...r, account_id: id } : r))
       const to = lines.find((r) => r.direction === 'debit')?.account_id ?? ''
       const from = lines.find((r) => r.direction === 'credit')?.account_id ?? ''
       return { ...s, lines, currency: transferCurrency(accounts, from, to) ?? s.currency }
     })
+  }
   const setTransferAmount = (primary: string) => setF((s) => ({ ...s, lines: s.lines.map((r) => ({ ...r, primary, auto: false, secondary: '', autoSecondary: false })) }))
 
   const wantPosted = mode === 'correct' || f.status === 'posted'
@@ -193,6 +203,33 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
   const projectCurrency = projects.find((p) => p.id === f.project_id)?.base_currency ?? ''
   const submit = () => {
     if (canSubmit) save.mutate(wantPosted ? 'posted' : 'draft')
+  }
+
+  if (exchange) {
+    return (
+      <CurrencyTransferForm
+        mode="new"
+        initial={exchange}
+        initialFile={file}
+        projects={projects}
+        accounts={accounts}
+        onCancel={(typed, receipt) => {
+          // keep what still fits an entry in one currency
+          setExchange(null)
+          setFile(receipt)
+          setCarried(receipt)
+          set({ date: typed.date, description: typed.description, notes: typed.notes, payee_id: typed.payee_id, reference_no: typed.reference_no })
+          setTransferAmount(typed.sent.amount)
+        }}
+        onSaved={(t, warning) => {
+          setExchange(null)
+          setFile(null)
+          setKind('entry')
+          setF(emptyForm(f.project_id, f.currency))
+          onSaved(t, warning)
+        }}
+      />
+    )
   }
 
   const title = mode === 'new' ? 'New transaction' : mode === 'edit' ? 'Edit draft' : 'Correct transaction'
@@ -311,19 +348,20 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-14 text-xs text-slate-600">From</span>
             <div className="flex-1 min-w-[12rem]">
-              <AccountPicker value={transferIn.fromId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('from', id)} onEnter={focusNext} />
+              <AccountPicker label="From account" value={transferIn.fromId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('from', id)} onEnter={focusNext} />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-14 text-xs text-slate-600">To</span>
             <div className="flex-1 min-w-[12rem]">
-              <AccountPicker value={transferIn.toId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('to', id)} onEnter={focusNext} />
+              <AccountPicker label="To account" value={transferIn.toId} accounts={transferAccounts(accounts)} onChange={(id) => pickTransfer('to', id)} onEnter={focusNext} />
             </div>
           </div>
           <label className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-14 text-xs text-slate-600">Amount</span>
             <input aria-label="Transfer amount" value={transferIn.amount} inputMode="decimal" onKeyDown={enterAsTab} onFocus={(e) => e.target.select()} onChange={(e) => setTransferAmount(e.target.value)} placeholder="amount" className={`${field} w-40 text-right`} />
           </label>
+          <button type="button" onClick={() => startExchange(transferIn.fromId, transferIn.toId)} className="text-xs text-emerald-700 hover:underline">It arrives in another currency</button>
           {transferIssue && (transferIn.fromId || transferIn.toId) && <p className="text-xs text-slate-500" role="status">{transferIssue}</p>}
         </div>
       ) : (
@@ -342,7 +380,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           // on a phone the account takes its own row and the figures wrap beneath it
           <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-1.5 items-center pb-2 sm:pb-0 border-b border-slate-100 sm:border-0 last:border-0">
             <div className="basis-full sm:basis-auto sm:flex-1 min-w-0">
-              <AccountPicker value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
+              <AccountPicker label={`Account, line ${i + 1}`} value={r.account_id} accounts={accounts} onChange={(id) => setRow(i, { account_id: id })} onEnter={focusNext} />
             </div>
             <select aria-label={`Debit or credit, line ${i + 1}`} value={r.direction} onKeyDown={enterAsTab} onChange={(e) => setDirection(r.key, e.target.value as 'debit' | 'credit')} className={`${cell} w-12`}>
               <option value="debit">Dr</option>
@@ -391,6 +429,8 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         <label className="flex items-center gap-2">
           Attachment
           <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-xs" />
+          {/* a receipt carried back from the two-currency form: the box itself cannot show it */}
+          {file && carried === file && <span className="truncate">{file.name}</span>}
         </label>
       </div>
 

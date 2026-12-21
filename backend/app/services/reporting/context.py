@@ -17,6 +17,7 @@ from app.models.enums import AccountType
 from app.models.project import Project
 from app.models.transaction import Transaction
 from app.schemas.report import MissingRate, ReportColumn
+from app.services.account_visibility import hidden_account_ids
 from app.services.balances import BalanceView
 from app.services.currencies import assert_known_currency, household_settings, NO_ORG_CURRENCY
 from app.services.rates import load_rate_book
@@ -288,11 +289,14 @@ async def build_context(
     full = view.full_amount_project_ids
     restricted = full is not None and any(p.id not in full for p in projects)
 
-    accounts = list(
-        (await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id)))
-        .scalars()
-        .all()
-    )
+    hidden = await hidden_account_ids(ctx)  # no entry in this report uses them
+    accounts = [
+        a
+        for a in (
+            await ctx.db.execute(select(Account).where(Account.household_id == ctx.household_id))
+        ).scalars()
+        if a.id not in hidden
+    ]
     settings = await household_settings(ctx.db, ctx.household_id)
     book = await load_rate_book(ctx.db, ctx.household_id)
 

@@ -3,6 +3,8 @@ import type { Account } from '@/lib/api'
 import { enterAction, filterAccounts, listPlacement, postingAccounts } from '@/lib/accounts'
 
 interface Props {
+  /** What this box is for, read out by screen readers. */
+  label: string
   value: string
   onChange: (id: string) => void
   accounts: Account[]
@@ -14,7 +16,7 @@ interface Props {
 }
 
 /** Type-ahead over posting accounts (headings and inactive accounts are excluded unless asked). */
-export function AccountPicker({ value, onChange, accounts, placeholder = 'Account (code or name)', includeHeadings = false, onEnter }: Props) {
+export function AccountPicker({ label, value, onChange, accounts, placeholder = 'Account (code or name)', includeHeadings = false, onEnter }: Props) {
   const posting = useMemo(
     () => (includeHeadings ? accounts.filter((a) => a.is_active).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })) : postingAccounts(accounts)),
     [accounts, includeHeadings],
@@ -51,6 +53,7 @@ export function AccountPicker({ value, onChange, accounts, placeholder = 'Accoun
   return (
     <div ref={ref} className="relative">
       <input
+        aria-label={label}
         value={open ? query : selected ? `${selected.code} — ${selected.name}` : ''}
         placeholder={placeholder}
         onFocus={(e) => {

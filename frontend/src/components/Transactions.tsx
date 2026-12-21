@@ -6,10 +6,12 @@ import { cashAccountIds } from '@/lib/accounts'
 import { ProjectForm } from '@/components/Projects'
 import { AccountPicker } from '@/components/AccountPicker'
 import { TransactionForm, errorText } from '@/components/TransactionForm'
+import { CurrencyTransferForm } from '@/components/CurrencyTransferForm'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { OtherOrgsNotice } from '@/components/OtherOrgsNotice'
 import { wwApi, type Transaction, type TxnLine } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
+import { fromHalves, type CurrencyTransferState } from '@/lib/currencyTransfer'
 import { formFromTransaction, lineParts, type FormState } from '@/lib/txnForm'
 
 /** A line's three figures, for everyone: without access Secondary reads 0 and Total equals Primary. */
@@ -23,6 +25,7 @@ const PAGE = 50
 type View =
   | { kind: 'new'; initial?: FormState; nonce: number }
   | { kind: 'edit' | 'correct'; t: Transaction; initial: FormState; nonce: number }
+  | { kind: 'exchange'; mode: 'new' | 'correct'; t: Transaction; initial: CurrencyTransferState; nonce: number }
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 
@@ -94,9 +97,29 @@ export function Transactions() {
     enabled: !!projects.data?.length,
   })
 
+  /** A transfer between currencies is corrected and copied as a whole, from either of its halves. */
+  const openTransfer = async (kind: 'correct' | 'duplicate', t: Transaction, nonce: number) => {
+    if (!t.transfer_other_id) {
+      setNotice('This is one side of a transfer between currencies. Changing it takes access to both of its projects.')
+      return
+    }
+    try {
+      const [other, all] = await Promise.all([wwApi.getTransaction(t.transfer_other_id), qc.ensureQueryData({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })])
+      const initial = fromHalves(t, other, all, kind)
+      if (initial) setView({ kind: 'exchange', mode: kind === 'correct' ? 'correct' : 'new', t, initial, nonce })
+      else setNotice('Could not read this transfer.')
+    } catch (e) {
+      setNotice(errorText(e, 'Could not load the transfer.'))
+    }
+  }
+
   const openForm = (kind: 'edit' | 'correct' | 'duplicate', t: Transaction) => {
     setNotice(null)
     const nonce = Date.now()
+    if (t.is_transfer && kind !== 'edit') {
+      void openTransfer(kind, t, nonce)
+      return
+    }
     if (kind === 'duplicate') setView({ kind: 'new', initial: formFromTransaction(t, 'duplicate'), nonce })
     else if (kind === 'edit') setView({ kind, t, initial: { ...formFromTransaction(t, 'correct'), status: 'draft' }, nonce })
     else setView({ kind, t, initial: formFromTransaction(t, 'correct'), nonce })
@@ -145,7 +168,22 @@ export function Transactions() {
               onDuplicate={(t) => openForm('duplicate', t)}
             />
           )}
-          {canCreate ? (
+          {canCreate && view.kind === 'exchange' ? (
+            <CurrencyTransferForm
+              key={`exchange-${view.nonce}`}
+              mode={view.mode}
+              initial={view.initial}
+              txnId={view.t.id}
+              projects={projects.data}
+              accounts={entryAccounts}
+              onCancel={() => setView({ kind: 'new', nonce: Date.now() })}
+              onSaved={(t, warning) => {
+                setNotice(warning ?? null)
+                setSelected(t.id)
+                setView({ kind: 'new', nonce: Date.now() })
+              }}
+            />
+          ) : canCreate && view.kind !== 'exchange' ? (
             <TransactionForm
               key={`${view.kind}-${view.nonce}`}
               mode={view.kind}
@@ -175,7 +213,7 @@ export function Transactions() {
             <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); resetPage() }} title="To" className={field} />
             <div className="flex items-center gap-1">
               <div className="flex-1 min-w-0">
-                <AccountPicker value={accountId} accounts={accounts.data ?? []} includeHeadings placeholder="Any account" onChange={(id) => { setAccountId(id); resetPage() }} />
+                <AccountPicker label="Filter by account" value={accountId} accounts={accounts.data ?? []} includeHeadings placeholder="Any account" onChange={(id) => { setAccountId(id); resetPage() }} />
               </div>
               {accountId && <button onClick={() => { setAccountId(''); resetPage() }} className="text-xs text-slate-400 hover:text-slate-700">clear</button>}
             </div>
@@ -208,7 +246,7 @@ export function Transactions() {
                     <span className={`text-xs px-1.5 py-0.5 rounded ${t.status === 'posted' ? 'bg-emerald-50 text-emerald-700' : isVoid ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t.status}</span>
                   </div>
                   <div className="text-xs text-slate-500">
-                    {t.date}{t.payee_name ? ` · ${t.payee_name}` : ''}{t.reference_no ? ` · ref ${t.reference_no}` : ''}{t.recurring_entry_id ? ' · recurring' : ''}
+                    {t.date}{t.payee_name ? ` · ${t.payee_name}` : ''}{t.reference_no ? ` · ref ${t.reference_no}` : ''}{t.recurring_entry_id ? ' · recurring' : ''}{t.is_transfer ? ' · currency transfer' : ''}
                   </div>
                   {isVoid && t.void_reason && <div className="text-xs text-rose-700">Voided: {t.void_reason}</div>}
                   {t.lines.map((l) => (

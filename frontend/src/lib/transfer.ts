@@ -1,4 +1,5 @@
 import type { Account } from './api'
+import { changesCurrency } from './currencyTransfer'
 import { toUnits } from './txnForm'
 
 /** Accounts money can move between: postable asset and liability accounts (bank, cash, cards, loans, investments). */
@@ -25,11 +26,7 @@ export function transferProblem(t: TransferInput, accounts: Account[]): string |
   if (!t.fromId) return 'Choose the account the money leaves.'
   if (!t.toId) return 'Choose the account the money goes to.'
   if (t.fromId === t.toId) return 'The two accounts must differ.'
-  const from = accounts.find((a) => a.id === t.fromId)
-  const to = accounts.find((a) => a.id === t.toId)
-  if (from?.currency && to?.currency && from.currency !== to.currency) {
-    return `${from.name} holds only ${from.currency} and ${to.name} only ${to.currency}. A transfer between currencies is not supported yet: record the withdrawal and the deposit as two entries, each in its own account's currency.`
-  }
+  if (changesCurrency(accounts, t.fromId, t.toId)) return 'These accounts hold different currencies. Use a transfer between currencies.'
   if (toUnits(t.amount) <= 0n) return 'Enter the amount to move.'
   return null
 }

@@ -280,6 +280,12 @@ async def test_restricted_manager_rename_keeps_hidden_opening(env):
     acc = {x["code"]: x for x in (await client.get(f"{API}/accounts", headers=own)).json()}
     wallet = await _wallet(client, own, acc, opening_project_id=a)
     (entry,) = await _openings(client, own)
+    # used in B too, so the manager may know the account but not its opening entry
+    r = await client.post(f"{API}/transactions", headers=own, json={
+        "project_id": b, "date": "2026-03-05", "currency": "INR", "status": "draft",
+        "lines": [{"account_id": wallet["id"], "direction": "credit", "amount": "1"},
+                  {"account_id": acc["5300"]["id"], "direction": "debit", "amount": "1"}]})
+    assert r.status_code == 201, r.text
     assert (await client.get(f"{API}/me", headers=mgr)).status_code == 200
     r = await client.patch(
         f"{API}/members/mgr/access",

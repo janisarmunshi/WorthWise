@@ -200,7 +200,7 @@ export function nextDirection(rows: FormRow[]): 'debit' | 'credit' {
 }
 
 /** Units as an input value, without trailing zeros: 4000000n -> "400". */
-const plainAmount = (u: bigint) => unitsToString(u).replace(/\.?0+$/, '')
+export const plainAmount = (u: bigint) => unitsToString(u).replace(/\.?0+$/, '')
 
 /**
  * Template lines from form rows. Each stores only its primary part: a template never carries a

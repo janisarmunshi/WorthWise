@@ -83,6 +83,8 @@ export interface Account {
   is_active: boolean
   is_heading: boolean
   system_locked: boolean
+  /** An account the app itself posts to; `currency_exchange` takes no entries by hand. */
+  system_key?: string | null
   opening_balance: string
   /** In `balance_currency`; null when mixed currencies can't be converted. */
   current_balance: string | null
@@ -219,6 +221,12 @@ export interface Transaction {
   is_opening: boolean
   /** The recurring entry this was made from. */
   recurring_entry_id?: string | null
+  /** Half of a transfer between currencies. */
+  is_transfer?: boolean
+  /** The other half; null when its project is not open to this person. */
+  transfer_other_id?: string | null
+  /** Whether this person may void, reverse or correct it: that takes rights on both projects. */
+  transfer_can_change?: boolean
   attachment_name: string | null
   has_attachment: boolean
   lines: TxnLine[]
@@ -231,6 +239,27 @@ export interface TxnLineInput {
   split_percent?: number
   split_primary?: number | string
   memo?: string | null
+}
+export interface CurrencyTransferSide {
+  project_id: string
+  account_id: string
+  currency: string
+  amount: string
+}
+export interface CurrencyTransferBody {
+  date: string
+  description: string | null
+  notes: string | null
+  reference_no: string | null
+  payee_id: string | null
+  sent: CurrencyTransferSide
+  arrived: CurrencyTransferSide
+  /** On top of the amount sent, in the sending currency. */
+  fee: string
+}
+export interface CurrencyTransfer {
+  sent: Transaction
+  arrived: Transaction
 }
 export interface TxnBody {
   project_id: string
@@ -1083,6 +1112,19 @@ export const wwApi = {
     api.post<Transaction>(`/transactions/${id}/correct`, { ...body, status: 'posted' }).then((r) => r.data),
   reverseTransaction: (id: string, date: string | null) =>
     api.post<Transaction>(`/transactions/${id}/reverse`, { date }).then((r) => r.data),
+  createCurrencyTransfer: (body: CurrencyTransferBody) =>
+    api.post<CurrencyTransfer>('/currency-transfers', body).then((r) => r.data),
+  /** Voids both halves and posts the corrected transfer in one step; `id` is either half. */
+  correctCurrencyTransfer: (id: string, body: CurrencyTransferBody) =>
+    api.post<CurrencyTransfer>(`/transactions/${id}/correct-transfer`, body).then((r) => r.data),
+  /** What one unit of `from` was worth in `to` on a day; null when no rate is saved. */
+  dayRate: (from: string, to: string, date: string): Promise<number | null> =>
+    api.get<{ rate: string }>('/exchange-rates/convert', { params: { from, to, amount: 1, date } })
+      .then((r) => Number(r.data.rate))
+      .catch((e: { response?: { status?: number } }) => {
+        if (e.response?.status === 404) return null
+        throw e
+      }),
   transactionHistory: (id: string) =>
     api.get<TxnHistoryEntry[]>(`/transactions/${id}/history`).then((r) => r.data),
   uploadAttachment: (id: string, file: File) => {

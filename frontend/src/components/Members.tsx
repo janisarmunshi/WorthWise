@@ -200,6 +200,7 @@ function InviteForm({ projects, onSent }: { projects: { id: string; name: string
         </label>
       </div>
       {projects.length > 0 && !['admin'].includes(role) && (
+        <>
         <div className="flex flex-wrap gap-3">
           {projects.map((p) => (
             <label key={p.id} className="text-xs text-slate-600">{p.name}
@@ -211,6 +212,10 @@ function InviteForm({ projects, onSent }: { projects: { id: string; name: string
             </label>
           ))}
         </div>
+        <p className="text-xs text-slate-500">
+          Someone who can't open every project sees a bank, cash or card account only once it is used in a project they can open. Until then, neither its name nor its currency is shown to them. Spending and income categories are visible to everyone.
+        </p>
+        </>
       )}
       <label className="flex items-center gap-2 text-xs text-slate-600">
         <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />

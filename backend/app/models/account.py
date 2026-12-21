@@ -15,10 +15,12 @@ from sqlalchemy import (
     Boolean,
     Enum,
     ForeignKey,
+    Index,
     Numeric,
     String,
     UniqueConstraint,
     false,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -29,7 +31,16 @@ from app.models.enums import AccountType, NormalBalance
 
 class Account(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "account"
-    __table_args__ = (UniqueConstraint("household_id", "code"),)
+    __table_args__ = (
+        UniqueConstraint("household_id", "code"),
+        Index(
+            "uq_account_system_key",
+            "household_id",
+            "system_key",
+            unique=True,
+            postgresql_where=text("system_key IS NOT NULL"),
+        ),
+    )
 
     household_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -59,6 +70,8 @@ class Account(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     system_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Names an account the app itself posts to (services.system_accounts); NULL for the rest.
+    system_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
     # "Cash or bank" account. Its descendants count as cash too (cash flow statement).
     is_cash: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
