@@ -1,6 +1,7 @@
 import type { DepositCompounding, DepositIn, DepositInterestMode, DepositTermsUpdate, DepositUpcoming, HoldingKind } from './api'
 import type { Upcoming } from './dashboard'
 import { normalizeAmount, toUnits } from './txnForm'
+import { formatMoney } from './money'
 
 export const isDepositKind = (kind: HoldingKind): boolean => kind === 'fixed_deposit' || kind === 'recurring_deposit'
 
@@ -57,6 +58,13 @@ export function payAccountLabel(kind: HoldingKind, running: boolean, interestMod
 /** A new RD's instalments post on their own, so a recurring entry that already pays it would pay it twice. */
 export const rdPaidTwiceNote = (kind: HoldingKind): string | null =>
   kind === 'recurring_deposit' ? 'If a recurring entry already pays this RD, stop it under Recurring, or it will be paid twice.' : null
+
+/** What the bank's balance is compared with: the money paid in (cost), as the server does, not the units. */
+export const recordedInDeposit = (h: { units: string; cost: string }): string => h.cost
+
+/** On an RD, instalments paid but not yet recorded would otherwise be booked as interest. */
+export const rdBalanceNote = (kind: HoldingKind): string | null =>
+  kind === 'recurring_deposit' ? 'Record every instalment already paid as a Buy first: anything above what is recorded is booked as interest.' : null
 
 /** A deposit's units only repeat its amount (one unit is one unit of currency), so they are not shown. */
 export const showsUnits = (h: { deposit?: unknown | null }): boolean => !h.deposit
@@ -115,14 +123,16 @@ export interface LaterTerms {
   compounding: DepositCompounding
   interestMode: DepositInterestMode
   payAccountId: string
+  /** what the bank shows today, if it already added interest; empty to keep what is recorded */
+  balance: string
 }
 
 export const emptyLaterTerms = (): LaterTerms => ({
-  ref: '', rate: '', start: '', maturity: '', instalment: '', compounding: 'quarterly', interestMode: 'kept', payAccountId: '',
+  ref: '', rate: '', start: '', maturity: '', instalment: '', compounding: 'quarterly', interestMode: 'kept', payAccountId: '', balance: '',
 })
 
 /** The first thing wrong, in plain words; null when the details can be saved. */
-export function laterTermsProblem(kind: HoldingKind, t: LaterTerms, today: string): string | null {
+export function laterTermsProblem(kind: HoldingKind, t: LaterTerms, today: string, held = '0'): string | null {
   const rd = kind === 'recurring_deposit'
   if (toUnits(t.rate) <= 0n) return 'Enter the interest rate'
   if (!t.maturity || t.maturity <= today) return 'Choose a maturity date after today'
@@ -130,10 +140,19 @@ export function laterTermsProblem(kind: HoldingKind, t: LaterTerms, today: strin
   if (rd && toUnits(t.instalment) <= 0n) return 'Enter the monthly instalment'
   if (!t.payAccountId && rd) return 'Choose the account the instalments are paid from'
   if (!t.payAccountId && t.interestMode !== 'kept') return 'Choose the account the interest is paid to'
+  if (t.balance.trim() && normalizeAmount(t.balance) === null) return 'Enter the bank’s balance as an amount, or leave it empty'
+  if (t.balance.trim() && toUnits(t.balance) < toUnits(held)) return `The bank’s balance can’t be less than the ${formatMoney(held, null)} recorded`
   return null
 }
 
-export function toLaterTerms(kind: HoldingKind, t: LaterTerms): DepositTermsUpdate & { start_date?: string } {
+/** The interest the bank added before, recorded today when the details are saved; null when there is none. */
+export function interestSoFar(t: LaterTerms, held: string): string | null {
+  const extra = toUnits(t.balance) - toUnits(held)
+  if (!t.balance.trim() || extra <= 0n) return null
+  return (Number(extra) / 10000).toFixed(2)
+}
+
+export function toLaterTerms(kind: HoldingKind, t: LaterTerms): DepositTermsUpdate & { start_date?: string; balance_today?: string | null } {
   const rd = kind === 'recurring_deposit'
   return {
     deposit_ref: t.ref.trim() || null,
@@ -144,5 +163,6 @@ export function toLaterTerms(kind: HoldingKind, t: LaterTerms): DepositTermsUpda
     interest_mode: t.interestMode,
     ...(rd ? { instalment: normalizeAmount(t.instalment) } : {}),
     pay_account_id: t.payAccountId || null,
+    ...(t.balance.trim() ? { balance_today: normalizeAmount(t.balance) } : {}),
   }
 }

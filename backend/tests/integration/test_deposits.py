@@ -910,3 +910,56 @@ async def test_an_instalment_deleted_mid_run_does_not_stop_the_pass(env, monkeyp
         ctx = SimpleNamespace(db=Racing(), household_id=holding.household_id, can_access_project=lambda *a: True, sees_full_amounts=lambda *a: True)
         assert await post_due_instalments(ctx, date(2026, 2, 5)) == 0
         await s.rollback()
+
+
+# ---- interest the bank added before the deposit had its terms ----
+
+
+async def _old_fd(client, own, b, amount="50000"):
+    r = await client.post(f"{API}/holdings", json={"name": "Old FD", "kind": "fixed_deposit", "project_id": b["project"], "currency": "USD"}, headers=own)
+    h = r.json()
+    r = await client.post(f"{API}/holdings/{h['id']}/trades", json={"kind": "buy", "on": "2026-01-01", "units": amount, "amount": amount, "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 201, r.text
+    return h
+
+
+async def test_the_balance_the_bank_shows_books_the_interest_so_far(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _old_fd(client, own, b)
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 9, 1))
+    count = len(await _txns(client, own))
+    terms = {"rate": "7.2", "maturity_date": "2027-01-01", "start_date": "2026-01-01", "balance_today": "51800"}
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": terms}, headers=own)
+    assert r.status_code == 200, r.text
+    detail = await _books_agree(client, own, h)
+    assert D(detail["deposit"]["book_balance"]) == 51800 and D(detail["deposit"]["principal"]) == 50000
+    txns = await _txns(client, own)
+    assert len(txns) == count + 1
+    booked = next(t for t in txns if t["description"] == "Interest: Old FD")
+    assert booked["date"] == "2026-09-01" and booked["status"] == "posted"
+    income = {a["name"]: a for a in (await client.get(f"{API}/accounts", headers=own)).json()}["Dividends and interest"]
+    assert sorted((ln["direction"], D(ln["amount"]), ln["account_id"] == income["id"]) for ln in booked["lines"]) == [
+        ("credit", D("1800"), True), ("debit", D("1800"), False)]
+    # the schedule plans its next interest from the bank's balance: 51800 x 7.2% x 30/365
+    first = detail["events"][0]
+    assert (first["kind"], first["due_date"], D(first["expected"])) == ("interest", "2026-10-01", D("306.54"))
+
+
+async def test_the_balance_the_bank_shows_is_checked(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _old_fd(client, own, b)
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 9, 1))
+    count = len(await _txns(client, own))
+    base = {"rate": "7.2", "maturity_date": "2027-01-01"}
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": base | {"balance_today": "49000"}}, headers=own)
+    assert r.status_code == 422 and "less than" in r.json()["detail"], r.text
+    assert (await _detail(client, own, h))["deposit"] is None and len(await _txns(client, own)) == count
+    # the same as recorded: nothing to book
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": base | {"balance_today": "50000"}}, headers=own)
+    assert r.status_code == 200, r.text
+    assert len(await _txns(client, own)) == count
+    # only when the details are first added: afterwards interest is confirmed date by date
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"balance_today": "52000"}}, headers=own)
+    assert r.status_code == 422, r.text

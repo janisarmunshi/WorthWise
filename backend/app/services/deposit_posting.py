@@ -365,6 +365,8 @@ async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate,
         raise _422("only a recurring deposit has an instalment, and it can't be cleared")
     if "start_date" in sent:
         raise _422("the start date of a deposit with a schedule can't change")
+    if "balance_today" in sent:
+        raise _422("the bank's balance is given only when the details are first added; after that, confirm each interest date")
     if "pay_account_id" in sent and terms.pay_account_id is not None:
         await check_pay_account(ctx, terms.pay_account_id)
     for name in ("deposit_ref", "rate", "maturity_date", "compounding", "interest_mode", "instalment", "pay_account_id"):
@@ -382,7 +384,8 @@ async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate,
 
 
 async def add_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate, today: date) -> None:
-    """Give a plain deposit holding its terms: the schedule runs from today on what it already holds. Nothing is posted."""
+    """Give a plain deposit holding its terms: the schedule runs from today on what it already holds. Only interest the bank
+    already added (``balance_today`` above the book balance) is posted, as interest earned today."""
     h = await _lock(ctx, h)
     if h.rate is not None:
         raise _409("this deposit already has its terms")
@@ -409,6 +412,14 @@ async def add_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate, 
     state, book, principal = figures(await _trades(ctx, h))
     if state.units <= 0 or book <= 0:
         raise _422("this holding holds nothing yet; add the deposit as a new holding instead")
+    if terms.balance_today is not None and terms.balance_today < book:
+        raise _422(f"the bank's balance is less than the {money(book)} recorded for this deposit; check its entries first")
+    if terms.balance_today is not None and terms.balance_today > book:
+        # interest the bank added before WorthWise knew the terms, booked as if confirmed today
+        earned = terms.balance_today - book
+        txn = await _interest_entry(ctx, h, today, earned, Decimal(0), h.account_id)
+        await _trade(ctx, h, today, INTEREST, earned, txn)
+        book += earned
     h.deposit_ref, h.start_date, h.maturity_date, h.rate = terms.deposit_ref, start, terms.maturity_date, terms.rate
     h.compounding, h.interest_mode, h.instalment, h.pay_account_id = terms.compounding or "quarterly", mode, terms.instalment, terms.pay_account_id
     h.schedule_from = today
