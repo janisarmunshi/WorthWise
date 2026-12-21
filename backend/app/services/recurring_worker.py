@@ -21,7 +21,9 @@ from app.core.config import settings
 from app.models.household import Household
 from app.models.recurring_entry import RecurringEntry
 from app.models.user import AppUser
+from app.models.holding import DepositEvent, Holding
 from app.models.loan import Loan, LoanInstallment
+from app.services.deposit_posting import post_due_instalments
 from app.services.loans import post_due as post_due_installments
 from app.services.recurring import generate_due
 
@@ -60,6 +62,19 @@ async def run_once(today: date | None = None) -> int:
         ).all()
         for household_id, created_by, owner in loan_rows:
             households.setdefault(household_id, created_by or owner)
+        deposit_rows = (
+            await system.execute(
+                select(Holding.household_id, Holding.created_by, Household.owner_user_id)
+                .join(Household, Household.id == Holding.household_id)
+                .join(DepositEvent, DepositEvent.holding_id == Holding.id)
+                .where(
+                    Holding.closed_on.is_(None), DepositEvent.kind == "instalment", DepositEvent.status == "waiting",
+                    DepositEvent.due_date <= today, Household.is_active.is_(True),
+                )
+            )
+        ).all()
+        for household_id, created_by, owner in deposit_rows:
+            households.setdefault(household_id, created_by or owner)
         users = {
             u.id: u
             for u in (
@@ -85,6 +100,7 @@ async def run_once(today: date | None = None) -> int:
                     result = await generate_due(ctx, today)
                     made += result.created + result.drafted
                     made += await post_due_installments(ctx, today)
+                    made += await post_due_instalments(ctx, today)
         except Exception:  # noqa: BLE001 - one household must not stop the rest
             log.exception("recurring entries failed for household %s", household_id)
     return made

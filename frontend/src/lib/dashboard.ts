@@ -34,6 +34,10 @@ export interface Upcoming {
   currency: string
   mode: 'post' | 'draft'
   overdue: boolean
+  /** Why the last attempt to post it failed, when it did. */
+  error?: string
+  /** The amount is an estimate, shown with ≈. */
+  estimate?: boolean
 }
 
 const addDays = (day: string, n: number): string => {
@@ -191,3 +195,13 @@ export function projectValues(report: ReportData | undefined): { key: string; la
     .map((s) => ({ key: s.key, label: s.label, value: text(units(s.points[s.points.length - 1].net_worth)) }))
     .sort((a, b) => (units(b.value) > units(a.value) ? 1 : units(b.value) < units(a.value) ? -1 : 0))
 }
+
+/** Items that wait as drafts for you to enter the amount; deposit estimates are confirmed on the deposit instead. */
+/** The dashboard's "Coming up": anything overdue first, then the rest by date and name; the first `limit`. */
+export function comingUp(items: Upcoming[], limit = 8): Upcoming[] {
+  return [...items]
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
+    .slice(0, limit)
+}
+
+export const draftsToEnter = (items: Upcoming[]): number => items.filter((u) => u.mode === 'draft' && !u.estimate).length

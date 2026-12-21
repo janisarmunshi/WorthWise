@@ -12,11 +12,14 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Date, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+
+DEPOSIT_KINDS = ("fixed_deposit", "recurring_deposit")
 
 
 def _fk(table: str, *, ondelete: str, nullable: bool = False):
@@ -41,6 +44,23 @@ class Holding(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     nominee_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # where daily prices come from automatically ("amfi", "coingecko"), using ``symbol`` as the code
     price_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # deposits: what the bank pays and when. All empty for other holdings (and for a deposit kept the old way).
+    deposit_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    maturity_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # the schedule covers events after this date
+    schedule_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    rate: Mapped[Decimal | None] = mapped_column(Numeric(7, 3), nullable=True)
+    compounding: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    interest_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    instalment: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True)
+    pay_account_id: Mapped[uuid.UUID | None] = _fk("account", ondelete="SET NULL", nullable=True)
+    renewed_from_id: Mapped[uuid.UUID | None] = _fk("holding", ondelete="SET NULL", nullable=True)
+    closed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    @property
+    def is_deposit(self) -> bool:
+        return self.kind in DEPOSIT_KINDS and self.rate is not None
 
 
 class HoldingDocument(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -80,3 +100,22 @@ class HoldingPrice(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     price: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
     # "feed" when fetched automatically; empty when someone entered it
     source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+
+class DepositEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """One dated thing a deposit's schedule expects: an instalment, a round of interest, or the maturity."""
+
+    __tablename__ = "deposit_event"
+    __table_args__ = (Index("ix_deposit_event_holding_id_due_date", "holding_id", "due_date"),)
+
+    household_id: Mapped[uuid.UUID] = _fk("household", ondelete="CASCADE")
+    holding_id: Mapped[uuid.UUID] = _fk("holding", ondelete="CASCADE")
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)  # instalment | interest | maturity
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    expected: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="waiting", server_default="waiting")
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True)
+    tds: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True)
+    transaction_id: Mapped[uuid.UUID | None] = _fk("transaction", ondelete="SET NULL", nullable=True)
+    trade_id: Mapped[uuid.UUID | None] = _fk("holding_trade", ondelete="SET NULL", nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)

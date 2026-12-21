@@ -22,6 +22,7 @@ from app.core.config import settings
 from app.core.security import DEV_ROLE_PERMISSIONS
 from app.models.enums import MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember, MemberProjectAccess
+from app.models.holding import DepositEvent, Holding
 from app.models.lending import Lending
 from app.models.loan import Loan, LoanInstallment
 from app.models.project import Project
@@ -44,9 +45,11 @@ class Due:
     project_id: uuid.UUID
     project: str
     kind: str = "other"  # "lending" for money lent, which has its own visibility rule
+    estimate: bool = False  # the amount is a planned figure (deposit interest or maturity), shown with "≈"
 
 
 LENDING = "lending"
+HOLDING = "holding"
 
 
 def member_context(session, user: AppUser, member: HouseholdMember) -> RequestContext:
@@ -86,7 +89,7 @@ def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
     subject = f"Coming up in {org}: {len(items)} item{'s' if len(items) != 1 else ''} in the next {days} day{'s' if days != 1 else ''}"
     lines = []
     for d in sorted(items, key=lambda x: (x.day, x.title)):
-        money = f"{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
+        money = f"{'≈ ' if d.estimate else ''}{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
         lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {money}")
     body = (
         f"Here is what falls due in {org} over the next {days} day(s):\n\n" + "\n".join(lines)
@@ -139,6 +142,26 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
         else:
             continue
         items.append(Due(ln.due_on, title, left, ln.currency, ln.project_id, projects.get(ln.project_id, ""), LENDING))
+    # deposits: events waiting for the owner; an overdue interest or maturity stays on the list every day until it is confirmed
+    events = (
+        await s.execute(
+            select(DepositEvent, Holding)
+            .join(Holding, Holding.id == DepositEvent.holding_id)
+            .where(
+                Holding.household_id == household_id, Holding.closed_on.is_(None),
+                DepositEvent.status == "waiting", DepositEvent.due_date <= end,
+            )
+        )
+    ).all()
+    for e, h in events:
+        failed = e.kind == "instalment" and e.last_error is not None
+        if not h.is_deposit or (e.due_date < start and e.kind == "instalment" and not failed):
+            continue  # an overdue instalment posts on its own timer, unless the timer failed on it
+        label = {"interest": "interest to confirm", "maturity": "matures"}.get(e.kind, "RD instalment failed" if failed else "RD instalment")
+        title = f"{h.name}: {label}"
+        if e.due_date < start:
+            title += f", waiting since {fmt_short_date(e.due_date, start)}"
+        items.append(Due(e.due_date, title, e.expected, h.currency, h.project_id, projects.get(h.project_id, ""), HOLDING, estimate=e.kind != "instalment"))
     return items
 
 
@@ -187,9 +210,9 @@ async def run_reminders(now: datetime | None = None) -> int:
                     ).scalars()
                 )
                 items = [i for i in items if i.project_id in allowed]
-                # money lent: only what the member could open in the app (the API's _visible rule)
+                # money lent and deposits: only what the member could open in the app (the API's _visible rule)
                 ctx = member_context(s, user, member)
-                items = [i for i in items if i.kind != LENDING or ctx.sees_item_in(i.project_id)]
+                items = [i for i in items if i.kind not in (LENDING, HOLDING) or ctx.sees_item_in(i.project_id)]
             plan.append((member.household_id, user.id, user.email, org, today, items, days))
 
     for household_id, user_id, email, org, today, items, days in plan:
