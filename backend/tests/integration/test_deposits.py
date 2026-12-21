@@ -736,6 +736,50 @@ async def test_two_deposits_cannot_share_a_name(env, monkeypatch):
     assert len((await client.get(f"{API}/holdings", headers=own)).json()) == 1
 
 
+async def _plain(client, own, b, **over):
+    body = {"name": "SBI FD", "kind": "fixed_deposit", "project_id": b["project"], "currency": "USD"}
+    body.update(over)
+    return await client.post(f"{API}/holdings", json=body, headers=own)
+
+
+async def test_an_ordinary_holding_cannot_take_a_deposits_name(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b)
+    for kind in ("fixed_deposit", "mutual_fund"):
+        r = await _plain(client, own, b, kind=kind)
+        assert r.status_code == 422 and "different name" in r.json()["detail"], r.text
+    assert [x["id"] for x in (await client.get(f"{API}/holdings", headers=own)).json()] == [h["id"]]
+    assert await _balance(client, own, h["account_id"]) == 100000
+    # any other name is fine, and gets an account of its own
+    r = await _plain(client, own, b, name="SBI FD 2")
+    assert r.status_code == 201 and r.json()["account_id"] != h["account_id"], r.text
+
+
+async def test_ordinary_holdings_may_still_share_a_name(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    first, second = await _plain(client, own, b, kind="mutual_fund"), await _plain(client, own, b, kind="mutual_fund")
+    assert first.status_code == second.status_code == 201
+    assert first.json()["account_id"] == second.json()["account_id"]
+
+
+async def test_terms_cannot_be_added_to_a_holding_that_shares_its_account(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    first, second = (await _plain(client, own, b)).json(), (await _plain(client, own, b)).json()
+    assert first["account_id"] == second["account_id"]
+    r = await client.post(f"{API}/holdings/{first['id']}/trades", json={"kind": "buy", "on": "2026-01-01", "units": "50000", "amount": "50000", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 201, r.text
+    terms = {"deposit": {"rate": "7.2", "maturity_date": "2027-01-01", "start_date": "2026-01-01"}}
+    r = await client.patch(f"{API}/holdings/{first['id']}", json=terms, headers=own)
+    assert r.status_code == 422 and "another holding called SBI FD" in r.json()["detail"], r.text
+    # with the other one gone the account is its own again
+    assert (await client.delete(f"{API}/holdings/{second['id']}", headers=own)).status_code == 204
+    r = await client.patch(f"{API}/holdings/{first['id']}", json=terms, headers=own)
+    assert r.status_code == 200, r.text
+
+
 async def test_adding_terms_later_plans_from_today_on_the_balance(env, monkeypatch):
     client, _, _ = env
     own, _, b = await _setup(client, monkeypatch)
