@@ -203,12 +203,14 @@ async def create_holding(payload: HoldingIn, ctx: RequestContext = Depends(requi
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="investments need access to the full amounts of the project")
     currency = await assert_known_currency(ctx.db, payload.currency)
     account = await _account(ctx, payload.name, PARENT[payload.kind], AccountType.asset, NormalBalance.debit, currency=currency)
-    if payload.deposit is not None:
-        # a deposit's account holds exactly its book balance, so it can't share one with another holding
-        if (await ctx.db.execute(select(Holding.id).where(Holding.account_id == account.id))).first() is not None:
-            raise _422(f"a holding called {payload.name} already exists; give this deposit a different name")
-        if payload.deposit.pay_account_id is not None:
-            await check_pay_account(ctx, payload.deposit.pay_account_id)
+    # a deposit's account holds exactly its book balance, so a deposit and another holding can't share one
+    sharing = list((await ctx.db.execute(select(Holding).where(Holding.account_id == account.id))).scalars())
+    if payload.deposit is not None and sharing:
+        raise _422(f"a holding called {payload.name} already exists; give this deposit a different name")
+    if any(other.is_deposit for other in sharing):
+        raise _422(f"a deposit called {payload.name} already exists; give this holding a different name")
+    if payload.deposit is not None and payload.deposit.pay_account_id is not None:
+        await check_pay_account(ctx, payload.deposit.pay_account_id)
     h = Holding(household_id=ctx.household_id, project_id=project.id, account_id=account.id, name=payload.name, kind=payload.kind, currency=currency, symbol=payload.symbol, notes=payload.notes, created_by=ctx.user.id,
                 depreciation_rate=payload.depreciation_rate, nominee_name=payload.nominee_name, price_source=payload.price_source)
     _check_source(h)

@@ -9,7 +9,7 @@ describe('the /nominee address', () => {
   })
   it('still sends an emailed nominee link to the accept flow before any public page', () => {
     const app = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8')
-    const keep = app.indexOf("window.location.pathname === '/nominee' && keepNomineeToken(")
+    const keep = app.indexOf("isNomineeAddress(window.location.pathname) && keepNomineeToken(")
     const welcome = app.indexOf('if (hasNomineeToken()) return <NomineeWelcome />')
     const landing = app.indexOf('return <Landing audience=')
     expect(keep).toBeGreaterThan(-1)

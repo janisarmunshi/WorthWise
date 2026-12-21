@@ -113,7 +113,7 @@ export function NomineeBlock({ set }: { set: CountrySet }) {
             Name {set.nominee} as your nominee. She can see everything and change nothing, and only after she asks and
             the waiting period you chose runs out. If you&apos;re fine, you refuse.
           </p>
-          <a href="/nominee" className="landing-focus-light mt-7 inline-block rounded-[3px] bg-[#C9A227] px-5 py-3 font-semibold text-[#2B1D16] hover:bg-[#d9b443]">
+          <a href="/nominee/" className="landing-focus-light mt-7 inline-block rounded-[3px] bg-[#C9A227] px-5 py-3 font-semibold text-[#2B1D16] hover:bg-[#d9b443]">
             How nominee access works
           </a>
         </div>

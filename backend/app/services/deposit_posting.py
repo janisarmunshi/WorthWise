@@ -384,6 +384,9 @@ async def add_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate, 
     h = await _lock(ctx, h)
     if h.rate is not None:
         raise _409("this deposit already has its terms")
+    # a deposit's account holds exactly its book balance, so it can't share one with another holding
+    if (await ctx.db.execute(select(Holding.id).where(Holding.account_id == h.account_id, Holding.id != h.id))).first() is not None:
+        raise _422(f"another holding called {h.name} uses the same account; add this deposit as a new holding with a different name")
     if terms.rate is None or terms.maturity_date is None:
         raise _422("give the deposit's interest rate and maturity date")
     rd = h.kind == "recurring_deposit"
