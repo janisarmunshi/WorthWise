@@ -1,0 +1,42 @@
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import { SITE, articleHead, sitemapXml } from '@/components/landing/seo'
+import { resolvePublicPath } from '@/components/landing/audiences'
+import { sourceFrom } from '@/lib/signupSource'
+import { ARTICLES, articleHref } from '.'
+import { ArticlePage, ArticlesIndex } from './ArticlePages'
+import { LEFT, SENT, SPENT } from './SendingMoneyHome'
+
+describe('articles', () => {
+  it.each(ARTICLES)('$slug is ready to publish', (a) => {
+    expect(a.slug).toMatch(/^[a-z0-9-]+$/)
+    expect(a.title.length).toBeLessThanOrEqual(70)
+    expect(a.description.length).toBeLessThanOrEqual(160)
+    expect(existsSync(resolve(__dirname, `../../public/og/${a.slug}.png`))).toBe(true)
+    expect(sitemapXml()).toContain(`<loc>${SITE}${articleHref(a.slug)}</loc>`)
+    const data = JSON.parse(/ld\+json">(.*?)<\/script>/s.exec(articleHead(a))![1])
+    expect(data).toMatchObject({ '@type': 'Article', headline: a.heading, datePublished: a.published })
+    // the closing button opens a real public page, and tells us which article brought the visitor
+    const next = new URL(a.next.path, SITE)
+    expect(resolvePublicPath(next.pathname).audience).not.toBe('home')
+    expect(sourceFrom(next.search)).toMatch(/^article-/)
+    // no buttons: these pages have no script to answer them
+    const html = renderToStaticMarkup(createElement(ArticlePage, { article: a }))
+    expect(html).not.toContain('<button')
+    const words = html.replace(/<[^>]*>/g, ' ').split(/\s+/).length
+    expect(words).toBeGreaterThan(700)
+    expect(words).toBeLessThan(1400)
+  })
+  it('lists every article', () => {
+    const html = renderToStaticMarkup(createElement(ArticlesIndex))
+    for (const a of ARTICLES) expect(html).toContain(`href="${articleHref(a.slug)}"`)
+  })
+  it('uses example figures that add up', () => {
+    const total = (v: number[]) => v.reduce((x, y) => x + y, 0)
+    expect(total(SENT.map((r) => r.cedis)) - total(SPENT.map((r) => r.cedis))).toBe(LEFT)
+    expect([total(SENT.map((r) => r.pounds)), total(SENT.map((r) => r.cedis)), total(SPENT.map((r) => r.cedis))]).toEqual([4500, 87800, 78000]) // also on the preview picture
+  })
+})

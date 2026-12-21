@@ -9,7 +9,7 @@ const dist = join(root, 'dist')
 const out = join(root, 'node_modules', '.prerender')
 
 await build({ root, logLevel: 'warn', build: { ssr: 'src/prerender.tsx', outDir: out, emptyOutDir: true, copyPublicDir: false } })
-const { pages, robotsTxt, sitemapXml } = await import(pathToFileURL(join(out, 'prerender.js')).href)
+const { pages, articles, robotsTxt, sitemapXml } = await import(pathToFileURL(join(out, 'prerender.js')).href)
 
 const swap = (html, find, put) => {
   if (html.split(find).length !== 2) throw new Error(`expected exactly one ${find} in dist/index.html`)
@@ -19,14 +19,15 @@ let shell = readFileSync(join(dist, 'index.html'), 'utf8')
 const title = shell.match(/<title>.*?<\/title>/s)[0]
 const description = shell.match(/<meta name="description"[^>]*>/)[0]
 shell = swap(shell, description, '')
+const appScript = shell.match(/<script type="module"[^>]*><\/script>/)[0]
 
-for (const p of pages()) {
-  const html = swap(swap(shell, title, p.head), '<div id="root"></div>', `<div id="root">${p.body}</div>`)
+for (const p of [...pages(), ...articles()]) {
+  const html = swap(swap(swap(shell, title, p.head), '<div id="root"></div>', `<div id="root">${p.body}</div>`), appScript, p.app ? appScript : '')
   for (const [what, re] of [['h1', /<h1[ >]/g], ['title', /<title>/g], ['canonical', /rel="canonical"/g], ['description', /name="description"/g]]) {
     const n = (html.match(re) ?? []).length
     if (n !== 1) throw new Error(`${p.path}: ${n} ${what}, expected 1`)
   }
-  if (!existsSync(join(dist, 'og', `${p.audience}.png`))) throw new Error(`${p.path}: no preview picture`)
+  if (!existsSync(join(dist, 'og', `${p.picture}.png`))) throw new Error(`${p.path}: no preview picture`)
   const dir = join(dist, p.path)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'index.html'), html)

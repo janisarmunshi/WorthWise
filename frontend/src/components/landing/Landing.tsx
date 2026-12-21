@@ -182,6 +182,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
               {(Object.keys(AUDIENCES) as Audience[]).filter((a) => a !== audience).map((a) => (
                 <a key={a} href={publicHref(AUDIENCES[a].path)} className="landing-focus-light rounded text-[#EFE6D8] hover:underline">{AUDIENCES[a].label}</a>
               ))}
+              <a href="/articles/" className="landing-focus-light rounded text-[#EFE6D8] hover:underline">Articles</a>
             </p>
             <p>WorthWise is a MarketYantra product.</p>
             <p>Sign-in and access control are provided by authYantra, MarketYantra&apos;s identity and access management service.</p>

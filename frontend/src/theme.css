@@ -223,3 +223,22 @@ h1, h2, h3 { font-family: var(--font-heading); }
 @media (min-width: 768px) {
   .landing-step::before { left: 40px; right: -2.5rem; top: 19px; bottom: auto; width: auto; height: 2px; }
 }
+
+/* articles: text for reading, with tables ruled like a passbook page */
+.article-body { font-size: 1.125rem; line-height: 1.7; }
+.article-body > * + * { margin-top: 1.15em; }
+.article-body h2 { font-size: 1.55rem; line-height: 1.25; font-weight: 700; margin-top: 1.9em; }
+.article-body h2 + * { margin-top: 0.6em; }
+.article-body ul { list-style: disc; padding-left: 1.3em; }
+.article-body li + li { margin-top: 0.6em; }
+.article-body a { text-decoration: underline; text-decoration-color: #8A6A12; text-decoration-thickness: 2px; text-underline-offset: 3px; border-radius: 2px; }
+.article-body a:focus-visible { outline: 3px solid #8A6A12; outline-offset: 2px; }
+.article-body table { width: 100%; background: #F7F2EA; border-collapse: collapse; font-size: 1rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.article-body caption { text-align: left; font-weight: 600; padding-bottom: 0.6em; }
+.article-body :is(th, td) { padding: 0.65em 0.9em; text-align: right; border-bottom: 1px dashed #B8A88E; }
+.article-body :is(th, td):first-child { text-align: left; }
+.article-body th { font-weight: 600; border-bottom: 2px solid #2B1D16; }
+.article-body tfoot td { font-weight: 700; border-bottom: 0; }
+.article-body tfoot tr:first-child td { border-top: 2px solid #2B1D16; }
+.article-body blockquote { background: #F7F2EA; padding: 1.1em 1.3em; }
+.article-body .article-note { font-size: 0.95rem; color: #5E4A3C; }
