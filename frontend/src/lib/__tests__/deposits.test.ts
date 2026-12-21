@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { depositUpcoming, emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdPaidTwiceNote, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
+import { depositUpcoming, emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
 import type { DepositUpcoming } from '@/lib/api'
 
 const item = (over: Partial<DepositUpcoming> = {}): DepositUpcoming => ({
@@ -177,5 +177,16 @@ describe('the balance the bank shows today', () => {
     expect(interestSoFar(t(''), '50000')).toBeNull()
     expect(toLaterTerms('fixed_deposit', t('51,800'))).toMatchObject({ balance_today: '51800' })
     expect(toLaterTerms('fixed_deposit', t(''))).not.toHaveProperty('balance_today')
+  })
+})
+
+describe('the bank balance is compared with what was paid in, not with units', () => {
+  it('uses the cost, since a Buy of 1 unit for 50,000 holds 50,000', () => {
+    expect(recordedInDeposit({ units: '1', cost: '50000' })).toBe('50000')
+    expect(interestSoFar({ ...emptyLaterTerms(), balance: '51800' }, recordedInDeposit({ units: '51800', cost: '50000' }))).toBe('1800.00')
+  })
+  it('warns an RD that unrecorded instalments would count as interest', () => {
+    expect(rdBalanceNote('recurring_deposit')).toBe('Record every instalment already paid as a Buy first: anything above what is recorded is booked as interest.')
+    expect(rdBalanceNote('fixed_deposit')).toBeNull()
   })
 })

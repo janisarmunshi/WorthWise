@@ -59,6 +59,13 @@ export function payAccountLabel(kind: HoldingKind, running: boolean, interestMod
 export const rdPaidTwiceNote = (kind: HoldingKind): string | null =>
   kind === 'recurring_deposit' ? 'If a recurring entry already pays this RD, stop it under Recurring, or it will be paid twice.' : null
 
+/** What the bank's balance is compared with: the money paid in (cost), as the server does, not the units. */
+export const recordedInDeposit = (h: { units: string; cost: string }): string => h.cost
+
+/** On an RD, instalments paid but not yet recorded would otherwise be booked as interest. */
+export const rdBalanceNote = (kind: HoldingKind): string | null =>
+  kind === 'recurring_deposit' ? 'Record every instalment already paid as a Buy first: anything above what is recorded is booked as interest.' : null
+
 /** A deposit's units only repeat its amount (one unit is one unit of currency), so they are not shown. */
 export const showsUnits = (h: { deposit?: unknown | null }): boolean => !h.deposit
 
