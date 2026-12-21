@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { depositUpcoming, eventTitle, holdingValue, isDepositKind, payAccountLabel, rdPaidTwiceNote, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
+import { depositUpcoming, emptyLaterTerms, eventTitle, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdPaidTwiceNote, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
 import type { DepositUpcoming } from '@/lib/api'
 
 const item = (over: Partial<DepositUpcoming> = {}): DepositUpcoming => ({
@@ -133,5 +133,33 @@ describe('tdsProblem', () => {
     expect(tdsProblem('abc')).toBe('Enter TDS as an amount, or leave it empty')
     expect(tdsProblem('12x')).toBe('Enter TDS as an amount, or leave it empty')
     expect(tdsProblem('-5')).toBe('Enter TDS as an amount, or leave it empty')
+  })
+})
+
+describe('adding details to a deposit entered before deposits had them', () => {
+  const today = '2026-12-21'
+  const fd = (over: Partial<LaterTerms> = {}): LaterTerms => ({ ...emptyLaterTerms(), rate: '7.1', maturity: '2027-06-30', ...over })
+
+  it('asks only for what is missing, in plain words', () => {
+    expect(laterTermsProblem('fixed_deposit', fd({ rate: '' }), today)).toBe('Enter the interest rate')
+    expect(laterTermsProblem('fixed_deposit', fd({ rate: '0' }), today)).toBe('Enter the interest rate')
+    expect(laterTermsProblem('fixed_deposit', fd({ maturity: '' }), today)).toBe('Choose a maturity date after today')
+    expect(laterTermsProblem('fixed_deposit', fd({ maturity: today }), today)).toBe('Choose a maturity date after today')
+    expect(laterTermsProblem('fixed_deposit', fd({ start: '2026-12-22' }), today)).toBe('The start date can’t be after today')
+    expect(laterTermsProblem('fixed_deposit', fd(), today)).toBeNull()
+  })
+  it('needs an account when money will move: every RD, and an FD that pays out its interest', () => {
+    expect(laterTermsProblem('recurring_deposit', fd({ instalment: '' }), today)).toBe('Enter the monthly instalment')
+    expect(laterTermsProblem('recurring_deposit', fd({ instalment: '1000' }), today)).toBe('Choose the account the instalments are paid from')
+    expect(laterTermsProblem('recurring_deposit', fd({ instalment: '1000', payAccountId: 'a1' }), today)).toBeNull()
+    expect(laterTermsProblem('fixed_deposit', fd({ interestMode: 'paid_monthly' }), today)).toBe('Choose the account the interest is paid to')
+  })
+  it('sends only the terms its kind takes, and leaves the start date out when none is given', () => {
+    expect(toLaterTerms('fixed_deposit', fd({ ref: ' 0042 ', rate: ' 7.10', instalment: '500' }))).toEqual({
+      deposit_ref: '0042', rate: '7.10', maturity_date: '2027-06-30', compounding: 'quarterly', interest_mode: 'kept', pay_account_id: null,
+    })
+    expect(toLaterTerms('recurring_deposit', fd({ instalment: '1,000', start: '2026-01-05', payAccountId: 'a1' }))).toMatchObject({
+      start_date: '2026-01-05', instalment: '1000', pay_account_id: 'a1',
+    })
   })
 })
