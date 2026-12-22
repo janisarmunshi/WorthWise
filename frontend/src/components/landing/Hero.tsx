@@ -26,7 +26,7 @@ export function Hero({ page, set }: { page: AudiencePage; set: CountrySet }) {
             <button onClick={() => void startLogin()} className="landing-focus-light rounded-md border border-[#EFE6D8]/40 px-5 py-3 font-medium text-[#EFE6D8] hover:bg-[#EFE6D8]/10">Sign in</button>
           </div>
           <p className="mt-5 text-sm text-[#EFE6D8]/65">Free for ever, every feature. No ads, and your data is never sold.</p>
-          <p className="mt-2 text-sm text-[#EFE6D8]/65">A MarketYantra product. Sign-in secured by authYantra, MarketYantra&apos;s own identity service.</p>
+          <p className="mt-2 text-sm text-[#EFE6D8]/65">A MarketMantra product. Sign-in secured by authYantra, MarketMantra&apos;s own identity service.</p>
         </div>
         <div className="text-[#2B1D16]">
           {page.visual === 'access' ? <AccessCard set={set} /> : page.visual === 'server' ? <ServerCard /> : null}

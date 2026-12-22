@@ -42,7 +42,7 @@ export function PassbookHero({ set }: { set: CountrySet }) {
             </a>
           </div>
           <p className="mt-5 text-sm text-[#CDBFAA]">Free for ever, every feature. No ads. Your data is never sold.</p>
-          <p className="mt-2 text-sm text-[#CDBFAA]">A MarketYantra product. Sign-in secured by authYantra, MarketYantra&apos;s own identity service.</p>
+          <p className="mt-2 text-sm text-[#CDBFAA]">A MarketMantra product. Sign-in secured by authYantra, MarketMantra&apos;s own identity service.</p>
         </div>
 
         <div className="min-w-0">

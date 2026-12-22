@@ -26,7 +26,7 @@ function Shell({ children }: { children: ReactNode }) {
               <a key={a} href={publicHref(AUDIENCES[a].path)} className="landing-focus-light rounded text-[#EFE6D8] hover:underline">{AUDIENCES[a].label}</a>
             ))}
           </p>
-          <p>WorthWise is a MarketYantra product.</p>
+          <p>WorthWise is a MarketMantra product.</p>
         </div>
       </footer>
     </div>
