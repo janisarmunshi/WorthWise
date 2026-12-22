@@ -30,6 +30,7 @@ from app.api.v1 import (
     reports,
     rules,
     templates,
+    todos,
     transactions,
     vaults,
 )
@@ -62,3 +63,4 @@ api_router.include_router(fx.router)
 api_router.include_router(admin_stats.router)
 api_router.include_router(nominees.router)
 api_router.include_router(borrower.router)
+api_router.include_router(todos.router)

@@ -954,7 +954,59 @@ export interface VaultCreatePayload {
 }
 
 // ── Endpoints ────────────────────────────────────────────────────────────────
+export interface TodoFolder {
+  id: string
+  name: string
+  project_id: string | null
+  project_name: string | null
+  mine: boolean
+  can_add: boolean
+  can_manage: boolean
+  open_count: number
+  is_default: boolean
+}
+
+export interface Todo {
+  id: string
+  folder_id: string
+  title: string
+  notes: string | null
+  due_on: string | null
+  due_is_month: boolean
+  assignee_id: string | null
+  assignee_label: string | null
+  done_at: string | null
+  created_by: string
+  created_at: string
+  mine: boolean
+}
+
+export interface TodoInput {
+  title?: string
+  folder_id?: string
+  due_on?: string | null
+  due_is_month?: boolean
+  notes?: string | null
+  assignee_id?: string | null
+  done?: boolean
+}
+
 export const wwApi = {
+  todoFolders: () => api.get<TodoFolder[]>('/todo-folders').then((r) => r.data),
+  addTodoFolder: (body: { name: string; project_id?: string | null }) => api.post<TodoFolder>('/todo-folders', body).then((r) => r.data),
+  updateTodoFolder: (id: string, body: { name?: string; project_id?: string | null }) => api.patch<TodoFolder>(`/todo-folders/${id}`, body).then((r) => r.data),
+  sharePreview: (id: string, projectId: string) =>
+    api.get<{ count: number; message: string }>(`/todo-folders/${id}/share-preview`, { params: { project_id: projectId } }).then((r) => r.data),
+  deleteTodoFolder: (id: string, tasks?: 'move' | 'delete', to?: string) =>
+    api.delete(`/todo-folders/${id}`, { params: { tasks, to } }).then(() => undefined),
+  todoDefault: () => api.get<{ folder_id: string }>('/me/todo-default').then((r) => r.data),
+  setTodoDefault: (folderId: string) => api.put<{ folder_id: string }>('/me/todo-default', { folder_id: folderId }).then((r) => r.data),
+  todos: (folderId: string) => api.get<Todo[]>('/todos', { params: { folder_id: folderId } }).then((r) => r.data),
+  dueSoonTodos: (today: string) => api.get<Todo[]>('/todos', { params: { due_soon: true, today } }).then((r) => r.data),
+  addTodo: (body: TodoInput & { title: string }) => api.post<Todo>('/todos', body).then((r) => r.data),
+  updateTodo: (id: string, body: TodoInput) => api.patch<Todo>(`/todos/${id}`, body).then((r) => r.data),
+  deleteTodo: (id: string) => api.delete(`/todos/${id}`).then(() => undefined),
+  todoPeople: (folderId: string) => api.get<{ user_id: string; name: string }[]>(`/todo-folders/${folderId}/people`).then((r) => r.data),
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
   listNominees: () => api.get<NomineeRow[]>('/nominees').then((r) => r.data),

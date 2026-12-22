@@ -18,6 +18,7 @@ from app.models.goal import Goal
 from app.models.member_invite import MemberInviteAccess
 from app.models.nominee import Nominee, NomineeProject
 from app.models.reminder import ReminderPref
+from app.models.todo import Todo, TodoFolder, TodoPref
 from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.lending import Lending, LendingDocument, LendingEntry, LendingReminder
 from app.models.instrument import Instrument
@@ -62,6 +63,9 @@ __all__ = [
     "ReminderPref",
     "HoldingDocument",
     "DepositEvent",
+    "Todo",
+    "TodoFolder",
+    "TodoPref",
     "Lending",
     "LendingEntry",
     "LendingDocument",

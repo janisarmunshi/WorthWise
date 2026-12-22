@@ -34,7 +34,7 @@ LINES = "transaction_line"
 NOT_ADDING_UP = "a transaction line's amounts don't add up"
 # in the order they can be restored (each table only links to tables above it, or to itself)
 TABLES = [
-    "project", "account", "rule", "payee", "exchange_rate", "instrument", "budget", "category_budget",
+    "project", "todo_folder", "todo", "account", "rule", "payee", "exchange_rate", "instrument", "budget", "category_budget",
     "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
     "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "lending_entry",
     "lending_reminder",
@@ -66,6 +66,7 @@ async def dump(ctx: RequestContext) -> dict:
     hh = (await ctx.db.execute(select(Household).where(Household.id == ctx.household_id))).scalar_one()
     tables: dict[str, list[dict]] = {}
     ids: dict[str, set] = {}
+    live_projects: set = set()
     for name in TABLES:
         t = _table(name)
         if name in PARENT:
@@ -74,6 +75,12 @@ async def dump(ctx: RequestContext) -> dict:
         else:
             stmt = select(t).where(t.c.household_id == ctx.household_id)
         rows = [dict(r._mapping) for r in (await ctx.db.execute(stmt))]
+        if name == "project":
+            live_projects = {r["id"] for r in rows if r.get("deleted_at") is None}
+        elif name == "todo_folder":  # Only me folders never leave the server: the owner downloads this file
+            rows = [r for r in rows if r["project_id"] is not None and r["project_id"] in live_projects]
+        elif name == "todo":
+            rows = [r for r in rows if r["folder_id"] in ids.get("todo_folder", set())]
         if "id" in t.c:
             ids[name] = {r["id"] for r in rows}
         if name == LINES:
@@ -204,6 +211,16 @@ def _check_transfers(rows: list[dict]) -> None:
         raise RestoreError("a transfer between currencies in this file is missing one of its sides")
 
 
+def _free_folder_name(name: str, taken: set[str]) -> str:
+    """``name``, or ``name 2``, ``name 3``… when it is already taken (case ignored); remembers the choice."""
+    candidate, n = name, 2
+    while candidate.lower() in taken:
+        suffix = f" {n}"
+        candidate, n = name[: 60 - len(suffix)] + suffix, n + 1
+    taken.add(candidate.lower())
+    return candidate
+
+
 async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
         raise RestoreError("this is not a WorthWise backup file")
@@ -228,6 +245,13 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 tables_of.setdefault(name, set()).add(str(row["id"]))
 
     transfers: dict[str, str] = {}  # both halves of a transfer get the same new link
+    # every restored folder becomes the restoring person's, and one person's folder names are unique
+    tf = _table("todo_folder")
+    folder_names = {
+        n.lower() for n in (
+            await ctx.db.execute(select(tf.c.name).where(tf.c.household_id == ctx.household_id, tf.c.created_by == ctx.user.id))
+        ).scalars()
+    }
 
     counts: dict[str, int] = {}
     deferred: list[tuple[Any, str, str, str]] = []  # (table, column, new row id, new target id)
@@ -252,7 +276,10 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 elif col.foreign_keys:
                     target = next(iter(col.foreign_keys)).column.table.name
                     if target == PEOPLE:
-                        v = str(ctx.user.id) if v is not None else None
+                        if name == "todo" and col.name == "assignee_id":
+                            v = None  # the people it was for are not in the new organization
+                        else:
+                            v = str(ctx.user.id) if v is not None else None
                     elif v is not None:
                         mapped = idmap.get(str(v)) if str(v) in tables_of.get(target, set()) else None
                         if mapped is None:
@@ -268,6 +295,8 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 elif col.type.__class__.__name__ in ("JSON", "JSONB"):
                     v = _remap_json(v, idmap)
                 new[col.name] = _convert(col, v)
+            if not skip and name == "todo_folder":
+                new["name"] = _free_folder_name(new.get("name") or "Folder", folder_names)
             if not skip and name == LINES:
                 new.pop("hidden_enc", None)  # never taken from a file: sealed again below
                 new = _restored_line(ctx, new, row)
