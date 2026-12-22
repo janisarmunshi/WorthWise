@@ -33,3 +33,20 @@ class Payee(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         ForeignKey("rule.id", ondelete="SET NULL"),
         nullable=True,
     )
+
+
+class PayeeKnown(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """A payee used only in projects someone can't open, which they named themselves.
+
+    Naming it hands them the existing payee; from then on it answers like one they made, so trying
+    a name again can't tell them whether it is used where they can't look.
+    """
+
+    __tablename__ = "payee_known"
+    __table_args__ = (UniqueConstraint("user_id", "payee_id"),)
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("household.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False)
+    payee_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("payee.id", ondelete="CASCADE"), nullable=False)

@@ -16,6 +16,7 @@ from app.models.account import Account
 from app.models.category_budget import CategoryBudget
 from app.models.enums import AccountType
 from app.schemas.category_budget import BudgetSummaryRead, CategoryBudgetRead, CategoryBudgetSet
+from app.services.account_visibility import hidden_account_ids
 from app.services.envelope import compute_envelopes, compute_to_budget
 
 router = APIRouter(tags=["category-budgets"])
@@ -41,6 +42,7 @@ async def list_category_budgets(
     envelopes = await compute_envelopes(
         ctx.db, household_id=ctx.household_id, period=period, view=await ctx.balance_view()
     )
+    hidden = await hidden_account_ids(ctx)  # categories used only in projects they can't open
     return [
         CategoryBudgetRead(
             account_id=e.account_id,
@@ -55,6 +57,7 @@ async def list_category_budgets(
             available=e.available,
         )
         for e in envelopes
+        if e.account_id not in hidden
     ]
 
 
@@ -92,7 +95,7 @@ async def set_category_budget(
         )
     )
     account = account_result.scalar_one_or_none()
-    if account is None:
+    if account is None or account.id in await hidden_account_ids(ctx):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="account not found or is not an expense/income category",

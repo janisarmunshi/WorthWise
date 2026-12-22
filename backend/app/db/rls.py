@@ -57,6 +57,7 @@ HOUSEHOLD_SCOPED_TABLES = [
     "todo_folder",
     "todo",
     "todo_pref",
+    "payee_known",
 ]
 
 # Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.

@@ -213,7 +213,7 @@ function InviteForm({ projects, onSent }: { projects: { id: string; name: string
           ))}
         </div>
         <p className="text-xs text-slate-500">
-          Someone who can't open every project sees a bank, cash or card account only once it is used in a project they can open. Until then, neither its name nor its currency is shown to them. Spending and income categories are visible to everyone.
+          Someone who can't open every project sees an account, a spending or income category, or a payee only once it is used in a project they can open, or while nobody has used it yet. Until then, neither its name nor its currency is shown to them. They see the rules they made or last changed, and the rules that name nothing hidden from them.
         </p>
         </>
       )}

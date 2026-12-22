@@ -45,6 +45,7 @@ from app.services.import_statements import detect_format, parse_ofx, parse_qif
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
 from app.services.rates import load_rate_book
+from app.services.rule_visibility import visible_rules
 from app.services.rules import apply_rules
 from app.services.txn_audit import record, summarize
 from app.services.txn_lifecycle import assert_account_currencies
@@ -52,14 +53,18 @@ from app.services.txn_lifecycle import assert_account_currencies
 router = APIRouter(tags=["import"])
 
 
-async def _resolve_payee_and_category(
-    ctx: RequestContext, payee_name: str
-) -> tuple[uuid.UUID | None, uuid.UUID | None]:
-    """Look up (or note as new) a payee, then run rules against it to suggest a category account."""
+async def _active_rules(ctx: RequestContext) -> list[Rule]:
+    """The active rules this caller may see: an import never runs a rule they can't see."""
     rules_result = await ctx.db.execute(
         select(Rule).where(Rule.household_id == ctx.household_id, Rule.is_active.is_(True))
     )
-    rules = list(rules_result.scalars().all())
+    return await visible_rules(ctx, rules_result.scalars().all())
+
+
+async def _resolve_payee_and_category(
+    ctx: RequestContext, payee_name: str, rules: list[Rule]
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Look up (or note as new) a payee, then run rules against it to suggest a category account."""
 
     payee_result = await ctx.db.execute(
         select(Payee).where(Payee.household_id == ctx.household_id, Payee.name == payee_name)
@@ -224,8 +229,9 @@ async def preview_import(
     # a rule pointing at a heading, or at an account they may not know of, must not be suggested
     unusable = hidden | await heading_ids(ctx.db, household_id=ctx.household_id)
     preview_rows = []
+    rules = await _active_rules(ctx)
     for row, is_duplicate in zip(parsed_rows, duplicates, strict=True):
-        _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name)
+        _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name, rules)
         if category_account_id is not None and uuid.UUID(str(category_account_id)) in unusable:
             category_account_id = None
         preview_rows.append(
