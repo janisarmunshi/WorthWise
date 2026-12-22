@@ -6,9 +6,20 @@ that belong only to projects they can't open. Opt-in via ``WW_TEST_DATABASE_URL`
 
 from __future__ import annotations
 
-import pytest
+import uuid
 
-from tests.integration.helpers import API, TEST_DB_URL, make_account, post_lines
+import pytest
+from sqlalchemy import text
+
+from tests.integration.helpers import (
+    API,
+    EDITOR_PERMS,
+    TEST_DB_URL,
+    auth,
+    make_account,
+    post_lines,
+    signed,
+)
 from tests.integration.test_currency_transfer import member, world
 
 pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests")
@@ -198,3 +209,38 @@ async def test_import_ignores_rules_you_cannot_see(env):
 
     assert await suggested(w["own"]) == w["groceries"]
     assert await suggested(w["helper"]) is None
+
+
+# ---- category budgets -------------------------------------------------------------------------
+
+
+async def _budgeter(client, sysdb, w):
+    """An editor on House who may also set envelope budgets."""
+    sub = f"b-{uuid.uuid4().hex[:8]}"
+    h = auth(signed(sub, org_id=w["org"], org_role="member", permissions=[*EDITOR_PERMS, "budget.manage"]))
+    assert (await client.get(f"{API}/me", headers=h)).status_code == 200
+    async with sysdb() as s:
+        await s.execute(text(
+            "INSERT INTO member_project_access (id, member_id, project_id, access_level) "
+            "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'editor' "
+            "FROM household_member m JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = :s"),
+            {"p": w["house"], "s": sub})
+        await s.commit()
+    return h
+
+
+async def test_budget_lines_for_hidden_categories_are_left_out(env):
+    client, sysdb, _ = env
+    w = await _setup(client, sysdb)
+    month = {"period": "2026-03"}
+    for category in (w["medical"], w["groceries"]):
+        r = await client.put(f"{API}/category-budgets/{category}", params=month, json={"allocated": "300"}, headers=w["own"])
+        assert r.status_code == 200, r.text
+    helper = await _budgeter(client, sysdb, w)
+    lines = (await client.get(f"{API}/category-budgets", params=month, headers=helper)).json()
+    names = {x["account_name"] for x in lines}
+    assert "Groceries" in names and "Medical" not in names
+    r = await client.put(f"{API}/category-budgets/{w['medical']}", params=month, json={"allocated": "1"}, headers=helper)
+    assert (r.status_code, r.json()["detail"]) == (404, "account not found or is not an expense/income category")
+    owner = {x["account_name"] for x in (await client.get(f"{API}/category-budgets", params=month, headers=w["own"])).json()}
+    assert {"Medical", "Groceries"} <= owner
