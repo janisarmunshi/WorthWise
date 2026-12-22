@@ -1,21 +1,25 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
-import { Menu, Monitor, Moon, Sun, Wallet, X } from 'lucide-react'
+import { InstallButton } from '@/components/InstallButton'
+import { Logo } from '@/components/brand/Logo'
+import { Menu, Monitor, Moon, Sun, X } from 'lucide-react'
 import { useSession, useTxnNav } from '@/lib/store'
 import { canSeeTab } from '@/lib/permissions'
 import { pathForTab, tabFromPath } from '@/lib/nav'
 import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
+import { startsReady } from '@/lib/boot'
 import { wantsAutoSignIn } from '@/lib/profile'
 import { captureReferrer, captureSource, takeReferrer, takeSource } from '@/lib/signupSource'
-import { hasNomineeToken, keepNomineeToken, takeNomineeToken } from '@/lib/nominee'
+import { hasNomineeToken, isNomineeAddress, keepNomineeToken, takeNomineeToken } from '@/lib/nominee'
 import { NomineeWelcome, NomineeBanner } from '@/components/NomineeBanner'
 import { goToTab } from '@/lib/nav'
 import { wwApi } from '@/lib/api'
 import { Login } from '@/components/Login'
 import { Landing } from '@/components/landing/Landing'
-import { audienceFromPath } from '@/components/landing/audiences'
+import { resolvePublicPath } from '@/components/landing/audiences'
 import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
+import { QuickAddButton } from '@/components/QuickAdd'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 
 // each screen loads when first opened, so signing in does not download all of them
@@ -28,6 +32,7 @@ const Transactions = lazy(() => import('@/components/Transactions').then((m) => 
 const Recurring = lazy(() => import('@/components/Recurring').then((m) => ({ default: m.Recurring })))
 const Reconcile = lazy(() => import('@/components/Reconcile').then((m) => ({ default: m.Reconcile })))
 const Loans = lazy(() => import('@/components/Loans').then((m) => ({ default: m.Loans })))
+const Todos = lazy(() => import('@/components/Todos').then((m) => ({ default: m.Todos })))
 const Investments = lazy(() => import('@/components/Investments').then((m) => ({ default: m.Investments })))
 const Plan = lazy(() => import('@/components/Plan').then((m) => ({ default: m.Plan })))
 const Activity = lazy(() => import('@/components/Activity').then((m) => ({ default: m.Activity })))
@@ -41,6 +46,7 @@ const Reports = lazy(() => import('@/components/reports/Reports').then((m) => ({
 
 const TABS = [
   { key: 'dashboard', label: 'Dashboard', Component: Dashboard },
+  { key: 'todos', label: 'To-dos', Component: Todos },
   { key: 'transactions', label: 'Transactions', Component: Transactions },
   { key: 'recurring', label: 'Recurring', Component: Recurring },
   { key: 'loans', label: 'Loans', Component: Loans },
@@ -69,7 +75,7 @@ type TabKey = (typeof TABS)[number]['key']
 type BootState = 'loading' | 'callback' | 'ready'
 
 // a nominee email link: keep its token across sign-in, then continue on Profile
-if (window.location.pathname === '/nominee' && keepNomineeToken(window.location.search)) {
+if (isNomineeAddress(window.location.pathname) && keepNomineeToken(window.location.search)) {
   // Profile opens once the nomination is accepted, so it shows the result
   window.history.replaceState({}, '', '/')
 }
@@ -92,7 +98,8 @@ export default function App() {
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  const [boot, setBoot] = useState<BootState>('loading')
+  const [boot, setBoot] = useState<BootState>(() =>
+    startsReady(window.location.pathname, window.location.search, claims != null, tokenStore.getAccessToken() != null) ? 'ready' : 'loading')
   const txnRequest = useTxnNav((s) => s.request)
   useEffect(() => {
     if (txnRequest && txnRequest.action !== 'open') setTab('transactions')
@@ -105,8 +112,8 @@ export default function App() {
     captureSource(window.location.search)
     captureReferrer(window.location.search)
     // no tagged link: credit the audience page they arrived on, so each page's sign-ups can be compared
-    const page = audienceFromPath(window.location.pathname)
-    if (page !== 'home') captureSource(`?src=page-${page}`)
+    const { audience, source } = resolvePublicPath(window.location.pathname)
+    if (audience !== 'home') captureSource(`?src=${source}`)
   }, [])
   useEffect(() => {
     if (!claims || !orgId) return
@@ -199,11 +206,15 @@ export default function App() {
   if (!claims) {
     if (wantsAutoSignIn(window.location.search)) return <Login />
     if (hasNomineeToken()) return <NomineeWelcome />
-    return <Landing audience={audienceFromPath(window.location.pathname)} />
+    const publicPage = resolvePublicPath(window.location.pathname)
+    // old addresses (/families, /business) move to their new pages; the sign-up source was kept above
+    if (publicPage.redirectTo) window.history.replaceState(null, '', publicPage.redirectTo + window.location.search + window.location.hash)
+    return <Landing audience={publicPage.audience} />
   }
 
   const limitedNominee = viewingAs != null && viewingAs.allProjects === false
-  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions, { limitedNominee }) && (t.key !== 'signups' || productAdmin))
+  // nominees never see to-dos
+  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions, { limitedNominee }) && (t.key !== 'signups' || productAdmin) && (t.key !== 'todos' || viewingAs == null))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
   const Active = current?.Component ?? Dashboard
   // entry needs room for the line columns beside the list
@@ -212,7 +223,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
       <NomineeBanner />
-      <header className="border-b border-slate-200 bg-white no-print">
+      <header className="relative border-b border-slate-200 bg-white no-print">
         <div className="px-4 md:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             {orgId && (
@@ -226,10 +237,11 @@ export default function App() {
                 {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
             )}
-            <Wallet className="h-6 w-6 text-emerald-600" />
-            <span className="text-lg font-bold">WorthWise</span>
+            <Logo />
           </div>
           <div className="flex items-center gap-3">
+            {orgId && viewingAs == null && <QuickAddButton />}
+            <InstallButton />
             <button
               type="button"
               onClick={() => setThemeMode(nextMode(themeMode))}

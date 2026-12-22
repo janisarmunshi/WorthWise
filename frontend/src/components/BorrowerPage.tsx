@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Wallet } from 'lucide-react'
+import { Logo } from '@/components/brand/Logo'
 import { agreeWhatsapp, borrowerActions, fetchBorrower, fullDate, GONE_TEXT, stopReminders, tokenFrom, type BorrowerView } from '@/lib/borrower'
 import { formatMoney } from '@/lib/money'
 
@@ -35,10 +35,7 @@ export function BorrowerPage() {
     <div className="min-h-screen flex items-center justify-center p-4">
       <main className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6">
         <div className="flex items-center gap-2 mb-5">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center">
-            <Wallet className="h-4 w-4 text-white" />
-          </div>
-          <span className="font-bold">WorthWise</span>
+          <Logo size="md" />
         </div>
         {error ? (
           <p role="alert" className="text-sm text-slate-700">{error}</p>

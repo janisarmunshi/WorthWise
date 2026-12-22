@@ -45,7 +45,7 @@ export const FEATURES: Feature[] = [
   f('entry-shortcuts', 'ledger', B, 'Duplicate an entry, saved templates, entry by keyboard', 'Copy an entry, save one as a template, and enter things without the mouse.', { guide: 'entries' }),
   f('opening-balances', 'ledger', B, 'Opening balances as dated entries', 'Start from what you had on a given day.'),
   f('lock-books', 'ledger', B, 'Lock the books up to a date', 'Close a period so old entries cannot be changed by accident.'),
-  f('transfers', 'ledger', B, 'Transfers between your own accounts', 'Move money from one of your accounts to another in one entry.', { guide: 'entries' }),
+  f('transfers', 'ledger', B, 'Transfers between your own accounts', 'Move money from one of your accounts to another, even between currencies: type what left and what arrived.', { guide: 'entries' }),
   f('primary-secondary', 'ledger', B, 'Primary and secondary amounts side by side', 'Split an amount into a part everyone sees and a private part.'),
 
   f('multi-currency', 'currencies', B, 'Any currency per account, dated rates, reports in any currency', 'Each account keeps its own currency, and reports convert to the one you choose.', { guide: 'currencies' }),
@@ -56,6 +56,7 @@ export const FEATURES: Feature[] = [
   f('roles', 'sharing', B, 'Roles per project, invites with access chosen first', 'Choose what a person can do before you invite them.', { guide: 'sharing' }),
   f('custom-roles', 'sharing', B, 'Custom roles; an accountant who can\u2019t touch cash', 'Make your own roles, such as an accountant who cannot move cash.', { guide: 'sharing' }),
   f('invite-link', 'sharing', B, 'Your own invite link', 'Share a link of your own and see how many people joined through it.', { guide: 'safety' }),
+  f('whatsapp-invite', 'sharing', B, 'Share invites on WhatsApp', 'After an email invite, nudge the person on WhatsApp in one tap.'),
 
   f('accounts', 'banks', B, 'Bank, card and wallet accounts with their details', 'Keep bank, card and wallet accounts with their details alongside.'),
   f('statement-import', 'banks', B, 'Statement import: CSV, OFX, QIF, with duplicates caught', 'Bring in a statement file and lines you already have are flagged.', { guide: 'import', demo: 'import' }),
@@ -113,6 +114,7 @@ export const FEATURES: Feature[] = [
   f('dashboard', 'experience', B, 'Dashboard', 'Your money at a glance when you open the app.'),
   f('first-setup', 'experience', B, 'Guided first setup', 'A short guided setup gets you started.'),
   f('mobile-web', 'experience', B, 'Works on your phone', 'Use it in your phone\u2019s browser.'),
+  f('install', 'experience', B, 'Install on your phone', 'Add WorthWise to your home screen like an app.'),
   f('dark-mode', 'experience', B, 'Dark mode', 'A darker look for the evening.'),
   f('global-search', 'experience', P, 'Search across the whole app', 'One search box for everything in the app.'),
   f('screen-help', 'experience', P, 'Help on every screen', 'Help would be there on whichever screen you are on.'),

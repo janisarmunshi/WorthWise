@@ -37,8 +37,8 @@ describe('transferProblem', () => {
     expect(transferProblem({ ...ok, amount: '' }, accounts)).toMatch(/amount/i)
     expect(transferProblem({ ...ok, amount: '0' }, accounts)).toMatch(/amount/i)
   })
-  it('explains that two currencies need two entries', () => {
-    expect(transferProblem({ fromId: 'bank', toId: 'inr', amount: '10' }, accounts)).toMatch(/two entries/i)
+  it('points two currencies to the other form', () => {
+    expect(transferProblem({ fromId: 'bank', toId: 'inr', amount: '10' }, accounts)).toMatch(/between currencies/i)
   })
 })
 

@@ -17,7 +17,7 @@ from datetime import date, datetime
 from datetime import date as Date  # alias: a field named ``date`` shadows the type in class bodies
 from decimal import Decimal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enums import EntryDirection, SplitMode, TransactionStatus
 from app.schemas.common import ORMModel
@@ -68,6 +68,35 @@ class TransactionUpdate(BaseModel):
     notes: str | None = None
     payee_id: uuid.UUID | None = None
     lines: list[TransactionLineInput] | None = Field(default=None, min_length=2)
+
+
+class TransferSide(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # no secondary part: it is refused, never ignored
+
+    project_id: uuid.UUID
+    account_id: uuid.UUID
+    currency: str = Field(min_length=3, max_length=3)
+    amount: Decimal = Field(gt=0, max_digits=20, decimal_places=4, allow_inf_nan=False)
+
+
+class CurrencyTransferCreate(BaseModel):
+    """Money that leaves in one currency and arrives in another (always posted).
+
+    ``fee`` is on top of ``sent.amount``, in the sending currency.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: Date
+    description: str | None = None
+    notes: str | None = None
+    reference_no: str | None = Field(default=None, max_length=100)
+    payee_id: uuid.UUID | None = None
+    sent: TransferSide
+    arrived: TransferSide
+    fee: Decimal = Field(
+        default=Decimal(0), ge=0, max_digits=20, decimal_places=4, allow_inf_nan=False
+    )
 
 
 class VoidBody(BaseModel):
@@ -140,6 +169,11 @@ class TransactionRead(ORMModel):
     void_reason: str | None = None
     is_opening: bool = False
     recurring_entry_id: uuid.UUID | None = None
+    # half of a transfer between currencies; the other half's id only if the reader may open it
+    is_transfer: bool = False
+    transfer_other_id: uuid.UUID | None = None
+    # whether the reader may void, reverse or correct it: that takes rights on both projects
+    transfer_can_change: bool = False
     attachment_name: str | None = None
     has_attachment: bool = False
     lines: list[TransactionLineRead]
@@ -153,6 +187,7 @@ class TransactionRead(ORMModel):
         payee_name: str | None = None,
         replaced_by_id: uuid.UUID | None = None,
         reversed_by_id: uuid.UUID | None = None,
+        transfer_other: tuple[uuid.UUID, bool] | None = None,
     ) -> TransactionRead:
         return cls(
             id=txn.id,
@@ -175,6 +210,9 @@ class TransactionRead(ORMModel):
             void_reason=txn.void_reason,
             is_opening=txn.is_opening,
             recurring_entry_id=txn.recurring_entry_id,
+            is_transfer=txn.transfer_id is not None,
+            transfer_other_id=transfer_other[0] if transfer_other else None,
+            transfer_can_change=bool(transfer_other and transfer_other[1]),
             attachment_name=txn.attachment_name,
             has_attachment=bool(txn.attachment_url),
             lines=[
@@ -182,6 +220,11 @@ class TransactionRead(ORMModel):
                 for ln in txn.lines
             ],
         )
+
+
+class CurrencyTransferRead(BaseModel):
+    sent: TransactionRead
+    arrived: TransactionRead
 
 
 class TransactionHistoryEntry(BaseModel):

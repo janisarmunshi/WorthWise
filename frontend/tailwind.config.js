@@ -16,6 +16,7 @@ export default {
         red: scale('red'),
         sky: scale('sky'),
         indigo: scale('indigo'),
+        gain: 'rgb(var(--c-gain) / <alpha-value>)',
       },
     },
   },

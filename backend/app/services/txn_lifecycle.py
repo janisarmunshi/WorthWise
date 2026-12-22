@@ -16,6 +16,7 @@ from app.models.payee import Payee
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.transaction import TransactionLineInput
+from app.services.account_visibility import assert_visible_accounts, hidden_payee_ids
 from app.services.hidden_amounts import LineKey, seal
 from app.services.ledger import (
     QUANT,
@@ -130,7 +131,7 @@ async def validate_payee(ctx: RequestContext, payee_id: uuid.UUID | None) -> Non
             select(Payee.id).where(Payee.id == payee_id, Payee.household_id == ctx.household_id)
         )
     ).scalar_one_or_none()
-    if found is None:
+    if found is None or found in await hidden_payee_ids(ctx):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid payee")
 
 
@@ -251,7 +252,9 @@ async def stamp_project_rate(
 
 
 async def assert_account_currencies(ctx: RequestContext, account_ids, currency: str) -> None:
-    """422 when a line is on an account that holds a different, fixed currency."""
+    """422 when a line is on an account that holds a different, fixed currency; 400 on one the
+    caller may not know about."""
+    await assert_visible_accounts(ctx, account_ids)
     wrong = (
         await ctx.db.execute(
             select(Account)

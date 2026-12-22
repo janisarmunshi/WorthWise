@@ -112,7 +112,7 @@ export function Reconcile() {
             <div><p className="text-xs text-slate-500">Ticked entries</p><p className="text-lg font-semibold">{money(open.cleared_balance)}</p></div>
             <div>
               <p className="text-xs text-slate-500">Difference</p>
-              <p className={`text-lg font-semibold ${open.balanced ? 'text-emerald-700' : 'text-rose-600'}`} aria-live="polite">{money(open.difference)}</p>
+              <p className={`text-lg font-semibold ${open.balanced ? 'text-gain' : 'text-rose-600'}`} aria-live="polite">{money(open.difference)}</p>
             </div>
           </div>
           <p className="text-xs text-slate-600" role="status">{differenceHint(open.difference)}</p>

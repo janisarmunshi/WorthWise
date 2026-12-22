@@ -9,6 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 
 from app.services import mailer
 from app.services.reminders import entry_amount, run_reminders
@@ -219,3 +220,199 @@ async def test_money_lent_only_for_members_who_could_open_it(env, mails):
     viewer_body = _mine(mails, subs["viewer"])[0][2]
     assert "Rent" in viewer_body and "Money lent" not in viewer_body
     assert "Money lent to Homer" in _mine(mails, subs["member"])[0][2]
+
+
+async def _fd(client, own, project, cash, **over):
+    deposit = {"deposit_ref": "SBI 1234", "start_date": (MORNING.date() - timedelta(days=60)).isoformat(),
+               "maturity_date": (MORNING.date() + timedelta(days=1)).isoformat(), "rate": "7.2", "compounding": "quarterly",
+               "interest_mode": "kept", "amount": "100000", "pay_account_id": cash}
+    deposit.update(over.pop("deposit", {}))
+    body = {"name": "SBI FD", "kind": "fixed_deposit", "project_id": project, "currency": "INR", "deposit": deposit} | over
+    r = await client.post(f"{API}/holdings", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_digest_lists_deposit_maturity_and_overdue_interest_every_day(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _fd(client, own, home, cash)
+    await run_reminders(MORNING)
+    body = _mine(mails, sub)[0][2]
+    assert "SBI FD: matures" in body and "overdue" not in body
+    matures = next(ln for ln in body.splitlines() if "SBI FD: matures" in ln)
+    assert ", ≈ " in matures and "Rent" in body and "≈" not in next(ln for ln in body.splitlines() if "Rent" in ln)
+
+    _org2, sub2, own2, home2, _ = await _org_with_bill(client)
+    cash2 = await _cash(client, own2)
+    fixed = datetime(2026, 12, 14, 8, tzinfo=UTC)
+    await _fd(client, own2, home2, cash2, deposit={"start_date": "2026-09-11", "maturity_date": "2027-09-11"})
+    for day in (0, 1):
+        await run_reminders(fixed + timedelta(days=day))
+        mine = _mine(mails, sub2)
+        assert len(mine) == day + 1
+        assert "SBI FD: interest to confirm, waiting since" in mine[day][2], mine[day][2]
+        assert "≈ 1,800.00" in mine[day][2]  # an estimate until the bank's figure is confirmed
+
+
+async def test_deposit_lines_only_for_members_who_could_open_them(env, mails):
+    client, _, _ = env
+    org, _sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _fd(client, own, home, cash, name="Homer FD")
+    subs = {}
+    for role, perms in (("viewer", ["report.view"]), ("member", ["transaction.create", "report.view"])):
+        sub = f"{role[:3]}-{uuid.uuid4().hex[:6]}"
+        h = auth(signed(sub, org_id=org, org_role=role, permissions=perms))
+        await client.get(f"{API}/me", headers=h)
+        r = await client.patch(f"{API}/members/{sub}/access", headers=own,
+                               json={"project_access": [{"project_id": home, "access_level": "viewer"}]})
+        assert r.status_code == 200, r.text
+        await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=h)
+        subs[role] = sub
+    await run_reminders(MORNING)
+    viewer_body = _mine(mails, subs["viewer"])[0][2]
+    assert "Rent" in viewer_body and "Homer FD" not in viewer_body
+    assert "Homer FD: matures" in _mine(mails, subs["member"])[0][2]
+
+
+async def test_digest_lists_a_failed_instalment_every_day(env, mails):
+    client, sysdb, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    fixed = datetime(2026, 12, 14, 8, tzinfo=UTC)
+    rd = await _fd(client, own, home, cash, name="Mine RD", kind="recurring_deposit",
+                   deposit={"start_date": "2026-11-01", "maturity_date": "2027-05-01", "instalment": "1000", "amount": "1000"})
+    async with sysdb() as s:
+        await s.execute(text("UPDATE deposit_event SET last_error = 'no such account' WHERE kind = 'instalment' AND due_date = '2026-12-01' AND holding_id = CAST(:h AS uuid)"), {"h": rd["id"]})
+        await s.commit()
+    for day in (0, 1):
+        await run_reminders(fixed + timedelta(days=day))
+        mine = _mine(mails, sub)
+        assert len(mine) == day + 1
+        assert "Mine RD: RD instalment failed, waiting since" in mine[day][2], mine[day][2]
+        assert "1,000.00" in mine[day][2]
+    up = (await client.get(f"{API}/deposits/upcoming", headers=own)).json()
+    assert [(x["kind"], x["last_error"]) for x in up if x["holding_id"] == rd["id"] and x["due_date"] == "2026-12-01"] == [("instalment", "no such account")]
+
+
+# ---- to-dos in the digest ------------------------------------------------------------------------
+
+async def _todo_world(client):
+    """An owner and an admin (both hear 3 days ahead by default), and a member editing Home who opted in."""
+    org = uuid.uuid4()
+    tag = uuid.uuid4().hex[:6]
+    subs = {"own": f"town-{tag}", "adm": f"tadm-{tag}", "mem": f"tmem-{tag}"}
+    own = auth(signed(subs["own"], org_id=org, org_role="owner", permissions=OWNER))
+    adm = auth(signed(subs["adm"], org_id=org, org_role="admin", permissions=OWNER))
+    mem = auth(signed(subs["mem"], org_id=org, org_role="member", permissions=["transaction.create", "report.view"]))
+    await set_org_currency(client, own)
+    home = (await client.post(f"{API}/projects", json={"name": "Home"}, headers=own)).json()["id"]
+    ids = {k: (await client.get(f"{API}/me", headers=h)).json()["id"] for k, h in (("own", own), ("adm", adm), ("mem", mem))}
+    r = await client.patch(f"{API}/members/{subs['mem']}/access", headers=own,
+                           json={"project_access": [{"project_id": home, "access_level": "editor"}]})
+    assert r.status_code == 200, r.text
+    await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=mem)
+    return subs, {"own": own, "adm": adm, "mem": mem}, ids, home
+
+
+async def _add(client, h, title, folder=None, days=1, **extra):
+    body = {"title": title, "due_on": (MORNING.date() + timedelta(days=days)).isoformat(), **extra}
+    if folder:
+        body["folder_id"] = folder
+    r = await client.post(f"{API}/todos", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _shared(client, h, home):
+    r = await client.post(f"{API}/todo-folders", json={"name": "Family", "project_id": home}, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _body(mails, sub):
+    got = _mine(mails, sub)
+    return got[0][2] if got else ""
+
+
+async def test_only_me_todo_is_emailed_to_its_creator_only(env, mails):
+    client, _, _ = env
+    subs, h, _ids, _home = await _todo_world(client)
+    await _add(client, h["own"], "Visit Sharmistha Masi")
+    await run_reminders(MORNING)
+    assert "To-do: Visit Sharmistha Masi" in _body(mails, subs["own"])
+    assert "Sharmistha" not in _body(mails, subs["adm"])
+    assert "Sharmistha" not in _body(mails, subs["mem"])
+
+
+async def test_shared_todo_for_one_person(env, mails):
+    client, _, _ = env
+    subs, h, ids, home = await _todo_world(client)
+    fam = await _shared(client, h["own"], home)
+    await _add(client, h["own"], "Renew the FD", fam, assignee_id=ids["mem"])
+    await _add(client, h["own"], "Pay school fees", fam)
+    await run_reminders(MORNING)
+    assert "Renew the FD" in _body(mails, subs["mem"]) and "Renew the FD" not in _body(mails, subs["own"])
+    for who in ("own", "adm", "mem"):
+        assert "Pay school fees" in _body(mails, subs[who])
+
+
+async def test_overdue_todo_stops_after_seven_days(env, mails):
+    client, _, _ = env
+    subs, h, _ids, _home = await _todo_world(client)
+    await _add(client, h["own"], "Seven days late", days=-7)
+    await _add(client, h["own"], "Eight days late", days=-8)
+    await run_reminders(MORNING)
+    body = _body(mails, subs["own"])
+    assert "To-do: Seven days late, overdue since" in body and "Eight days late" not in body
+
+
+async def test_undated_and_done_todos_are_never_emailed(env, mails):
+    client, _, _ = env
+    subs, h, _ids, _home = await _todo_world(client)
+    r = await client.post(f"{API}/todos", json={"title": "Sindhudurg next winter"}, headers=h["own"])
+    assert r.status_code == 201
+    done = await _add(client, h["own"], "Already done")
+    await client.patch(f"{API}/todos/{done['id']}", json={"done": True}, headers=h["own"])
+    await _add(client, h["own"], "Still to do")
+    await run_reminders(MORNING)
+    body = _body(mails, subs["own"])
+    assert "Still to do" in body and "Sindhudurg" not in body and "Already done" not in body
+
+
+async def test_todo_notes_are_never_in_the_email(env, mails):
+    client, _, _ = env
+    subs, h, _ids, _home = await _todo_world(client)
+    await _add(client, h["own"], "Car papers", notes="secret locker code")
+    await run_reminders(MORNING)
+    body = _body(mails, subs["own"])
+    assert "Car papers" in body and "secret" not in body
+
+
+async def test_month_todo_is_due_on_the_first(env, mails):
+    client, _, _ = env
+    subs, h, _ids, _home = await _todo_world(client)
+    first = MORNING.date().replace(day=1)
+    r = await client.post(f"{API}/todos", json={"title": "Car service", "due_on": first.isoformat(), "due_is_month": True}, headers=h["own"])
+    assert r.status_code == 201
+    await run_reminders(MORNING)
+    body = _body(mails, subs["own"])
+    if (MORNING.date() - first).days <= 7:
+        assert f"To-do: Car service ({first:%b %Y})" in body
+    else:
+        assert "Car service" not in body
+
+
+async def test_todo_for_someone_who_lost_access_goes_to_everyone(env, mails):
+    client, _, _ = env
+    subs, h, ids, home = await _todo_world(client)
+    fam = await _shared(client, h["own"], home)
+    await _add(client, h["own"], "Renew the FD", fam, assignee_id=ids["mem"])
+    r = await client.patch(f"{API}/members/{subs['mem']}/access", headers=h["own"],
+                           json={"project_access": [{"project_id": home, "access_level": "none"}]})
+    assert r.status_code == 200, r.text
+    await run_reminders(MORNING)
+    assert "Renew the FD" in _body(mails, subs["own"]) and "Renew the FD" in _body(mails, subs["adm"])
+    assert "Renew the FD" not in _body(mails, subs["mem"])

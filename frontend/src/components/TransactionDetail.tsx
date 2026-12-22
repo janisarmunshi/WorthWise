@@ -71,7 +71,10 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
     const a = accounts.data?.find((x) => x.id === aid)
     return a ? `${a.code} ${a.name}` : aid.slice(0, 6)
   }
-  const can = t ? canAct(t, permissions, cashAccountIds(accounts.data ?? [])) : null
+  // a transfer between currencies changes on both sides at once, so it needs both to be open
+  const pairLocked = !!t?.is_transfer && !t.transfer_can_change
+  const acts = t ? canAct(t, permissions, cashAccountIds(accounts.data ?? [])) : null
+  const can = acts && pairLocked ? { ...acts, void: false, correct: false, reverse: false } : acts
   const link = (label: string, target: string | null) =>
     target && (
       <button onClick={() => onOpen(target)} className="text-emerald-700 hover:underline">{label}</button>
@@ -103,8 +106,17 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
             {link('Replaced by', t.replaced_by_id)}
             {link('Reversed by', t.reversed_by_id)}
             {link(t.reversal_of_id ? 'Reverses' : '', t.reversal_of_id)}
+            {link('Other side of the transfer', t.transfer_other_id ?? null)}
             {t.is_opening && <span className="text-slate-500">Opening balance</span>}
           </div>
+
+          {t.is_transfer && (
+            <p className="text-xs text-slate-500 mt-1">
+              {pairLocked
+                ? 'One side of a transfer between currencies. Changing it takes the right to change entries in both of its projects.'
+                : 'One side of a transfer between currencies. Voiding, reversing or correcting it changes both sides.'}
+            </p>
+          )}
 
           <div className="mt-3 border-t border-slate-100 pt-2 space-y-1">
             {t.lines.map((l) => (
@@ -134,7 +146,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
             {can.correct && <button className={btn} onClick={() => onCorrect(t)}>Correct</button>}
             {can.reverse && !t.replaced_by_id && <button className={btn} onClick={() => setPanel('reverse')}>Reverse</button>}
             {can.void && <button className={btn} onClick={() => setPanel('void')}>Void</button>}
-            {permissions.includes('transaction.create') && <button className={btn} onClick={() => onDuplicate(t)}>Duplicate</button>}
+            {permissions.includes('transaction.create') && !(t.is_transfer && (!t.transfer_other_id || t.reversal_of_id)) && <button className={btn} onClick={() => onDuplicate(t)}>Duplicate</button>}
           </div>
 
           {panel === 'void' && (

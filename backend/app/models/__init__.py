@@ -8,25 +8,26 @@ from app.models.audit_log import AuditLog
 from app.models.budget import Budget
 from app.models.category_budget import CategoryBudget
 from app.models.currency import Currency, ExchangeRate
+from app.models.goal import Goal
+from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.household import (
     Household,
     HouseholdMember,
     MemberProjectAccess,
     Role,
 )
-from app.models.goal import Goal
+from app.models.instrument import Instrument
+from app.models.lending import Lending, LendingDocument, LendingEntry, LendingReminder
+from app.models.loan import Loan, LoanInstallment
 from app.models.member_invite import MemberInviteAccess
 from app.models.nominee import Nominee, NomineeProject
-from app.models.reminder import ReminderPref
-from app.models.holding import Holding, HoldingDocument, HoldingPrice, HoldingTrade
-from app.models.lending import Lending, LendingDocument, LendingEntry, LendingReminder
-from app.models.instrument import Instrument
-from app.models.loan import Loan, LoanInstallment
-from app.models.payee import Payee
+from app.models.payee import Payee, PayeeKnown
 from app.models.project import Project
 from app.models.reconciliation import Reconciliation
 from app.models.recurring_entry import RecurringEntry
+from app.models.reminder import ReminderPref
 from app.models.rule import Rule
+from app.models.todo import Todo, TodoFolder, TodoPref
 from app.models.token_revocation import TokenRevocation
 from app.models.transaction import Transaction, TransactionLine
 from app.models.transaction_template import TransactionTemplate
@@ -49,6 +50,7 @@ __all__ = [
     "Project",
     "Instrument",
     "Payee",
+    "PayeeKnown",
     "Rule",
     "Transaction",
     "TransactionLine",
@@ -61,6 +63,10 @@ __all__ = [
     "NomineeProject",
     "ReminderPref",
     "HoldingDocument",
+    "DepositEvent",
+    "Todo",
+    "TodoFolder",
+    "TodoPref",
     "Lending",
     "LendingEntry",
     "LendingDocument",

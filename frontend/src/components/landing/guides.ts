@@ -38,7 +38,7 @@ export const GUIDES: Guide[] = [
     what: 'Record money coming in, going out and moving between your own accounts. Each entry balances, so your totals always add up.',
     steps: [
       'Choose the date, project and the accounts the money moves between.',
-      'Use Transfer to move money between two of your own accounts.',
+      'Use Transfer to move money between two of your own accounts. If it arrives in another currency, type both amounts and any fee.',
       'Attach a photo of the receipt if you have one.',
       'Made a mistake? Correct or void the entry; the history keeps both.',
     ],

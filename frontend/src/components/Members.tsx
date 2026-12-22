@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { inviteText } from '@/lib/whatsapp'
+import { WhatsAppShare } from '@/components/WhatsAppShare'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { wwApi, type AccessLevel, type Member, type MemberAccessUpdate } from '@/lib/api'
 import { ACCESS_LEVELS } from '@/lib/access'
@@ -162,14 +164,14 @@ function InviteForm({ projects, onSent }: { projects: { id: string; name: string
   const [role, setRole] = useState('member')
   const [levels, setLevels] = useState<Record<string, AccessLevel>>({})
   const [full, setFull] = useState(false)
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [message, setMessage] = useState<{ ok: boolean; text: string; share?: string } | null>(null)
   const send = useMutation({
     mutationFn: () => wwApi.inviteMember({
       email: email.trim(), role, can_view_shadow: full,
       project_access: Object.entries(levels).filter(([, l]) => l !== 'none').map(([project_id, access_level]) => ({ project_id, access_level })),
     }),
     onSuccess: (r) => {
-      setMessage({ ok: true, text: `Invitation sent to ${r.invited_email}. The access below applies when they first open WorthWise.` })
+      setMessage({ ok: true, text: `Invitation sent to ${r.invited_email}. The access below applies when they first open WorthWise.`, share: inviteText('member', r.invited_email, window.location.origin) })
       setEmail(''); setLevels({}); setFull(false)
       onSent()
     },
@@ -198,6 +200,7 @@ function InviteForm({ projects, onSent }: { projects: { id: string; name: string
         </label>
       </div>
       {projects.length > 0 && !['admin'].includes(role) && (
+        <>
         <div className="flex flex-wrap gap-3">
           {projects.map((p) => (
             <label key={p.id} className="text-xs text-slate-600">{p.name}
@@ -209,12 +212,17 @@ function InviteForm({ projects, onSent }: { projects: { id: string; name: string
             </label>
           ))}
         </div>
+        <p className="text-xs text-slate-500">
+          Someone who can't open every project sees an account, a spending or income category, or a payee only once it is used in a project they can open, or while nobody has used it yet. Until then, neither its name nor its currency is shown to them. They see the rules they made or last changed, and the rules that name nothing hidden from them.
+        </p>
+        </>
       )}
       <label className="flex items-center gap-2 text-xs text-slate-600">
         <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
         Full amounts (only for roles that allow it, such as auditor)
       </label>
       {message && <p className={`text-sm ${message.ok ? 'text-emerald-700' : 'text-red-600'}`}>{message.text}</p>}
+      {message?.share && <WhatsAppShare text={message.share} />}
       <div className="flex gap-2">
         <button disabled={!email.trim() || send.isPending} onClick={() => send.mutate()}
           className="text-sm px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60">Send invitation</button>

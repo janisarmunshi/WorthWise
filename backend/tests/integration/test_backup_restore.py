@@ -301,3 +301,58 @@ async def test_restore_refuses_lines_that_dont_add_up(env):
     assert "don't add up" in detail
     assert not any(ch.isdigit() for ch in detail)
     assert (await client.get(f"{API}/restore/possible", headers=o2)).json() == {"possible": True}
+
+
+async def _todo_books(client, h, home):
+    mine = (await client.post(f"{API}/todo-folders", json={"name": "Personal plans"}, headers=h)).json()["id"]
+    r = await client.post(f"{API}/todos", json={"title": "Visit Sharmistha Masi", "folder_id": mine}, headers=h)
+    assert r.status_code == 201, r.text
+    fam = (await client.post(f"{API}/todo-folders", json={"name": "Family jobs", "project_id": home}, headers=h)).json()["id"]
+    me = (await client.get(f"{API}/me", headers=h)).json()["id"]
+    r = await client.post(f"{API}/todos", json={"title": "Renew FD", "folder_id": fam, "assignee_id": me, "notes": "SBI branch"}, headers=h)
+    assert r.status_code == 201, r.text
+
+
+async def test_backup_has_shared_todos_but_never_only_me(env):
+    client, _, _ = env
+    _org, a = await _owner(client)
+    home, _bank = await _books(client, a)
+    await _todo_books(client, a, home)
+    backup = await client.get(f"{API}/export/data", headers=a)
+    assert backup.status_code == 200
+    assert "Renew FD" in backup.text and "Family jobs" in backup.text
+    assert "Sharmistha" not in backup.text and "Personal plans" not in backup.text and "My to-dos" not in backup.text
+
+
+async def test_restore_brings_back_shared_todos(env):
+    client, _, _ = env
+    _org, a = await _owner(client)
+    home, _bank = await _books(client, a)
+    await _todo_books(client, a, home)
+    backup = await client.get(f"{API}/export/data", headers=a)
+    _org2, b = await _owner(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=b, files={"file": ("backup.json", backup.content, "application/json")})
+    assert r.status_code == 200, r.text
+    folders = {f["name"]: f for f in (await client.get(f"{API}/todo-folders", headers=b)).json()}
+    projects = {p["name"]: p["id"] for p in (await client.get(f"{API}/projects", headers=b)).json()}
+    fam = folders["Family jobs"]
+    assert fam["project_id"] == projects["Home"] and fam["mine"] is True
+    [t] = (await client.get(f"{API}/todos", params={"folder_id": fam["id"]}, headers=b)).json()
+    assert (t["title"], t["notes"], t["assignee_id"]) == ("Renew FD", "SBI branch", None)
+    assert "Personal plans" not in folders
+
+
+async def test_restore_keeps_two_shared_folders_with_the_same_name(env):
+    client, _, _ = env
+    org, a = await _owner(client)
+    home, _bank = await _books(client, a)
+    wife = auth(signed(f"bkw-{uuid.uuid4().hex[:6]}", org_id=org, org_role="admin", permissions=OWNER))
+    for h in (a, wife):
+        r = await client.post(f"{API}/todo-folders", json={"name": "Family", "project_id": home}, headers=h)
+        assert r.status_code == 201, r.text
+    backup = await client.get(f"{API}/export/data", headers=a)
+    _org2, b = await _owner(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=b, files={"file": ("backup.json", backup.content, "application/json")})
+    assert r.status_code == 200, r.text
+    names = sorted(f["name"] for f in (await client.get(f"{API}/todo-folders", headers=b)).json())
+    assert names == ["Family", "Family 2", "My to-dos"]

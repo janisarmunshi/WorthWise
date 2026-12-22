@@ -80,7 +80,7 @@ function Goals() {
           return (
             <li key={g.id}>
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="font-medium">{g.name} {p.reached && <span className="text-xs text-emerald-700">reached</span>}</span>
+                <span className="font-medium">{g.name} {p.reached && <span className="text-xs text-gain">reached</span>}</span>
                 <span className="font-mono">{p.saved !== null ? formatMoney(p.saved, g.currency) : '—'} <span className="text-xs text-slate-500">of {formatMoney(g.target_amount, g.currency)}</span></span>
               </div>
               <div className="h-2 rounded bg-slate-100 mt-1" role="progressbar" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}><div className="h-2 rounded bg-emerald-500" style={{ width: `${p.percent}%` }} /></div>
@@ -136,7 +136,7 @@ function Forecast() {
               <tr key={m.month} className="border-t border-slate-50">
                 <td className="p-1">{m.month}</td>
                 <td className="p-1 text-right font-mono">{formatMoney(unitsText(m.opening), c.currency)}</td>
-                <td className="p-1 text-right font-mono text-emerald-700">{m.inflow ? formatMoney(unitsText(m.inflow), c.currency) : ''}</td>
+                <td className="p-1 text-right font-mono text-gain">{m.inflow ? formatMoney(unitsText(m.inflow), c.currency) : ''}</td>
                 <td className="p-1 text-right font-mono text-rose-600">{m.outflow ? formatMoney(unitsText(m.outflow), c.currency) : ''}</td>
                 <td className={`p-1 text-right font-mono font-medium ${m.closing < 0n ? 'text-rose-600' : ''}`}>{formatMoney(unitsText(m.closing), c.currency)}</td>
               </tr>

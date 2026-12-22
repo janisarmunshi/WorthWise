@@ -83,6 +83,8 @@ export interface Account {
   is_active: boolean
   is_heading: boolean
   system_locked: boolean
+  /** An account the app itself posts to; `currency_exchange` takes no entries by hand. */
+  system_key?: string | null
   opening_balance: string
   /** In `balance_currency`; null when mixed currencies can't be converted. */
   current_balance: string | null
@@ -219,6 +221,12 @@ export interface Transaction {
   is_opening: boolean
   /** The recurring entry this was made from. */
   recurring_entry_id?: string | null
+  /** Half of a transfer between currencies. */
+  is_transfer?: boolean
+  /** The other half; null when its project is not open to this person. */
+  transfer_other_id?: string | null
+  /** Whether this person may void, reverse or correct it: that takes rights on both projects. */
+  transfer_can_change?: boolean
   attachment_name: string | null
   has_attachment: boolean
   lines: TxnLine[]
@@ -231,6 +239,27 @@ export interface TxnLineInput {
   split_percent?: number
   split_primary?: number | string
   memo?: string | null
+}
+export interface CurrencyTransferSide {
+  project_id: string
+  account_id: string
+  currency: string
+  amount: string
+}
+export interface CurrencyTransferBody {
+  date: string
+  description: string | null
+  notes: string | null
+  reference_no: string | null
+  payee_id: string | null
+  sent: CurrencyTransferSide
+  arrived: CurrencyTransferSide
+  /** On top of the amount sent, in the sending currency. */
+  fee: string
+}
+export interface CurrencyTransfer {
+  sent: Transaction
+  arrived: Transaction
 }
 export interface TxnBody {
   project_id: string
@@ -407,7 +436,7 @@ export interface ActivityRow {
   transaction_id: string | null
   details: Record<string, unknown> | null
 }
-export type HoldingKind = 'stock' | 'mutual_fund' | 'bond' | 'crypto' | 'fixed_deposit' | 'retirement' | 'gold' | 'property' | 'vehicle' | 'other'
+export type HoldingKind = 'stock' | 'mutual_fund' | 'bond' | 'crypto' | 'fixed_deposit' | 'recurring_deposit' | 'retirement' | 'gold' | 'property' | 'vehicle' | 'other'
 export interface Holding {
   id: string
   name: string
@@ -430,8 +459,86 @@ export interface Holding {
   depreciation_rate: string | null
   nominee_name: string | null
   price_source: PriceSource | null
+  deposit: DepositRead | null
 }
 export type PriceSource = 'amfi' | 'coingecko'
+export type DepositCompounding = 'monthly' | 'quarterly' | 'half_yearly' | 'yearly'
+export type DepositInterestMode = 'kept' | 'paid_monthly' | 'paid_quarterly'
+export interface DepositIn {
+  deposit_ref?: string | null
+  start_date: string
+  maturity_date: string
+  rate: string
+  compounding?: DepositCompounding
+  interest_mode?: DepositInterestMode
+  /** the FD's principal, or the RD's first instalment; for a running deposit, today's balance */
+  amount: string
+  instalment?: string | null
+  pay_account_id?: string | null
+  /** a deposit already under way: `amount` is today's balance */
+  running?: boolean
+}
+export interface DepositTermsUpdate {
+  deposit_ref?: string | null
+  rate?: string
+  maturity_date?: string
+  compounding?: DepositCompounding
+  interest_mode?: DepositInterestMode
+  instalment?: string | null
+  pay_account_id?: string | null
+}
+export interface DepositEvent {
+  id: string
+  kind: 'instalment' | 'interest' | 'maturity'
+  due_date: string
+  expected: string
+  status: 'waiting' | 'confirmed' | 'skipped'
+  amount: string | null
+  tds: string | null
+  transaction_id: string | null
+  last_error: string | null
+  /** waiting and past its due date */
+  overdue: boolean
+}
+export interface DepositRead {
+  deposit_ref: string | null
+  start_date: string | null
+  maturity_date: string | null
+  schedule_from: string | null
+  rate: string | null
+  compounding: DepositCompounding | null
+  interest_mode: DepositInterestMode | null
+  instalment: string | null
+  pay_account_id: string | null
+  book_balance: string
+  principal: string
+  closed_on: string | null
+  renewed_from_id: string | null
+  next_event: DepositEvent | null
+  /** waiting interest or maturity events that are due today or earlier */
+  waiting_to_confirm: number
+}
+export interface DepositUpcoming {
+  holding_id: string
+  holding_name: string
+  event_id: string
+  kind: 'instalment' | 'interest' | 'maturity'
+  due_date: string
+  expected: string
+  currency: string
+  overdue: boolean
+  last_error: string | null
+}
+export interface DepositConfirm {
+  on?: string | null
+  amount: string
+  tds?: string
+  pay_account_id?: string | null
+  renew?: string
+  /** the renewed deposit; its amount, start date and pay account are ignored by the server */
+  new_terms?: DepositIn | null
+}
+export interface DepositClose extends DepositConfirm { on: string }
 export interface RevaluationReport {
   currency: string
   date_to: string
@@ -447,6 +554,8 @@ export interface HoldingSettings {
   depreciation_rate?: string | null
   nominee_name?: string | null
   price_source?: PriceSource | null
+  /** the terms of a deposit; on update only the fields sent change */
+  deposit?: DepositTermsUpdate | null
 }
 export interface HoldingDocument { id: string; name: string; content_type: string; size: number; created_at: string }
 export interface PortfolioHistory {
@@ -514,6 +623,7 @@ export interface HoldingDetail extends Holding {
   trades: HoldingTrade[]
   prices: { id: string; as_of: string; price: string; source: string | null }[]
   documents: HoldingDocument[]
+  events: DepositEvent[]
 }
 export interface Portfolio {
   currency: string
@@ -844,7 +954,59 @@ export interface VaultCreatePayload {
 }
 
 // ── Endpoints ────────────────────────────────────────────────────────────────
+export interface TodoFolder {
+  id: string
+  name: string
+  project_id: string | null
+  project_name: string | null
+  mine: boolean
+  can_add: boolean
+  can_manage: boolean
+  open_count: number
+  is_default: boolean
+}
+
+export interface Todo {
+  id: string
+  folder_id: string
+  title: string
+  notes: string | null
+  due_on: string | null
+  due_is_month: boolean
+  assignee_id: string | null
+  assignee_label: string | null
+  done_at: string | null
+  created_by: string
+  created_at: string
+  mine: boolean
+}
+
+export interface TodoInput {
+  title?: string
+  folder_id?: string
+  due_on?: string | null
+  due_is_month?: boolean
+  notes?: string | null
+  assignee_id?: string | null
+  done?: boolean
+}
+
 export const wwApi = {
+  todoFolders: () => api.get<TodoFolder[]>('/todo-folders').then((r) => r.data),
+  addTodoFolder: (body: { name: string; project_id?: string | null }) => api.post<TodoFolder>('/todo-folders', body).then((r) => r.data),
+  updateTodoFolder: (id: string, body: { name?: string; project_id?: string | null }) => api.patch<TodoFolder>(`/todo-folders/${id}`, body).then((r) => r.data),
+  sharePreview: (id: string, projectId: string) =>
+    api.get<{ count: number; message: string }>(`/todo-folders/${id}/share-preview`, { params: { project_id: projectId } }).then((r) => r.data),
+  deleteTodoFolder: (id: string, tasks?: 'move' | 'delete', to?: string) =>
+    api.delete(`/todo-folders/${id}`, { params: { tasks, to } }).then(() => undefined),
+  todoDefault: () => api.get<{ folder_id: string }>('/me/todo-default').then((r) => r.data),
+  setTodoDefault: (folderId: string) => api.put<{ folder_id: string }>('/me/todo-default', { folder_id: folderId }).then((r) => r.data),
+  todos: (folderId: string) => api.get<Todo[]>('/todos', { params: { folder_id: folderId } }).then((r) => r.data),
+  dueSoonTodos: (today: string) => api.get<Todo[]>('/todos', { params: { due_soon: true, today } }).then((r) => r.data),
+  addTodo: (body: TodoInput & { title: string }) => api.post<Todo>('/todos', body).then((r) => r.data),
+  updateTodo: (id: string, body: TodoInput) => api.patch<Todo>(`/todos/${id}`, body).then((r) => r.data),
+  deleteTodo: (id: string) => api.delete(`/todos/${id}`).then(() => undefined),
+  todoPeople: (folderId: string) => api.get<{ user_id: string; name: string }[]>(`/todo-folders/${folderId}/people`).then((r) => r.data),
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
   listNominees: () => api.get<NomineeRow[]>('/nominees').then((r) => r.data),
@@ -1002,6 +1164,19 @@ export const wwApi = {
     api.post<Transaction>(`/transactions/${id}/correct`, { ...body, status: 'posted' }).then((r) => r.data),
   reverseTransaction: (id: string, date: string | null) =>
     api.post<Transaction>(`/transactions/${id}/reverse`, { date }).then((r) => r.data),
+  createCurrencyTransfer: (body: CurrencyTransferBody) =>
+    api.post<CurrencyTransfer>('/currency-transfers', body).then((r) => r.data),
+  /** Voids both halves and posts the corrected transfer in one step; `id` is either half. */
+  correctCurrencyTransfer: (id: string, body: CurrencyTransferBody) =>
+    api.post<CurrencyTransfer>(`/transactions/${id}/correct-transfer`, body).then((r) => r.data),
+  /** What one unit of `from` was worth in `to` on a day; null when no rate is saved. */
+  dayRate: (from: string, to: string, date: string): Promise<number | null> =>
+    api.get<{ rate: string }>('/exchange-rates/convert', { params: { from, to, amount: 1, date } })
+      .then((r) => Number(r.data.rate))
+      .catch((e: { response?: { status?: number } }) => {
+        if (e.response?.status === 404) return null
+        throw e
+      }),
   transactionHistory: (id: string) =>
     api.get<TxnHistoryEntry[]>(`/transactions/${id}/history`).then((r) => r.data),
   uploadAttachment: (id: string, file: File) => {
@@ -1017,11 +1192,15 @@ export const wwApi = {
   deleteAttachment: (id: string) => api.delete(`/transactions/${id}/attachment`).then(() => undefined),
   listHoldings: () => api.get<Holding[]>('/holdings').then((r) => r.data),
   getHolding: (id: string) => api.get<HoldingDetail>(`/holdings/${id}`).then((r) => r.data),
-  createHolding: (body: { name: string; kind: HoldingKind; project_id: string; currency: string; symbol?: string | null } & HoldingSettings) =>
+  createHolding: (body: { name: string; kind: HoldingKind; project_id: string; currency: string; symbol?: string | null; deposit?: DepositIn | null } & HoldingSettings) =>
     api.post<Holding>('/holdings', body).then((r) => r.data),
   addTrade: (id: string, body: { kind: string; on: string; units?: string; amount?: string; pay_account_id?: string | null; note?: string | null }) =>
     api.post<HoldingDetail>(`/holdings/${id}/trades`, body).then((r) => r.data),
   addPrice: (id: string, body: { as_of: string; price: string }) => api.post<HoldingDetail>(`/holdings/${id}/prices`, body).then((r) => r.data),
+  confirmDepositEvent: (id: string, eventId: string, body: DepositConfirm) => api.post<HoldingDetail>(`/holdings/${id}/events/${eventId}/confirm`, body).then((r) => r.data),
+  skipDepositEvent: (id: string, eventId: string) => api.post<HoldingDetail>(`/holdings/${id}/events/${eventId}/skip`).then((r) => r.data),
+  closeDeposit: (id: string, body: DepositClose) => api.post<HoldingDetail>(`/holdings/${id}/close`, body).then((r) => r.data),
+  depositUpcoming: (days = 30) => api.get<DepositUpcoming[]>('/deposits/upcoming', { params: { days } }).then((r) => r.data),
   deleteHolding: (id: string) => api.delete(`/holdings/${id}`).then(() => undefined),
   updateHolding: (id: string, body: HoldingSettings) => api.patch<HoldingDetail>(`/holdings/${id}`, body).then((r) => r.data),
   addHoldingDocument: (id: string, file: File) => {

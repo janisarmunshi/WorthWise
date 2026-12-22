@@ -1,29 +1,33 @@
-/* Colour themes. Tailwind's slate and accent shades read these variables (see tailwind.config.js),
+/* Colour themes: the Heirloom passbook palette (cocoa #2B1D16, paper #EFE6D8, gold #C9A227,
+   stamp red #B3261E). slate is the paper-to-cocoa neutral; emerald is the brand ink (cocoa-brown
+   buttons, gold accents); rose and red are stamp red. Amber, sky and indigo keep their meaning.
+   Colour themes. Tailwind's slate and accent shades read these variables (see tailwind.config.js),
    so a screen written with light-theme classes follows the theme without per-class dark: variants.
    In the dark theme the pale tints (50-300) become deep tints and the dark text shades (700-900)
    become light text; the middle shades (400-600: buttons, icons) keep their colour.
    Text shades are chosen to reach WCAG AA contrast (4.5:1) on the page, card and input backgrounds. */
 :root {
-  --c-slate-50: 248 250 252;
-  --c-slate-100: 241 245 249;
-  --c-slate-200: 226 232 240;
-  --c-slate-300: 203 213 225;
-  --c-slate-400: 96 110 130;
-  --c-slate-500: 82 96 117;
-  --c-slate-600: 71 85 105;
-  --c-slate-700: 51 65 85;
-  --c-slate-800: 30 41 59;
-  --c-slate-900: 15 23 42;
-  --c-emerald-50: 236 253 245;
-  --c-emerald-100: 209 250 229;
-  --c-emerald-200: 167 243 208;
-  --c-emerald-300: 110 231 183;
-  --c-emerald-400: 52 211 153;
-  --c-emerald-500: 16 185 129;
-  --c-emerald-600: 4 120 87;
-  --c-emerald-700: 6 95 70;
-  --c-emerald-800: 6 78 59;
-  --c-emerald-900: 2 44 34;
+  --font-heading: 'Libre Caslon Text', Georgia, 'Times New Roman', serif;
+  --c-slate-50: 247 242 234;
+  --c-slate-100: 239 230 216;
+  --c-slate-200: 224 212 194;
+  --c-slate-300: 201 186 166;
+  --c-slate-400: 112 95 82;
+  --c-slate-500: 100 82 70;
+  --c-slate-600: 86 68 56;
+  --c-slate-700: 66 50 40;
+  --c-slate-800: 52 37 29;
+  --c-slate-900: 43 29 22;
+  --c-emerald-50: 248 240 220;
+  --c-emerald-100: 241 228 194;
+  --c-emerald-200: 230 208 150;
+  --c-emerald-300: 214 184 104;
+  --c-emerald-400: 201 162 39;
+  --c-emerald-500: 150 112 30;
+  --c-emerald-600: 92 58 30;
+  --c-emerald-700: 70 44 24;
+  --c-emerald-800: 52 33 18;
+  --c-emerald-900: 36 23 13;
   --c-amber-50: 255 251 235;
   --c-amber-100: 254 243 199;
   --c-amber-200: 253 230 138;
@@ -34,26 +38,26 @@
   --c-amber-700: 180 83 9;
   --c-amber-800: 146 64 14;
   --c-amber-900: 120 53 15;
-  --c-rose-50: 255 241 242;
-  --c-rose-100: 255 228 230;
-  --c-rose-200: 254 205 211;
-  --c-rose-300: 253 164 175;
-  --c-rose-400: 251 113 133;
-  --c-rose-500: 244 63 94;
-  --c-rose-600: 225 29 72;
-  --c-rose-700: 190 18 60;
-  --c-rose-800: 159 18 57;
-  --c-rose-900: 136 19 55;
-  --c-red-50: 254 242 242;
-  --c-red-100: 254 226 226;
-  --c-red-200: 254 202 202;
-  --c-red-300: 252 165 165;
-  --c-red-400: 248 113 113;
-  --c-red-500: 239 68 68;
-  --c-red-600: 220 38 38;
-  --c-red-700: 185 28 28;
-  --c-red-800: 153 27 27;
-  --c-red-900: 127 29 29;
+  --c-rose-50: 251 236 233;
+  --c-rose-100: 247 216 211;
+  --c-rose-200: 240 186 178;
+  --c-rose-300: 226 140 128;
+  --c-rose-400: 205 80 66;
+  --c-rose-500: 190 52 40;
+  --c-rose-600: 179 38 30;
+  --c-rose-700: 150 30 24;
+  --c-rose-800: 122 26 20;
+  --c-rose-900: 98 22 17;
+  --c-red-50: 251 236 233;
+  --c-red-100: 247 216 211;
+  --c-red-200: 240 186 178;
+  --c-red-300: 226 140 128;
+  --c-red-400: 205 80 66;
+  --c-red-500: 190 52 40;
+  --c-red-600: 179 38 30;
+  --c-red-700: 150 30 24;
+  --c-red-800: 122 26 20;
+  --c-red-900: 98 22 17;
   --c-sky-50: 240 249 255;
   --c-sky-100: 224 242 254;
   --c-sky-200: 186 230 253;
@@ -74,31 +78,32 @@
   --c-indigo-700: 67 56 202;
   --c-indigo-800: 55 48 163;
   --c-indigo-900: 49 46 129;
-  --c-card: 255 255 255;
+  --c-card: 255 253 249;
+  --c-gain: 70 44 24;
 }
 
 .dark {
   color-scheme: dark;
-  --c-slate-50: 2 6 23;
-  --c-slate-100: 30 41 59;
-  --c-slate-200: 51 65 85;
-  --c-slate-300: 71 85 105;
-  --c-slate-400: 136 151 172;
-  --c-slate-500: 148 163 184;
-  --c-slate-600: 203 213 225;
-  --c-slate-700: 226 232 240;
-  --c-slate-800: 241 245 249;
-  --c-slate-900: 248 250 252;
-  --c-emerald-50: 2 44 34;
-  --c-emerald-100: 6 78 59;
-  --c-emerald-200: 6 95 70;
-  --c-emerald-300: 4 120 87;
-  --c-emerald-400: 52 211 153;
-  --c-emerald-500: 16 185 129;
-  --c-emerald-600: 4 120 87;
-  --c-emerald-700: 110 231 183;
-  --c-emerald-800: 167 243 208;
-  --c-emerald-900: 209 250 229;
+  --c-slate-50: 17 16 20;
+  --c-slate-100: 36 35 41;
+  --c-slate-200: 50 48 57;
+  --c-slate-300: 68 66 76;
+  --c-slate-400: 150 147 162;
+  --c-slate-500: 168 165 178;
+  --c-slate-600: 198 196 207;
+  --c-slate-700: 222 220 228;
+  --c-slate-800: 237 236 241;
+  --c-slate-900: 248 247 250;
+  --c-emerald-50: 30 22 46;
+  --c-emerald-100: 45 32 72;
+  --c-emerald-200: 64 44 104;
+  --c-emerald-300: 96 64 150;
+  --c-emerald-400: 168 112 245;
+  --c-emerald-500: 184 136 250;
+  --c-emerald-600: 124 58 237;
+  --c-emerald-700: 196 160 255;
+  --c-emerald-800: 220 198 255;
+  --c-emerald-900: 238 228 255;
   --c-amber-50: 69 26 3;
   --c-amber-100: 120 53 15;
   --c-amber-200: 146 64 14;
@@ -109,26 +114,26 @@
   --c-amber-700: 252 211 77;
   --c-amber-800: 253 230 138;
   --c-amber-900: 254 243 199;
-  --c-rose-50: 76 5 25;
-  --c-rose-100: 136 19 55;
-  --c-rose-200: 159 18 57;
-  --c-rose-300: 190 18 60;
-  --c-rose-400: 251 113 133;
-  --c-rose-500: 244 63 94;
-  --c-rose-600: 251 113 133;
-  --c-rose-700: 253 164 175;
-  --c-rose-800: 254 205 211;
-  --c-rose-900: 255 228 230;
-  --c-red-50: 69 10 10;
-  --c-red-100: 127 29 29;
-  --c-red-200: 153 27 27;
-  --c-red-300: 185 28 28;
-  --c-red-400: 248 113 113;
-  --c-red-500: 239 68 68;
-  --c-red-600: 248 113 113;
-  --c-red-700: 252 165 165;
-  --c-red-800: 254 202 202;
-  --c-red-900: 254 226 226;
+  --c-rose-50: 52 16 22;
+  --c-rose-100: 84 22 32;
+  --c-rose-200: 112 28 40;
+  --c-rose-300: 150 34 50;
+  --c-rose-400: 246 120 136;
+  --c-rose-500: 242 92 110;
+  --c-rose-600: 248 128 142;
+  --c-rose-700: 252 160 170;
+  --c-rose-800: 254 198 204;
+  --c-rose-900: 255 226 230;
+  --c-red-50: 52 16 22;
+  --c-red-100: 84 22 32;
+  --c-red-200: 112 28 40;
+  --c-red-300: 150 34 50;
+  --c-red-400: 246 120 136;
+  --c-red-500: 242 92 110;
+  --c-red-600: 248 128 142;
+  --c-red-700: 252 160 170;
+  --c-red-800: 254 198 204;
+  --c-red-900: 255 226 230;
   --c-sky-50: 8 47 73;
   --c-sky-100: 12 74 110;
   --c-sky-200: 7 89 133;
@@ -149,8 +154,21 @@
   --c-indigo-700: 165 180 252;
   --c-indigo-800: 199 210 254;
   --c-indigo-900: 224 231 255;
-  --c-card: 15 23 42;
+  --c-card: 28 27 32;
+  --c-gain: 74 222 128;
 }
+
+/* headings in the app use the passbook serif; body text and figures stay in the sans */
+h1, h2, h3 { font-family: var(--font-heading); }
+
+/* the black theme: violet accent, bold sans headings, rounder cards, pill buttons and chips.
+   Shapes change only under .dark; the landing page keeps its own look (see .dark .landing below). */
+.dark :where(h1, h2, h3):not(.landing *) { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-weight: 700; letter-spacing: -0.01em; }
+.dark :not(.landing *).rounded-md { border-radius: 0.625rem; }
+.dark :not(.landing *).rounded-lg { border-radius: 0.875rem; }
+.dark :not(.landing *).rounded-xl, .dark :not(.landing *).rounded-2xl { border-radius: 1.25rem; }
+.dark :is(button, a):not(.landing *):is(.bg-emerald-600, .bg-emerald-700, .bg-rose-600, .bg-slate-800, .border) { border-radius: 9999px; }
+.dark :not(.landing *).rounded:is(.text-xs) { border-radius: 9999px; }
 
 /* white is also the text colour on buttons, so only the background is themed */
 .dark .bg-white { background-color: rgb(var(--c-card)); }
@@ -161,12 +179,12 @@
 /* readable contrast (WCAG AA): in the dark theme the 600 reds are light text tints, so solid red
    buttons keep a deep red under their white text; green buttons darken on hover in both themes;
    the few green 600 texts use the light green */
-.dark .bg-rose-600 { background-color: rgb(190 18 60); }
-.dark .hover\:bg-emerald-700:hover { background-color: rgb(6 95 70); }
-.dark .text-emerald-600 { color: rgb(52 211 153); }
-.dark .hover\:bg-rose-700:hover { background-color: rgb(159 18 57); }
+.dark .bg-rose-600 { background-color: rgb(190 40 60); }
+.dark .hover\:bg-emerald-700:hover { background-color: rgb(109 40 217); }
+.dark .text-emerald-600 { color: rgb(196 160 255); }
+.dark .hover\:bg-rose-700:hover { background-color: rgb(160 30 50); }
 /* white-text buttons on shades that turn into light tints in the dark theme keep a deep background */
-.dark .text-white.bg-slate-800, .dark .text-white.hover\:bg-slate-900:hover { background-color: rgb(51 65 85); }
+.dark .text-white.bg-slate-800, .dark .text-white.hover\:bg-slate-900:hover { background-color: rgb(50 48 57); }
 .dark .text-white.bg-sky-700 { background-color: rgb(3 105 161); }
 .dark .text-white.hover\:bg-sky-800:hover { background-color: rgb(7 89 133); }
 /* amber 600 is too pale under white text in either theme */
@@ -176,28 +194,52 @@
 
 /* public landing page: its own type and a visible keyboard focus on its two backgrounds */
 .landing { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
-.landing-display { font-family: 'Bricolage Grotesque', 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: -0.015em; }
-.landing-figure { font-variant-numeric: tabular-nums; color: #8a6118; font-weight: 500; }
-.landing-focus:focus-visible { outline: 3px solid #B07D22; outline-offset: 2px; }
-.landing-focus-light:focus-visible { outline: 3px solid #E8C47C; outline-offset: 2px; }
+.landing-display { font-family: 'Libre Caslon Display', 'Libre Caslon Text', Georgia, serif; font-weight: 400; letter-spacing: -0.01em; }
+.landing-figure { font-variant-numeric: tabular-nums; font-weight: 600; }
+/* the passbook page: paper with a gold offset edge, dashed ruled lines, and a rubber stamp */
+.landing-passbook { box-shadow: 6px 6px 0 #C9A227; }
+.landing-passbook-row { border-bottom: 1px dashed #B8A88E; }
+.landing-stamp { display: inline-block; border: 2px solid #B3261E; color: #B3261E; transform: rotate(-4deg); padding: 3px 9px; font-size: 0.8rem; font-weight: 700; border-radius: 2px; }
+.landing-stamp-corner { position: absolute; top: 14px; right: 14px; transform: rotate(-3deg); font-size: 0.75rem; padding: 2px 8px; }
+.landing-focus:focus-visible { outline: 3px solid #8A6A12; outline-offset: 2px; }
+.landing-focus-light:focus-visible { outline: 3px solid #C9A227; outline-offset: 2px; }
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }
 @keyframes landing-total-in { from { opacity: 0.2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .landing-total { animation: none; } }
 /* the landing page stays light under the app's dark theme: undo the global dark overrides it would catch */
 .dark .landing { color-scheme: light; }
 .dark .landing .bg-white { background-color: #fff; }
-.dark .landing input, .dark .landing select, .dark .landing textarea { background-color: transparent; color: #0E3B39; }
-.dark .landing input::placeholder, .dark .landing textarea::placeholder { color: #5b6763; }
-.dark .landing ::selection { background: rgb(232 196 124 / 0.5); }
-/* the playground's net worth never breaks inside the number: it scales with the width of its card instead */
-.landing-networth-card { container-type: inline-size; }
-.landing-networth { font-size: clamp(1rem, 7.5cqi, 1.875rem); line-height: 1.15; }
+.dark .landing input, .dark .landing select, .dark .landing textarea { background-color: transparent; color: #2B1D16; }
+.dark .landing input::placeholder, .dark .landing textarea::placeholder { color: #5E4A3C; }
+.dark .landing ::selection { background: rgb(201 162 39 / 0.5); }
+/* controls on the cocoa hero keep their cocoa background and paper text in the dark theme too */
+.dark .landing .landing-on-cocoa { background-color: #2B1D16; color: #EFE6D8; }
 /* the promises as a ledger: hairline between lines, a double rule under the last, like a closed account */
-.landing-ledger { border-top: 1px solid rgb(14 59 57 / 0.15); border-bottom: 3px double #B07D22; }
-.landing-ledger > div + div { border-top: 1px solid rgb(14 59 57 / 0.15); }
+.landing-ledger { border-top: 1px solid rgb(43 29 22 / 0.15); border-bottom: 3px double #8A6A12; }
+.landing-ledger > div + div { border-top: 1px solid rgb(43 29 22 / 0.15); }
 /* the steps as one numbered line: down the left on a phone, across the top from md up */
-.landing-step::before { content: ''; position: absolute; background: rgb(176 125 34 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
+.landing-step::before { content: ''; position: absolute; background: rgb(138 106 18 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
 .landing-step:last-child::before { display: none; }
 @media (min-width: 768px) {
   .landing-step::before { left: 40px; right: -2.5rem; top: 19px; bottom: auto; width: auto; height: 2px; }
 }
+
+/* articles: text for reading, with tables ruled like a passbook page */
+.article-body { font-size: 1.125rem; line-height: 1.7; }
+.article-body > * + * { margin-top: 1.15em; }
+.article-body h2 { font-size: 1.55rem; line-height: 1.25; font-weight: 700; margin-top: 1.9em; }
+.article-body h2 + * { margin-top: 0.6em; }
+.article-body ul { list-style: disc; padding-left: 1.3em; }
+.article-body ol { list-style: decimal; padding-left: 1.5em; }
+.article-body li + li { margin-top: 0.6em; }
+.article-body a { text-decoration: underline; text-decoration-color: #8A6A12; text-decoration-thickness: 2px; text-underline-offset: 3px; border-radius: 2px; }
+.article-body a:focus-visible { outline: 3px solid #8A6A12; outline-offset: 2px; }
+.article-body table { width: 100%; background: #F7F2EA; border-collapse: collapse; font-size: 1rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.article-body caption { text-align: left; font-weight: 600; padding-bottom: 0.6em; }
+.article-body :is(th, td) { padding: 0.65em 0.9em; text-align: right; border-bottom: 1px dashed #B8A88E; }
+.article-body :is(th, td):first-child { text-align: left; }
+.article-body th { font-weight: 600; border-bottom: 2px solid #2B1D16; }
+.article-body tfoot td { font-weight: 700; border-bottom: 0; }
+.article-body tfoot tr:first-child td { border-top: 2px solid #2B1D16; }
+.article-body blockquote { background: #F7F2EA; padding: 1.1em 1.3em; }
+.article-body .article-note { font-size: 0.95rem; color: #5E4A3C; }

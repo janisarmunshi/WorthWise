@@ -9,8 +9,12 @@ import { localToday } from '@/lib/dates'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { DocumentList, openDocument } from '@/components/DocumentList'
 import { errorText } from '@/components/TransactionForm'
-import { HOLDING_KINDS, TRADE_LABELS, financialYear, gainClass, kindLabel, percentText, tradeProblem, type TradeForm } from '@/lib/investments'
-import { normalizeAmount } from '@/lib/txnForm'
+import { HOLDING_KINDS, TRADE_LABELS, financialYear, gainClass, gainPercent, kindLabel, percentText, tradeProblem, type TradeForm } from '@/lib/investments'
+import { trendPoints } from '@/lib/reportLook'
+import { Sparkline } from '@/components/reports/Sparkline'
+import { normalizeAmount, toUnits } from '@/lib/txnForm'
+import { AddDepositDetails, DepositFields, DepositPanel } from '@/components/Deposits'
+import { emptyDeposit, holdingValue, isDepositKind, showsUnits, toDepositIn, validateDeposit } from '@/lib/deposits'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -30,12 +34,16 @@ export function Investments() {
   const [projectId, setProjectId] = useState('')
   const [currency, setCurrency] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts, enabled: adding })
+  const [dep, setDep] = useState(() => emptyDeposit(localToday()))
+  const isDeposit = isDepositKind(kind)
+  const depositReady = !isDeposit || (validateDeposit(kind, dep) === null && Number(normalizeAmount(dep.rate) ?? 0) > 0 && (kind === 'recurring_deposit' && !dep.running ? true : toUnits(dep.amount) > 0n))
 
-  const refresh = () => { for (const key of ['holdings', 'holding', 'portfolio', 'portfolio-history', 'gains', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
+  const refresh = () => { for (const key of ['holdings', 'holding', 'portfolio', 'portfolio-history', 'gains', 'accounts', 'transactions', 'deposits']) void qc.invalidateQueries({ queryKey: k(key) }) }
   const fail = (e: unknown) => setError(errorText(e, 'That did not work.'))
   const create = useMutation({
-    mutationFn: () => wwApi.createHolding({ name: name.trim(), kind, project_id: projectId, currency: currency || projects.data?.find((p) => p.id === projectId)?.base_currency || '' }),
-    onSuccess: (h) => { setError(null); setAdding(false); setName(''); setOpen(h.id); refresh() },
+    mutationFn: () => wwApi.createHolding({ name: name.trim(), kind, project_id: projectId, currency: currency || projects.data?.find((p) => p.id === projectId)?.base_currency || '', ...(isDeposit ? { deposit: toDepositIn(kind, dep) } : {}) }),
+    onSuccess: (h) => { setError(null); setAdding(false); setName(''); setDep(emptyDeposit(localToday())); setOpen(h.id); refresh() },
     onError: fail,
   })
   const p = pf.data
@@ -55,7 +63,7 @@ export function Investments() {
       {p && (
         <section className={`${card} space-y-3`} aria-label="Portfolio">
           <div className="grid gap-3 grid-cols-2 md:grid-cols-5 text-sm">
-            <div><p className="text-xs text-slate-500">Value now</p><p className="text-xl font-semibold">{money(p.value)}</p></div>
+            <div><p className="text-xs text-slate-500">Value now</p><p className="text-2xl font-semibold tabular-nums">{money(p.value)}</p></div>
             <div><p className="text-xs text-slate-500">Cost</p><p className="font-medium">{money(p.cost)}</p></div>
             <div><p className="text-xs text-slate-500">Unrealised gain</p><p className={`font-medium ${gainClass(p.unrealised)}`}>{money(p.unrealised)}</p></div>
             <div><p className="text-xs text-slate-500">Realised gain</p><p className={`font-medium ${gainClass(p.realised)}`}>{money(p.realised)}</p></div>
@@ -87,9 +95,10 @@ export function Investments() {
             </select>
             <CurrencySelect value={currency} onChange={setCurrency} title="Holding currency" />
           </div>
+          {isDeposit && <DepositFields kind={kind} value={dep} onChange={setDep} accounts={accounts.data ?? []} today={localToday()} />}
           <div className="flex justify-end gap-2">
             <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={() => setAdding(false)}>Cancel</button>
-            <button type="button" className={primary} disabled={!name.trim() || !projectId || !currency || create.isPending} onClick={() => create.mutate()}>Save</button>
+            <button type="button" className={primary} disabled={!name.trim() || !projectId || !currency || !depositReady || create.isPending} onClick={() => create.mutate()}>Save</button>
           </div>
         </section>
       )}
@@ -100,11 +109,14 @@ export function Investments() {
           <li key={h.id} className={card}>
             <button type="button" className="w-full text-left" aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? null : h.id)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span><span className="font-medium">{h.name}</span> <span className="text-xs text-slate-500">{kindLabel(h.kind)} · {Number(h.units)} units</span></span>
-                <span className="font-mono">{h.market_value ? <>{formatMoney(h.market_value, h.currency)}{h.estimated && <span className="ml-1 text-xs font-sans text-slate-500">estimated</span>}</> : <span className="text-xs text-slate-500">no price yet</span>}</span>
+                <span><span className="font-medium">{h.name}</span> <span className="text-xs text-slate-500">{kindLabel(h.kind)}{showsUnits(h) && ` · ${Number(h.units)} units`}</span></span>
+                <span className="flex items-center gap-3"><HoldingTrend id={h.id} name={h.name} /><span className="tabular-nums font-medium">{(() => {
+                  const v = holdingValue(h)
+                  return v.amount ? <>{formatMoney(v.amount, h.currency)}{v.note && <span className="ml-1 text-xs font-sans text-slate-500">{v.note}</span>}</> : <span className="text-xs text-slate-500">{v.note ?? 'no price yet'}</span>
+                })()}</span></span>
               </div>
               <p className="text-xs text-slate-500">
-                cost {formatMoney(h.cost, h.currency)}{h.unrealised !== null && <> · <span className={gainClass(h.unrealised)}>{formatMoney(h.unrealised, h.currency)} unrealised</span></>} · realised <span className={gainClass(h.realised)}>{formatMoney(h.realised, h.currency)}</span> · return {percentText(h.xirr)}
+                cost {formatMoney(h.cost, h.currency)}{h.unrealised !== null && <> · <span className={`font-medium ${gainClass(h.unrealised)}`}>{formatMoney(h.unrealised, h.currency)}{gainPercent(h.unrealised, h.cost) && ` (${gainPercent(h.unrealised, h.cost)})`} unrealised</span></>} · realised <span className={gainClass(h.realised)}>{formatMoney(h.realised, h.currency)}</span> · return {percentText(h.xirr)}
               </p>
             </button>
             {open === h.id && <HoldingPanel id={h.id} currency={h.currency} canRecord={canRecord} onChanged={refresh} onError={fail} />}
@@ -114,6 +126,14 @@ export function Investments() {
       <Gains />
     </div>
   )
+}
+
+/** The price line of one holding, once it has at least three prices. */
+function HoldingTrend({ id, name }: { id: string; name: string }) {
+  const k = useOrgKey()
+  const detail = useQuery({ queryKey: k('holding', id), queryFn: () => wwApi.getHolding(id), staleTime: 5 * 60_000 })
+  const points = trendPoints(detail.data?.prices ?? [])
+  return points ? <Sparkline points={points} label={`${name} price trend`} /> : null
 }
 
 function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: string; currency: string; canRecord: boolean; onChanged: () => void; onError: (e: unknown) => void }) {
@@ -128,10 +148,20 @@ function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: str
   const pay = (accounts.data ?? []).filter((a) => a.is_active && !a.is_heading && (a.type === 'asset' || a.type === 'liability') && a.id !== detail.data?.account_id)
   const d = detail.data
   if (!d) return <p className="text-sm text-slate-500 mt-2">Loading…</p>
+  if (d.deposit) {
+    return (
+      <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
+        <DepositPanel d={d} accounts={accounts.data ?? []} canRecord={canRecord} onChanged={onChanged} onError={onError} />
+        {canRecord ? <HoldingSettingsForm d={d} onSaved={onChanged} onError={onError} /> : <HoldingFacts d={d} />}
+        <Documents d={d} canRecord={canRecord} onChanged={onChanged} onError={onError} />
+      </div>
+    )
+  }
   const set = (patch: Partial<TradeForm>) => setT((x) => ({ ...x, ...patch }))
   const px = normalizeAmount(price)
   return (
     <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
+      {canRecord && isDepositKind(d.kind) && <AddDepositDetails d={d} accounts={accounts.data ?? []} onSaved={onChanged} onError={onError} />}
       {canRecord ? <>
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Kind of trade" value={t.kind} onChange={(e) => set({ kind: e.target.value as TradeForm['kind'] })} className={`${field} bg-white`}>{Object.entries(TRADE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>

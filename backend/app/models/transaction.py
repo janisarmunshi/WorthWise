@@ -137,6 +137,8 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     reversal_of_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("transaction.id", ondelete="SET NULL"), nullable=True
     )
+    # Both halves of a transfer between currencies carry the same value (services.currency_transfer).
+    transfer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     voided_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
@@ -154,6 +156,14 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
             "recurring_due",
             unique=True,
             postgresql_where=text("recurring_entry_id IS NOT NULL"),
+        ),
+        # a transfer has at most one half in each currency
+        Index(
+            "uq_transaction_transfer_currency",
+            "transfer_id",
+            "currency",
+            unique=True,
+            postgresql_where=text("transfer_id IS NOT NULL"),
         ),
     )
 

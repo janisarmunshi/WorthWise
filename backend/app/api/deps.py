@@ -256,7 +256,8 @@ class RequestContext:
     def sees_full_amounts(self, project_id: uuid.UUID | None) -> bool:
         """Full (shadow) amounts on ``project_id``; with ``None``, on every project."""
         if project_id is None:
-            return self._shadow_everywhere()
+            # full amounts in the projects they can open are not full amounts in all of them
+            return self.sees_all_projects and self._shadow_everywhere()
         return self.can_view_shadow(project_id)
 
     def _shadow_everywhere(self) -> bool:

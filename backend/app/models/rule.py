@@ -41,3 +41,7 @@ class Rule(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     conditions: Mapped[list] = mapped_column(JSONB, nullable=False)
     actions: Mapped[list] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # who made it: a rule naming a payee or category hidden from someone stays visible to its maker
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
+    )

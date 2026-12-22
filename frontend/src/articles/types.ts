@@ -1,0 +1,22 @@
+import type { ComponentType } from 'react'
+
+export interface Article {
+  /** Its address: /articles/<slug>/. Never change it once published. */
+  slug: string
+  /** For search results and link previews, WorthWise included; at most 70 characters. */
+  title: string
+  /** At most 160 characters. */
+  description: string
+  /** The heading on the page. */
+  heading: string
+  /** One or two sentences under the heading and in the list of articles. */
+  summary: string
+  /** YYYY-MM-DD */
+  published: string
+  minutes: number
+  /** The line above the closing button. */
+  closing: string
+  /** The public page the closing button opens. */
+  next: { path: string; label: string }
+  Body: ComponentType
+}

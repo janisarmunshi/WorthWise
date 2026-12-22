@@ -1,0 +1,33 @@
+import type { Article } from './types'
+import { FamilyBudget } from './FamilyBudget'
+import { SendingMoneyHome } from './SendingMoneyHome'
+
+/** Newest first. Each one also needs a preview picture: add it to scripts/og-cards.mjs. */
+export const ARTICLES: Article[] = [
+  {
+    slug: 'share-a-family-budget-without-sharing-everything',
+    title: 'Share a family budget, keep your own money private | WorthWise',
+    description: 'How to share a family budget and keep personal money private: decide what is shared, agree what each person puts in, and talk for ten minutes a month.',
+    heading: 'Sharing a family budget without sharing everything',
+    summary: 'Decide together what is shared, agree what each person puts in, and look at one page once a month.',
+    published: '2026-12-21',
+    minutes: 5,
+    closing: 'Share the home. Keep the rest your own.',
+    next: { path: '/?src=article-sharing', label: 'See how WorthWise works' },
+    Body: FamilyBudget,
+  },
+  {
+    slug: 'sending-money-home-to-build-a-house-in-ghana',
+    title: 'Building a house in Ghana from abroad: track the money | WorthWise',
+    description: 'Sending money home to build a house in Ghana? Record three figures each time, pay by stage and check what is left every week. With an example to copy.',
+    heading: 'Sending money home to build a house in Ghana: how to keep track of every cedi',
+    summary: 'Three figures to write down each time you send money, and one message a week so both of you see the same figures.',
+    published: '2026-12-21',
+    minutes: 5,
+    closing: 'Keep the house money in one place you can both see.',
+    next: { path: '/ghana/?src=article-house', label: 'See WorthWise for Ghanaian families' },
+    Body: SendingMoneyHome,
+  },
+]
+
+export const articleHref = (slug: string): string => `/articles/${slug}/`

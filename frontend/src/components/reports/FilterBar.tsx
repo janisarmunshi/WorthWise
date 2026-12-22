@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { Project } from '@/lib/api'
+import { QUICK } from '@/lib/reportLook'
 import { PRESETS, type Preset } from '@/lib/periods'
 import type { Columns, Compare, CurrencyView, ReportFilters } from '@/lib/reportParams'
 import { chooseProjects, projectChoice } from '@/lib/reportParams'
@@ -28,16 +30,33 @@ function Label({ text, children }: { text: string; children: React.ReactNode }) 
 
 export function FilterBar({ filters: f, onChange, projects, multi, myCurrency, onChangeMyCurrency }: Props) {
   const choice = projectChoice(f)
+  const quick = QUICK.some((q) => q.preset === f.preset)
+  const [more, setMore] = useState(!quick)
+  const showAll = more || !quick
 
   return (
-    <div className="flex flex-wrap items-end gap-2 mb-3 no-print">
-      <Label text="Period">
+    <div className="mb-3 no-print">
+    <div role="radiogroup" aria-label="Period" className="mb-2 flex flex-wrap items-center gap-1.5">
+      {QUICK.map((q) => (
+        <button key={q.preset} type="button" role="radio" aria-checked={f.preset === q.preset}
+          onClick={() => onChange({ preset: q.preset })}
+          className={`min-h-[36px] rounded-full border px-3.5 text-sm font-medium sm:min-h-0 sm:py-1 ${f.preset === q.preset ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+          {q.label}
+        </button>
+      ))}
+      <button type="button" aria-expanded={showAll} onClick={() => setMore(!showAll)}
+        className={`min-h-[36px] rounded-full border px-3.5 text-sm sm:min-h-0 sm:py-1 ${!quick ? 'border-emerald-600 text-emerald-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+        {quick ? 'More…' : 'Other period'}
+      </button>
+    </div>
+    <div className="flex flex-wrap items-end gap-2">
+      {showAll && <Label text="Period">
         <select className={field} value={f.preset} onChange={(e) => onChange({ preset: e.target.value as Preset })}>
           {PRESETS.map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
-      </Label>
+      </Label>}
       {f.preset === 'custom' && (
         <>
           <Label text="From">
@@ -129,6 +148,7 @@ export function FilterBar({ filters: f, onChange, projects, multi, myCurrency, o
           exchange rate to the one you choose (Exchange rates tab).
         </p>
       )}
+    </div>
     </div>
   )
 }

@@ -1,10 +1,12 @@
 import {
-  Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, LineChart, ResponsiveContainer, Sankey, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ResponsiveContainer, Sankey, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
 import { balanceFlow, type FlowItem } from '@/lib/flow'
 import { amount } from './format'
 import { useIsDark } from '@/lib/theme'
+import { GROUP_PALETTE, groupColors } from '@/lib/reportLook'
+import { useTokens } from '@/components/dashboard/ui'
 
 // First three slots of the data-viz reference palette: distinct for every colour-vision type.
 // Every chart also has a legend or labelled axis, and its figures are in a table beside it.
@@ -106,6 +108,7 @@ const rowOf = (report: ReportData, key: string) => report.rows.find((r) => r.key
 /** Income against expenses per month, with the net as a line (income and expenses by month). */
 export function IncomeExpenseChart({ report, onDrill }: { report: ReportData; onDrill: (ref: DrillRef, title: string) => void }) {
   const c = useChartColors()
+  const t = useTokens({ inn: 'gain', out: 'rose-500', kept: 'slate-600' })
   const income = rowOf(report, 'total:income')
   const expense = rowOf(report, 'total:expense')
   const net = rowOf(report, 'net')
@@ -127,9 +130,9 @@ export function IncomeExpenseChart({ report, onDrill }: { report: ReportData; on
         <YAxis tick={c.axis} tickFormatter={tick} width={56} />
         <Tooltip formatter={tip(report.currency)} {...c.tooltip} />
         <Legend wrapperStyle={{ fontSize: 12 }} formatter={legendText} />
-        <Bar name="Income" dataKey="income" fill={BLUE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(income, 'Income') as never} />
-        <Bar name="Expenses" dataKey="expense" fill={ORANGE} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(expense, 'Expenses') as never} />
-        <Line name="Net" dataKey="net" stroke={AQUA} strokeWidth={2} />
+        <Bar name="Money in" dataKey="income" fill={t.inn} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(income, 'Income') as never} />
+        <Bar name="Money out" dataKey="expense" fill={t.out} radius={[4, 4, 0, 0]} cursor="pointer" onClick={drill(expense, 'Expenses') as never} />
+        <Line name="Kept" dataKey="net" stroke={t.kept} strokeWidth={2} dot={{ r: 4 }} />
       </ComposedChart>
     </Frame>
   )
@@ -144,15 +147,18 @@ export function CategoryBars({
   onDrill: (ref: DrillRef, title: string) => void
 }) {
   const c = useChartColors()
+  const dark = useIsDark()
   const currency = report.columns[column]?.currency ?? report.currency
   // top level of the breakdown only: a category tree starts under its single root
   const accounts = report.rows.filter((r) => r.kind === 'account' || r.kind === 'direct')
   const minDepth = Math.min(...accounts.map((r) => r.depth), Infinity)
   const roots = accounts.filter((r) => r.depth === minDepth)
   const shown = roots.length === 1 && roots[0].has_children ? accounts.filter((r) => r.depth === minDepth + 1) : roots
+  const slots = groupColors(report.rows)
   const data = shown
     // never name a data key "ref": Recharts spreads data onto the SVG element, where it means a React ref
-    .map((r) => ({ label: r.label, value: Number(r.values[column]), link: r.drill[column] }))
+    // the same colour as the category's chip in the table below
+    .map((r, i) => ({ label: r.label, value: Number(r.values[column]), link: r.drill[column], fill: GROUP_PALETTE[slots.get(r.key) ?? i % GROUP_PALETTE.length][dark ? 'dark' : 'light'] }))
     .filter((d) => d.value !== 0)
     .sort((a, b) => b.value - a.value)
   if (!data.length) return null
@@ -168,7 +174,9 @@ export function CategoryBars({
           onClick={((item: { payload?: { link: DrillRef | null; label: string } }) => {
             if (item.payload?.link) onDrill(item.payload.link, item.payload.label)
           }) as never}
-        />
+        >
+          {data.map((d) => <Cell key={d.label} fill={d.fill} />)}
+        </Bar>
       </BarChart>
     </Frame>
   )

@@ -18,6 +18,8 @@ export interface ReportFilters {
   currency: string
   depth: number | null
   showZero: boolean
+  /** Balance sheet only: months side by side (default) or projects side by side. */
+  balanceLayout?: 'months' | 'project'
 }
 
 export const DEFAULT_FILTERS: ReportFilters = {
