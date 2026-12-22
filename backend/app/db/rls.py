@@ -54,6 +54,9 @@ HOUSEHOLD_SCOPED_TABLES = [
     "lending_document",
     "lending_reminder",
     "deposit_event",
+    "todo_folder",
+    "todo",
+    "todo_pref",
 ]
 
 # Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.
