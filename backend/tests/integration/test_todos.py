@@ -425,3 +425,35 @@ async def test_who_a_shared_task_can_be_for(env):
     mine = await _folder(client, w.ed, "Mine")
     assert (await client.get(f"{API}/todo-folders/{mine}/people", headers=w.ed)).json() == []
     assert (await client.get(f"{API}/todo-folders/{fam}/people", headers=w.vi)).status_code == 403
+
+
+
+async def test_first_visit_gives_way_to_a_folder_made_a_moment_earlier(env, monkeypatch):
+    # the page asks for the folders and the default at once; the other request makes "My to-dos" between this
+    # request's look and its insert
+    from app.api.v1 import todos as todos_api
+
+    client, sys_sessions, _ = env
+    w = await _world(client)
+    real = todos_api._name_taken
+    raced = False
+
+    async def made_meanwhile(ctx, name, **kw):
+        nonlocal raced
+        if not raced:
+            raced = True
+            async with sys_sessions() as s:
+                await s.execute(
+                    text("INSERT INTO todo_folder (id, household_id, created_by, name) VALUES (gen_random_uuid(), :h, :u, :n)"),
+                    {"h": ctx.household_id, "u": ctx.user.id, "n": name},
+                )
+                await s.commit()
+            return False
+        return await real(ctx, name, **kw)
+
+    monkeypatch.setattr(todos_api, "_name_taken", made_meanwhile)
+    r = await client.get(f"{API}/me/todo-default", headers=w.ed)
+    assert r.status_code == 200, r.text
+    assert raced
+    names = [f["name"] for f in (await client.get(f"{API}/todo-folders", headers=w.ed)).json()]
+    assert names == ["My to-dos"]

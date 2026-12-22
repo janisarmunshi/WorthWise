@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import RequestContext, get_context
@@ -107,18 +108,27 @@ async def default_folder(ctx: RequestContext) -> TodoFolder:
     private = [f for f in own if acc.is_only_me(f, live)]
     chosen = next((f for f in private if f.name == MY_TODOS), private[0] if private else None)
     if chosen is None:
+        # a page asks for the folders and the default at once: both may get here on a first visit, so the
+        # insert gives way to one made a moment earlier and the folder is read back
         name = MY_TODOS
         n = 2
         while await _name_taken(ctx, name):
             name, n = f"{MY_TODOS} {n}", n + 1
-        chosen = TodoFolder(household_id=ctx.household_id, created_by=ctx.user.id, name=name, project_id=None)
-        ctx.db.add(chosen)
-        await ctx.db.flush()
-    if pref is None:
-        pref = TodoPref(household_id=ctx.household_id, user_id=ctx.user.id)
-        ctx.db.add(pref)
-    pref.folder_id = chosen.id
-    await ctx.db.flush()
+        await ctx.db.execute(
+            pg_insert(TodoFolder).values(id=uuid.uuid4(), household_id=ctx.household_id, created_by=ctx.user.id, name=name, project_id=None)
+            .on_conflict_do_nothing(index_elements=["household_id", "created_by", "name"])
+        )
+        chosen = (
+            await ctx.db.execute(
+                select(TodoFolder).where(TodoFolder.household_id == ctx.household_id, TodoFolder.created_by == ctx.user.id, TodoFolder.name == name)
+            )
+        ).scalar_one()
+    await ctx.db.execute(
+        pg_insert(TodoPref).values(id=uuid.uuid4(), household_id=ctx.household_id, user_id=ctx.user.id, folder_id=chosen.id)
+        .on_conflict_do_update(index_elements=["household_id", "user_id"], set_={"folder_id": chosen.id})
+    )
+    if pref is not None:
+        await ctx.db.refresh(pref)
     return chosen
 
 
