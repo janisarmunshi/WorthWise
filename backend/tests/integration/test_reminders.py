@@ -403,3 +403,16 @@ async def test_month_todo_is_due_on_the_first(env, mails):
         assert f"To-do: Car service ({first:%b %Y})" in body
     else:
         assert "Car service" not in body
+
+
+async def test_todo_for_someone_who_lost_access_goes_to_everyone(env, mails):
+    client, _, _ = env
+    subs, h, ids, home = await _todo_world(client)
+    fam = await _shared(client, h["own"], home)
+    await _add(client, h["own"], "Renew the FD", fam, assignee_id=ids["mem"])
+    r = await client.patch(f"{API}/members/{subs['mem']}/access", headers=h["own"],
+                           json={"project_access": [{"project_id": home, "access_level": "none"}]})
+    assert r.status_code == 200, r.text
+    await run_reminders(MORNING)
+    assert "Renew the FD" in _body(mails, subs["own"]) and "Renew the FD" in _body(mails, subs["adm"])
+    assert "Renew the FD" not in _body(mails, subs["mem"])

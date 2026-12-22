@@ -187,9 +187,21 @@ async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, to
             )
         )
     ).all()
+    people = {
+        m.user_id: member_context(s, u, m)
+        for m, u in (
+            await s.execute(
+                select(HouseholdMember, AppUser).join(AppUser, AppUser.id == HouseholdMember.user_id)
+                .where(HouseholdMember.household_id == household_id, HouseholdMember.status == MemberStatus.active)
+                .options(selectinload(HouseholdMember.project_access))
+            )
+        ).all()
+    } if any(t.assignee_id for t, _f in rows) else {}
     items: list[Due] = []
     for t, f in rows:
-        if not can_hear(member_ctx, f, t, live):
+        who = people.get(t.assignee_id) if t.assignee_id else None
+        assignee_can_open = who is not None and f.project_id is not None and who.can_access_project(f.project_id)
+        if not can_hear(member_ctx, f, t, live, assignee_can_open):
             continue
         title = f"To-do: {t.title}"
         if t.due_is_month:

@@ -31,6 +31,7 @@ router = APIRouter(tags=["todos"])
 
 MOVE_REFUSED = "only the person who added this to-do can move it into an Only me folder, and only when it is not for someone else"
 NO_ACCESS_LABEL = "{name} (no longer has access)"
+MAKER_ONLY = "only the person who made this folder can rename it or change who sees it"
 SOON_DAYS = 7
 
 
@@ -179,21 +180,23 @@ def _require_project_write(ctx: RequestContext, project_id: uuid.UUID, live: set
 @router.patch("/todo-folders/{folder_id}", response_model=FolderOut)
 async def update_folder(folder_id: uuid.UUID, body: FolderUpdate, ctx: RequestContext = Depends(get_context)) -> FolderOut:
     f = await acc.folder_for_manage(ctx, folder_id)
+    if f.created_by != ctx.user.id:
+        # a manager may delete a shared folder, but its name and who sees it are its maker's: a rename by anyone
+        # else could test the names of the maker's private folders, and a re-share could lock the maker out
+        raise HTTPException(status.HTTP_403_FORBIDDEN, MAKER_ONLY)
     live = await acc.live_project_ids(ctx.db, ctx.household_id)
     sent = body.model_fields_set
     if "name" in sent and body.name is not None:
         name = _name(body.name)
-        if await _name_taken(ctx, name, but=f.id) and f.created_by == ctx.user.id:
+        if await _name_taken(ctx, name, but=f.id):
             raise HTTPException(status.HTTP_409_CONFLICT, f"you already have a folder called {name}")
         f.name = name
-    if "project_id" in sent:
-        if body.project_id is None:
-            f.project_id = None
-            for t in (await ctx.db.execute(select(Todo).where(Todo.folder_id == f.id))).scalars():
-                t.assignee_id = None
-        else:
+    if "project_id" in sent and body.project_id != f.project_id:
+        if body.project_id is not None:
             _require_project_write(ctx, body.project_id, live)
-            f.project_id = body.project_id
+        f.project_id = body.project_id
+        for t in (await ctx.db.execute(select(Todo).where(Todo.folder_id == f.id))).scalars():
+            t.assignee_id = None  # re-shared or made private: "for whom" is chosen again
     await ctx.db.flush()
     return (await _folder_out(ctx, [f], live))[0]
 
@@ -201,9 +204,8 @@ async def update_folder(folder_id: uuid.UUID, body: FolderUpdate, ctx: RequestCo
 @router.get("/todo-folders/{folder_id}/share-preview", response_model=SharePreview)
 async def share_preview(folder_id: uuid.UUID, project_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> SharePreview:
     f = await acc.folder_for_manage(ctx, folder_id)
+    _require_project_write(ctx, project_id, await acc.live_project_ids(ctx.db, ctx.household_id))
     names = await _project_names(ctx)
-    if project_id not in names:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "not found")
     n = (await ctx.db.execute(select(func.count()).where(Todo.folder_id == f.id, Todo.done_at.is_(None)))).scalar_one()
     return SharePreview(count=n, message=share_message(n, names[project_id]))
 
@@ -216,9 +218,10 @@ async def delete_folder(
     ctx: RequestContext = Depends(get_context),
 ) -> Response:
     f = await acc.folder_for_manage(ctx, folder_id)
-    is_default = (await ctx.db.execute(select(TodoPref.id).where(TodoPref.folder_id == f.id))).first() is not None
-    if is_default:
-        raise HTTPException(status.HTTP_409_CONFLICT, "this is someone's default folder; choose another default first")
+    pref = await _pref(ctx)
+    if pref is not None and pref.folder_id == f.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this is your default folder; choose another default first")
+    # anyone else whose default this was falls back to their own "My to-dos" (the link is cleared on delete)
     todos = (await ctx.db.execute(select(Todo).where(Todo.folder_id == f.id))).scalars().all()
     if todos and tasks is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "choose whether to move or delete its to-dos")

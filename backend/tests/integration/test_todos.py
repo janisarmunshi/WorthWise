@@ -266,7 +266,7 @@ async def test_the_default_folder_cannot_be_deleted(env):
     w = await _world(client)
     d = (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"]
     r = await client.delete(f"{API}/todo-folders/{d}", params={"tasks": "delete"}, headers=w.ed)
-    assert r.status_code == 409 and r.json()["detail"] == "this is someone's default folder; choose another default first"
+    assert r.status_code == 409 and r.json()["detail"] == "this is your default folder; choose another default first"
 
 
 # ---- to-dos --------------------------------------------------------------------------------------
@@ -356,3 +356,59 @@ async def test_assignee_label_after_losing_access(env):
     await _grant(client, w, "ed", w.home, "none")
     got = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.own)).json()
     assert got[0]["id"] == t["id"] and got[0]["assignee_label"].endswith(" (no longer has access)")
+
+
+# ---- fixes after the privacy review -------------------------------------------------------------
+
+async def test_only_the_maker_renames_or_reshares_a_folder(env):
+    client, _, _ = env
+    w = await _world(client)
+    await _grant(client, w, "ed", w.home, "manager")
+    fam = await _folder(client, w.own, "Family", w.home)
+    await _folder(client, w.own, "Lawyer")  # the owner's private folder name must not be testable
+    for body in ({"name": "Lawyer"}, {"name": "Anything"}, {"project_id": None}, {"project_id": w.shop}):
+        r = await client.patch(f"{API}/todo-folders/{fam}", json=body, headers=w.ed)
+        assert r.status_code == 403 and r.json()["detail"] == "only the person who made this folder can rename it or change who sees it"
+    r = await client.patch(f"{API}/todo-folders/{fam}", json={"name": "Lawyer"}, headers=w.own)
+    assert r.status_code == 409
+
+
+async def test_a_manager_can_still_delete_a_shared_folder(env):
+    client, _, _ = env
+    w = await _world(client)
+    await _grant(client, w, "ed", w.home, "manager")
+    fam = await _folder(client, w.own, "Family", w.home)
+    assert (await client.delete(f"{API}/todo-folders/{fam}", headers=w.ed)).status_code == 204
+
+
+async def test_someone_elses_old_default_does_not_block_deleting(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    assert (await client.put(f"{API}/me/todo-default", json={"folder_id": fam}, headers=w.ed)).status_code == 200
+    await _grant(client, w, "ed", w.home, "none")
+    assert (await client.delete(f"{API}/todo-folders/{fam}", headers=w.own)).status_code == 204
+    d = (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"]
+    assert d != fam
+    mine = (await client.get(f"{API}/me/todo-default", headers=w.own)).json()["folder_id"]
+    r = await client.delete(f"{API}/todo-folders/{mine}", params={"tasks": "delete"}, headers=w.own)
+    assert r.status_code == 409 and r.json()["detail"] == "this is your default folder; choose another default first"
+
+
+async def test_share_preview_only_for_projects_you_can_add_to(env):
+    client, _, _ = env
+    w = await _world(client)
+    f = await _folder(client, w.ed, "Bills")
+    r = await client.get(f"{API}/todo-folders/{f}/share-preview", params={"project_id": w.shop}, headers=w.ed)
+    assert r.status_code == 403 and "Shop" not in r.text
+
+
+async def test_resharing_clears_for_whom(env):
+    client, _, _ = env
+    w = await _world(client)
+    await _grant(client, w, "ed", w.shop, "editor")
+    fam = await _folder(client, w.own, "Family", w.home)
+    await _todo(client, w.own, "Renew FD", fam, assignee_id=w.ids["ed"])
+    assert (await client.patch(f"{API}/todo-folders/{fam}", json={"project_id": w.shop}, headers=w.own)).status_code == 200
+    got = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.own)).json()
+    assert got[0]["assignee_id"] is None

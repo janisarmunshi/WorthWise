@@ -340,3 +340,19 @@ async def test_restore_brings_back_shared_todos(env):
     [t] = (await client.get(f"{API}/todos", params={"folder_id": fam["id"]}, headers=b)).json()
     assert (t["title"], t["notes"], t["assignee_id"]) == ("Renew FD", "SBI branch", None)
     assert "Personal plans" not in folders
+
+
+async def test_restore_keeps_two_shared_folders_with_the_same_name(env):
+    client, _, _ = env
+    org, a = await _owner(client)
+    home, _bank = await _books(client, a)
+    wife = auth(signed(f"bkw-{uuid.uuid4().hex[:6]}", org_id=org, org_role="admin", permissions=OWNER))
+    for h in (a, wife):
+        r = await client.post(f"{API}/todo-folders", json={"name": "Family", "project_id": home}, headers=h)
+        assert r.status_code == 201, r.text
+    backup = await client.get(f"{API}/export/data", headers=a)
+    _org2, b = await _owner(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=b, files={"file": ("backup.json", backup.content, "application/json")})
+    assert r.status_code == 200, r.text
+    names = sorted(f["name"] for f in (await client.get(f"{API}/todo-folders", headers=b)).json())
+    assert names == ["Family", "Family 2", "My to-dos"]

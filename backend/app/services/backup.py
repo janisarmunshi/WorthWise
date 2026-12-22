@@ -211,6 +211,16 @@ def _check_transfers(rows: list[dict]) -> None:
         raise RestoreError("a transfer between currencies in this file is missing one of its sides")
 
 
+def _free_folder_name(name: str, taken: set[str]) -> str:
+    """``name``, or ``name 2``, ``name 3``… when it is already taken (case ignored); remembers the choice."""
+    candidate, n = name, 2
+    while candidate.lower() in taken:
+        suffix = f" {n}"
+        candidate, n = name[: 60 - len(suffix)] + suffix, n + 1
+    taken.add(candidate.lower())
+    return candidate
+
+
 async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
         raise RestoreError("this is not a WorthWise backup file")
@@ -235,6 +245,13 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 tables_of.setdefault(name, set()).add(str(row["id"]))
 
     transfers: dict[str, str] = {}  # both halves of a transfer get the same new link
+    # every restored folder becomes the restoring person's, and one person's folder names are unique
+    tf = _table("todo_folder")
+    folder_names = {
+        n.lower() for n in (
+            await ctx.db.execute(select(tf.c.name).where(tf.c.household_id == ctx.household_id, tf.c.created_by == ctx.user.id))
+        ).scalars()
+    }
 
     counts: dict[str, int] = {}
     deferred: list[tuple[Any, str, str, str]] = []  # (table, column, new row id, new target id)
@@ -278,6 +295,8 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 elif col.type.__class__.__name__ in ("JSON", "JSONB"):
                     v = _remap_json(v, idmap)
                 new[col.name] = _convert(col, v)
+            if not skip and name == "todo_folder":
+                new["name"] = _free_folder_name(new.get("name") or "Folder", folder_names)
             if not skip and name == LINES:
                 new.pop("hidden_enc", None)  # never taken from a file: sealed again below
                 new = _restored_line(ctx, new, row)

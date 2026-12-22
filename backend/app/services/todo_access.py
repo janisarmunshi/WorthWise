@@ -118,12 +118,13 @@ async def todo_for_read(ctx: RequestContext, todo_id: uuid.UUID) -> tuple[Todo, 
     return todo, await folder_for_read(ctx, todo.folder_id)
 
 
-def can_hear(member_ctx: RequestContext, folder: TodoFolder, todo: Todo, live: set[uuid.UUID]) -> bool:
-    """Whether this person is emailed about this to-do."""
+def can_hear(member_ctx: RequestContext, folder: TodoFolder, todo: Todo, live: set[uuid.UUID], assignee_can_open: bool = True) -> bool:
+    """Whether this person is emailed about this to-do. A to-do for someone who can no longer open the
+    project goes to everyone who can, as if it were for nobody."""
     if member_ctx.nominee:
         return False
     if is_only_me(folder, live):
         return folder.created_by == member_ctx.user.id
-    if todo.assignee_id is not None:
+    if todo.assignee_id is not None and assignee_can_open:
         return todo.assignee_id == member_ctx.user.id and member_ctx.can_access_project(folder.project_id)
     return member_ctx.can_access_project(folder.project_id)
