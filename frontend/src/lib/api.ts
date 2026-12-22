@@ -1006,6 +1006,7 @@ export const wwApi = {
   addTodo: (body: TodoInput & { title: string }) => api.post<Todo>('/todos', body).then((r) => r.data),
   updateTodo: (id: string, body: TodoInput) => api.patch<Todo>(`/todos/${id}`, body).then((r) => r.data),
   deleteTodo: (id: string) => api.delete(`/todos/${id}`).then(() => undefined),
+  todoPeople: (folderId: string) => api.get<{ user_id: string; name: string }[]>(`/todo-folders/${folderId}/people`).then((r) => r.data),
   me: () => api.get<Me>('/me').then((r) => r.data),
   listMembers: () => api.get<Member[]>('/members').then((r) => r.data),
   listNominees: () => api.get<NomineeRow[]>('/nominees').then((r) => r.data),

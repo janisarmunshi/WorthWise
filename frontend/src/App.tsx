@@ -31,6 +31,7 @@ const Transactions = lazy(() => import('@/components/Transactions').then((m) => 
 const Recurring = lazy(() => import('@/components/Recurring').then((m) => ({ default: m.Recurring })))
 const Reconcile = lazy(() => import('@/components/Reconcile').then((m) => ({ default: m.Reconcile })))
 const Loans = lazy(() => import('@/components/Loans').then((m) => ({ default: m.Loans })))
+const Todos = lazy(() => import('@/components/Todos').then((m) => ({ default: m.Todos })))
 const Investments = lazy(() => import('@/components/Investments').then((m) => ({ default: m.Investments })))
 const Plan = lazy(() => import('@/components/Plan').then((m) => ({ default: m.Plan })))
 const Activity = lazy(() => import('@/components/Activity').then((m) => ({ default: m.Activity })))
@@ -44,6 +45,7 @@ const Reports = lazy(() => import('@/components/reports/Reports').then((m) => ({
 
 const TABS = [
   { key: 'dashboard', label: 'Dashboard', Component: Dashboard },
+  { key: 'todos', label: 'To-dos', Component: Todos },
   { key: 'transactions', label: 'Transactions', Component: Transactions },
   { key: 'recurring', label: 'Recurring', Component: Recurring },
   { key: 'loans', label: 'Loans', Component: Loans },
@@ -210,7 +212,8 @@ export default function App() {
   }
 
   const limitedNominee = viewingAs != null && viewingAs.allProjects === false
-  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions, { limitedNominee }) && (t.key !== 'signups' || productAdmin))
+  // nominees never see to-dos
+  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions, { limitedNominee }) && (t.key !== 'signups' || productAdmin) && (t.key !== 'todos' || viewingAs == null))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
   const Active = current?.Component ?? Dashboard
   // entry needs room for the line columns beside the list

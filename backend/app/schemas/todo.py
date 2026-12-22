@@ -71,3 +71,8 @@ class TodoOut(BaseModel):
     created_by: uuid.UUID
     created_at: datetime
     mine: bool
+
+
+class Person(BaseModel):
+    user_id: uuid.UUID
+    name: str

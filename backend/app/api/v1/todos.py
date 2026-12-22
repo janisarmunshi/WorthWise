@@ -20,6 +20,7 @@ from app.schemas.todo import (
     FolderCreate,
     FolderOut,
     FolderUpdate,
+    Person,
     SharePreview,
     TodoCreate,
     TodoOut,
@@ -237,6 +238,21 @@ async def delete_folder(
     await ctx.db.delete(f)
     await ctx.db.flush()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/todo-folders/{folder_id}/people", response_model=list[Person])
+async def folder_people(folder_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> list[Person]:
+    """Who a to-do in this folder can be for: everyone active who can open its project (nobody for Only me)."""
+    f = await acc.folder_for_tasks(ctx, folder_id)
+    live = await acc.live_project_ids(ctx.db, ctx.household_id)
+    if acc.is_only_me(f, live):
+        return []
+    people = await _people(ctx)
+    out = [
+        Person(user_id=uid, name=u.display_name or u.email or "someone")
+        for uid, (m, u) in people.items() if _can_open(ctx, (m, u), f.project_id)
+    ]
+    return sorted(out, key=lambda p: p.name.lower())
 
 
 @router.get("/me/todo-default", response_model=DefaultFolder)

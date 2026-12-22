@@ -412,3 +412,16 @@ async def test_resharing_clears_for_whom(env):
     assert (await client.patch(f"{API}/todo-folders/{fam}", json={"project_id": w.shop}, headers=w.own)).status_code == 200
     got = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.own)).json()
     assert got[0]["assignee_id"] is None
+
+
+async def test_who_a_shared_task_can_be_for(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    got = (await client.get(f"{API}/todo-folders/{fam}/people", headers=w.ed)).json()
+    ids = {p["user_id"] for p in got}
+    assert {w.ids["own"], w.ids["adm"], w.ids["ed"], w.ids["vi"]} <= ids and w.ids["out"] not in ids
+    assert all(p["name"] for p in got)
+    mine = await _folder(client, w.ed, "Mine")
+    assert (await client.get(f"{API}/todo-folders/{mine}/people", headers=w.ed)).json() == []
+    assert (await client.get(f"{API}/todo-folders/{fam}/people", headers=w.vi)).status_code == 403
