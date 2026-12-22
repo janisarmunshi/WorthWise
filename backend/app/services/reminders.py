@@ -27,6 +27,7 @@ from app.models.lending import Lending
 from app.models.loan import Loan, LoanInstallment
 from app.models.project import Project
 from app.models.recurring_entry import RecurringEntry
+from app.models.todo import Todo, TodoFolder
 from app.models.reminder import DEFAULT_FOR_MANAGERS, ReminderPref
 from app.models.user import AppUser
 from app.services import mailer
@@ -50,6 +51,8 @@ class Due:
 
 LENDING = "lending"
 HOLDING = "holding"
+TODO = "todo"
+TODO_OVERDUE_DAYS = 7  # an overdue to-do stays in the email this long after its date
 
 
 def member_context(session, user: AppUser, member: HouseholdMember) -> RequestContext:
@@ -89,6 +92,9 @@ def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
     subject = f"Coming up in {org}: {len(items)} item{'s' if len(items) != 1 else ''} in the next {days} day{'s' if days != 1 else ''}"
     lines = []
     for d in sorted(items, key=lambda x: (x.day, x.title)):
+        if d.kind == TODO:
+            lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project})")
+            continue
         money = f"{'≈ ' if d.estimate else ''}{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
         lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {money}")
     body = (
@@ -165,6 +171,37 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
     return items
 
 
+async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, today: date, end: date,
+                      projects: dict[uuid.UUID, str]) -> list[Due]:
+    """Open, dated to-dos due by ``end`` (or overdue by at most a week) that are this person's to hear about.
+
+    Titles and dates only: notes never go into an email."""
+    from app.services.todo_access import can_hear, is_only_me, live_project_ids
+
+    live = await live_project_ids(s, household_id)
+    rows = (
+        await s.execute(
+            select(Todo, TodoFolder).join(TodoFolder, TodoFolder.id == Todo.folder_id).where(
+                Todo.household_id == household_id, Todo.done_at.is_(None), Todo.due_on.is_not(None),
+                Todo.due_on >= today - timedelta(days=TODO_OVERDUE_DAYS), Todo.due_on <= end,
+            )
+        )
+    ).all()
+    items: list[Due] = []
+    for t, f in rows:
+        if not can_hear(member_ctx, f, t, live):
+            continue
+        title = f"To-do: {t.title}"
+        if t.due_is_month:
+            title += f" ({t.due_on:%b %Y})"
+        if t.due_on < today:
+            title += f", overdue since {fmt_short_date(t.due_on, today)}"
+        private = is_only_me(f, live)
+        items.append(Due(t.due_on, title, None, "", f.project_id or household_id,
+                         "Only me" if private else projects.get(f.project_id, ""), TODO))
+    return items
+
+
 async def run_reminders(now: datetime | None = None) -> int:
     """Send today's digests that are due; returns how many emails went out."""
     from app.services.nominees import scoped_session  # same scoped-session helper
@@ -213,6 +250,8 @@ async def run_reminders(now: datetime | None = None) -> int:
                 # money lent and deposits: only what the member could open in the app (the API's _visible rule)
                 ctx = member_context(s, user, member)
                 items = [i for i in items if i.kind not in (LENDING, HOLDING) or ctx.sees_item_in(i.project_id)]
+            items += await _todo_items(s, member_context(s, user, member), member.household_id, today,
+                                       today + timedelta(days=days), project_names[member.household_id])
             plan.append((member.household_id, user.id, user.email, org, today, items, days))
 
     for household_id, user_id, email, org, today, items, days in plan:
