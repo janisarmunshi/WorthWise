@@ -34,8 +34,11 @@ async def test_a_bank_used_only_in_a_closed_project_is_not_listed(env):
     helper = await member(client, sysdb, w, {w["house"]: "editor"})
     seen = await names(client, helper)
     assert "Barclays" not in seen and "House account" in seen
-    # spending categories, headings and accounts nobody has used yet stay available
-    assert {"Exchange loss and gain", "Currency exchange"} <= seen
+    # the House half of the transfer is balanced against Currency exchange, so it is listed; the fee
+    # (Exchange loss and gain) is booked in Personal only, so it is not (see test_hidden_names)
+    assert "Currency exchange" in seen and "Exchange loss and gain" not in seen
+    # headings and accounts nobody has used yet stay available
+    assert {"Assets", "Cash on Hand"} <= seen
     assert "Barclays" in await names(client, w["own"])
     both = await member(client, sysdb, w, {w["house"]: "editor", w["personal"]: "viewer"})
     assert "Barclays" in await names(client, both)

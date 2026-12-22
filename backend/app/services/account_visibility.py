@@ -1,9 +1,10 @@
 """Which accounts someone who cannot open every project may know about.
 
-The chart belongs to the whole household, but a bank or card used only in projects a person cannot
-open would tell them where the money is kept. Such an account is left out for them until it is used
-in a project they can open. Income, spending and equity accounts, headings over a listed account,
-and accounts nobody has used yet stay in the list, so entry forms keep working.
+The chart belongs to the whole household, but an account used only in projects a person cannot open
+would tell them where the money is kept or where it goes: a bank or card, and equally a spending or
+income category. Such an account is left out for them until it is used in a project they can open.
+Headings over a listed account, and accounts nobody has used yet, stay in the list, so entry forms
+keep working. A template meant for every project counts as a use in every project.
 """
 
 from __future__ import annotations
@@ -16,17 +17,15 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 
 from app.models.account import Account
-from app.models.enums import AccountType
 from app.models.holding import Holding
 from app.models.loan import Loan
+from app.models.project import Project
 from app.models.recurring_entry import RecurringEntry
 from app.models.transaction import Transaction, TransactionLine
+from app.models.transaction_template import TransactionTemplate
 
 if TYPE_CHECKING:
     from app.api.deps import RequestContext
-
-HOLDS_MONEY = frozenset({AccountType.asset, AccountType.liability})
-
 
 async def _uses(ctx: RequestContext) -> set[tuple[uuid.UUID, uuid.UUID]]:
     """(account, project) pairs: entries, and what recurring entries, loans and deposits will use."""
@@ -64,6 +63,19 @@ async def _uses(ctx: RequestContext) -> set[tuple[uuid.UUID, uuid.UUID]]:
         )
     ).all():
         pairs |= {(uuid.UUID(str(ln["account_id"])), project) for ln in lines}
+    every: list[uuid.UUID] | None = None
+    for project, lines in (
+        await db.execute(
+            select(TransactionTemplate.project_id, TransactionTemplate.lines).where(
+                TransactionTemplate.household_id == household
+            )
+        )
+    ).all():
+        if project is None and every is None:
+            every = list((await db.execute(select(Project.id).where(Project.household_id == household))).scalars())
+        for ln in lines:
+            account = uuid.UUID(str(ln["account_id"]))
+            pairs |= {(account, p) for p in ([project] if project is not None else every)}
     return pairs
 
 
@@ -79,13 +91,11 @@ async def hidden_account_ids(ctx: RequestContext) -> set[uuid.UUID]:
         return set()
     rows = (
         await ctx.db.execute(
-            select(Account.id, Account.parent_account_id, Account.type).where(
-                Account.household_id == ctx.household_id
-            )
+            select(Account.id, Account.parent_account_id).where(Account.household_id == ctx.household_id)
         )
     ).all()
-    hidden = {i for i, _, type_ in rows if i in elsewhere and type_ in HOLDS_MONEY}
-    parent_of = {i: parent for i, parent, _ in rows}
+    hidden = {i for i, _ in rows if i in elsewhere}
+    parent_of = dict(rows)
     for i in parent_of.keys() - hidden:
         # the headings over a listed account are listed, or it would drop out of the tree
         above, seen = parent_of[i], set()
