@@ -12,6 +12,7 @@ from app.models.account import Account
 from app.models.project import Project
 from app.models.transaction_template import TransactionTemplate
 from app.schemas.template import TemplateIn, TemplateLine, TemplateRead, TemplateUpdate
+from app.services.account_visibility import assert_visible_accounts
 from app.services.headings import assert_posting_accounts
 from app.services.txn_lifecycle import validate_payee
 
@@ -67,6 +68,9 @@ async def _check_lines(ctx: RequestContext, lines: list[TemplateLine]) -> None:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"unknown account ids: {sorted(str(m) for m in ids - found)}",
         )
+    # before the heading check, whose message names the account: a template line counts as a use, so
+    # a hidden account here would show its name to everyone who can open the template's projects
+    await assert_visible_accounts(ctx, ids)
     await assert_posting_accounts(ctx.db, household_id=ctx.household_id, account_ids=ids)
 
 

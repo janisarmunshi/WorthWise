@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_household, require_permission
-from app.models.payee import Payee
+from app.models.payee import Payee, PayeeKnown
 from app.schemas.payee import PayeeCreate, PayeeRead
 from app.services.account_visibility import hidden_payee_ids
 
@@ -35,7 +35,10 @@ async def create_payee(
     if existing is not None:
         if existing.id in await hidden_payee_ids(ctx):
             # "already exists" would tell them the name is used in a project they can't open; they
-            # typed the name themselves, so handing back the same payee reveals nothing
+            # typed the name themselves, so they get the same payee, and from now on it answers like
+            # one they made (listed, and "already exists" next time)
+            ctx.db.add(PayeeKnown(household_id=ctx.household_id, user_id=ctx.user.id, payee_id=existing.id))
+            await ctx.db.flush()
             return PayeeRead.model_validate(existing)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"payee '{payload.name}' already exists")
 

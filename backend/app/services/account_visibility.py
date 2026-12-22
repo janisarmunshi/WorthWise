@@ -17,9 +17,10 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 
 from app.models.account import Account
+from app.models.enums import AccountType
 from app.models.holding import Holding
 from app.models.loan import Loan
-from app.models.payee import Payee
+from app.models.payee import Payee, PayeeKnown
 from app.models.project import Project
 from app.models.recurring_entry import RecurringEntry
 from app.models.transaction import Transaction, TransactionLine
@@ -44,7 +45,7 @@ async def _uses(ctx: RequestContext) -> set[tuple[uuid.UUID, uuid.UUID]]:
     }
     for project, *accounts in (
         await db.execute(
-            select(Loan.project_id, Loan.loan_account_id, Loan.pay_account_id).where(
+            select(Loan.project_id, Loan.loan_account_id, Loan.pay_account_id, Loan.interest_account_id).where(
                 Loan.household_id == household
             )
         )
@@ -80,6 +81,15 @@ async def _uses(ctx: RequestContext) -> set[tuple[uuid.UUID, uuid.UUID]]:
     return pairs
 
 
+# accounts the app makes and posts to by itself; their names are plain and say nothing about a project,
+# and hiding them would stop a helper's opening balance, transfer fee, interest or dividend posting
+AUTOMATIC_NAMES = frozenset({"Dividends and interest", "Realised gains and losses", "Tax deducted (claimable)"})
+
+
+def _automatic(type_: AccountType, system_key: str | None, name: str) -> bool:
+    return system_key is not None or type_ is AccountType.equity or name in AUTOMATIC_NAMES
+
+
 async def hidden_account_ids(ctx: RequestContext) -> set[uuid.UUID]:
     """Accounts to leave out for this caller; empty for anyone who can open every project."""
     open_projects = ctx.accessible_project_ids()
@@ -92,11 +102,16 @@ async def hidden_account_ids(ctx: RequestContext) -> set[uuid.UUID]:
         return set()
     rows = (
         await ctx.db.execute(
-            select(Account.id, Account.parent_account_id).where(Account.household_id == ctx.household_id)
+            select(Account.id, Account.parent_account_id, Account.type, Account.system_key, Account.name).where(
+                Account.household_id == ctx.household_id
+            )
         )
     ).all()
-    hidden = {i for i, _ in rows if i in elsewhere}
-    parent_of = dict(rows)
+    hidden = {
+        i for i, _, type_, key, name in rows
+        if i in elsewhere and not _automatic(type_, key, name)
+    }
+    parent_of = {i: parent for i, parent, *_ in rows}
     for i in parent_of.keys() - hidden:
         # the headings over a listed account are listed, or it would drop out of the tree
         above, seen = parent_of[i], set()
@@ -149,7 +164,19 @@ async def hidden_payee_ids(ctx: RequestContext) -> set[uuid.UUID]:
         )
     ).all()
     here = {payee for payee, project in rows if project is None or project in open_projects}
-    return {payee for payee, _ in rows} - here
+    hidden = {payee for payee, _ in rows} - here
+    if hidden:
+        # payees they named themselves answer like ones they made
+        hidden -= set(
+            (
+                await db.execute(
+                    select(PayeeKnown.payee_id).where(
+                        PayeeKnown.household_id == household, PayeeKnown.user_id == ctx.user.id
+                    )
+                )
+            ).scalars()
+        )
+    return hidden
 
 
 async def hidden_payee_names(ctx: RequestContext) -> list[str]:

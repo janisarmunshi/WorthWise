@@ -138,8 +138,14 @@ async def test_naming_a_hidden_payee_reuses_it_quietly(env):
     w = await _with_payees(client, sysdb)
     got = await _payee(client, w["helper"], "Dr Mehta")
     assert got["id"] == w["mehta"]
-    assert (await _spend(client, w, "house", w["groceries"], headers=w["helper"], payee_id=got["id"])).status_code == 201
+    # from now on it answers exactly like a payee they made: listed at once, and a second try says it exists
     assert "Dr Mehta" in await _payees(client, w["helper"])
+    r = await client.post(f"{API}/payees", json={"name": "Dr Mehta"}, headers=w["helper"])
+    assert r.status_code == 409, r.text
+    assert (await _spend(client, w, "house", w["groceries"], headers=w["helper"], payee_id=got["id"])).status_code == 201
+    # someone else who can't open Personal learns nothing from it until it is used where they can see
+    other = await member(client, sysdb, w, {w["house"]: "editor"})
+    assert "Dr Mehta" in await _payees(client, other)  # now used in House
 
 
 async def test_a_visible_duplicate_payee_still_says_it_exists(env):
@@ -244,3 +250,88 @@ async def test_budget_lines_for_hidden_categories_are_left_out(env):
     assert (r.status_code, r.json()["detail"]) == (404, "account not found or is not an expense/income category")
     owner = {x["account_name"] for x in (await client.get(f"{API}/category-budgets", params=month, headers=w["own"])).json()}
     assert {"Medical", "Groceries"} <= owner
+
+
+
+# ---- fixes after the whole-branch review --------------------------------------------------------
+
+
+async def _member_with(client, sysdb, w, extra: list[str]):
+    """An editor on House with extra permissions."""
+    sub = f"x-{uuid.uuid4().hex[:8]}"
+    h = auth(signed(sub, org_id=w["org"], org_role="member", permissions=[*EDITOR_PERMS, *extra]))
+    assert (await client.get(f"{API}/me", headers=h)).status_code == 200
+    async with sysdb() as s:
+        await s.execute(text(
+            "INSERT INTO member_project_access (id, member_id, project_id, access_level) "
+            "SELECT gen_random_uuid(), m.id, CAST(:p AS uuid), 'editor' "
+            "FROM household_member m JOIN app_user u ON u.id = m.user_id WHERE u.auth_subject = :s"),
+            {"p": w["house"], "s": sub})
+        await s.commit()
+    return h
+
+
+async def test_a_payee_named_by_one_helper_stays_hidden_from_another(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    await _payee(client, w["helper"], "Dr Mehta")
+    other = await member(client, sysdb, w, {w["house"]: "editor"})
+    assert "Dr Mehta" not in await _payees(client, other)
+
+
+async def test_a_hidden_payee_id_cannot_be_used(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    r = await _spend(client, w, "house", w["groceries"], headers=w["helper"], payee_id=w["mehta"])
+    assert (r.status_code, r.json()["detail"]) == (400, "invalid payee")
+    r = await client.post(f"{API}/templates", json={
+        "name": "Clinic", "project_id": w["house"], "payee_id": w["mehta"],
+        "lines": [{"account_id": w["groceries"], "direction": "debit"}, {"account_id": w["accra"], "direction": "credit"}],
+    }, headers=w["helper"])
+    assert (r.status_code, r.json()["detail"]) == (400, "invalid payee")
+
+
+async def test_a_template_cannot_name_a_hidden_category(env):
+    client, sysdb, _ = env
+    w = await _setup(client, sysdb)
+    r = await client.post(f"{API}/templates", json={
+        "name": "Clinic", "project_id": w["house"],
+        "lines": [{"account_id": w["medical"], "direction": "debit"}, {"account_id": w["accra"], "direction": "credit"}],
+    }, headers=w["helper"])
+    assert (r.status_code, r.json()["detail"]) == (400, HIDDEN_ACCOUNT)
+    assert "Medical" not in await _names(client, w["helper"])
+
+
+async def test_editing_a_rule_makes_it_yours_so_it_cannot_probe_names(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    shop = await _add_rule(client, w["own"], _rule("is", "Shoprite", w["groceries"]))
+    r = await client.patch(f"{API}/rules/{shop}", json={"conditions": [{"field": "payee_name", "op": "regex", "value": "^Dr M"}]}, headers=w["helper"])
+    assert r.status_code == 200, r.text
+    assert shop in await _rule_ids(client, w["helper"])
+
+
+async def test_automatic_accounts_stay_visible(env):
+    client, sysdb, _ = env
+    w = await _setup(client, sysdb)
+    r = await client.post(f"{API}/accounts", json={"name": "Savings", "type": "asset", "opening_balance": "50",
+                                                   "opening_project_id": w["personal"]}, headers=w["own"])
+    assert r.status_code == 201, r.text
+    helper = await _member_with(client, sysdb, w, ["account.manage"])
+    assert "Opening Balance" in await _names(client, helper)
+    r = await client.post(f"{API}/accounts", json={"name": "House cash", "type": "asset", "opening_balance": "20",
+                                                   "opening_project_id": w["house"]}, headers=helper)
+    assert r.status_code == 201, r.text
+
+
+async def test_a_loans_interest_category_counts_as_used_in_its_project(env):
+    client, sysdb, _ = env
+    w = await _setup(client, sysdb)
+    car = (await make_account(client, w["own"], "Car loan", "liability"))["id"]
+    r = await client.post(f"{API}/loans", json={
+        "name": "Car", "project_id": w["house"], "currency": "GHS", "principal": "1000", "annual_rate": "10",
+        "tenure_months": 12, "first_due": "2027-06-01", "loan_account_id": car, "interest_account_id": w["medical"],
+        "pay_account_id": w["accra"],
+    }, headers=w["own"])
+    assert r.status_code == 201, r.text
+    assert "Medical" in await _names(client, w["helper"])

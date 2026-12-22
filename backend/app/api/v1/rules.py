@@ -83,6 +83,9 @@ async def update_rule(
         await _assert_no_heading_targets(ctx, data["actions"])
     for field, value in data.items():
         setattr(rule, field, value)
+    if data and ctx.accessible_project_ids() is not None:
+        # it stays visible to whoever last changed it, so rewriting a rule can't test hidden names
+        rule.created_by = ctx.user.id
     await ctx.db.flush()
     return RuleRead.model_validate(rule)
 
