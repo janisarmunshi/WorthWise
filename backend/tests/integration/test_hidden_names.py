@@ -136,3 +136,65 @@ async def test_a_visible_duplicate_payee_still_says_it_exists(env):
     w = await _with_payees(client, sysdb)
     r = await client.post(f"{API}/payees", json={"name": "Shoprite"}, headers=w["helper"])
     assert r.status_code == 409, r.text
+
+
+# ---- rules ------------------------------------------------------------------------------------
+
+
+def _rule(payee_op: str, payee: str, category: str) -> dict:
+    return {
+        "conditions": [{"field": "payee_name", "op": payee_op, "value": payee}],
+        "actions": [{"field": "category_account_id", "value": category}],
+    }
+
+
+async def _add_rule(client, headers, body) -> str:
+    r = await client.post(f"{API}/rules", json=body, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _rule_ids(client, headers) -> set[str]:
+    r = await client.get(f"{API}/rules", headers=headers)
+    assert r.status_code == 200, r.text
+    return {x["id"] for x in r.json()}
+
+
+async def test_rules_naming_hidden_things_are_left_out(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    mehta = await _add_rule(client, w["own"], _rule("contains", "Mehta", w["groceries"]))
+    medical = await _add_rule(client, w["own"], _rule("is", "Shoprite", w["medical"]))
+    shop = await _add_rule(client, w["own"], _rule("is", "Shoprite", w["groceries"]))
+    assert await _rule_ids(client, w["helper"]) == {shop}
+    assert await _rule_ids(client, w["own"]) >= {mehta, medical, shop}
+    for rule in (mehta, medical):
+        r = await client.patch(f"{API}/rules/{rule}", json={"is_active": False}, headers=w["helper"])
+        assert (r.status_code, r.json()["detail"]) == (404, "rule not found")
+        r = await client.delete(f"{API}/rules/{rule}", headers=w["helper"])
+        assert (r.status_code, r.json()["detail"]) == (404, "rule not found")
+
+
+async def test_a_helpers_own_rule_stays_theirs(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    mine = await _add_rule(client, w["helper"], _rule("contains", "Mehta", w["groceries"]))
+    assert mine in await _rule_ids(client, w["helper"])
+
+
+async def test_import_ignores_rules_you_cannot_see(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    await _add_rule(client, w["own"], _rule("contains", "Mehta", w["groceries"]))
+    form = {"project_id": w["house"], "source_account_id": w["accra"], "currency": "GHS",
+            "date_column": "date", "amount_column": "amount", "payee_column": "payee"}
+    csv = b"date,amount,payee\n2026-03-01,-10,Dr Mehta\n"
+
+    async def suggested(headers):
+        r = await client.post(f"{API}/transactions/import/preview", data=form,
+                              files={"file": ("a.csv", csv, "text/csv")}, headers=headers)
+        assert r.status_code == 200, r.text
+        return r.json()["rows"][0]["account_id"]
+
+    assert await suggested(w["own"]) == w["groceries"]
+    assert await suggested(w["helper"]) is None

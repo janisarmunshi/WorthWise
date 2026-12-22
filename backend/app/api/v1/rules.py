@@ -13,6 +13,7 @@ from app.api.deps import RequestContext, require_household, require_permission
 from app.models.rule import Rule
 from app.schemas.rule import RuleCreate, RuleRead, RuleUpdate
 from app.services.headings import assert_posting_accounts
+from app.services.rule_visibility import visible_rules
 
 _ACCOUNT_ACTION_FIELDS = {"category_account_id", "account_id"}
 
@@ -36,7 +37,7 @@ async def _get_owned_rule(ctx: RequestContext, rule_id: uuid.UUID) -> Rule:
         select(Rule).where(Rule.id == rule_id, Rule.household_id == ctx.household_id)
     )
     rule = result.scalar_one_or_none()
-    if rule is None:
+    if rule is None or not await visible_rules(ctx, [rule]):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="rule not found")
     return rule
 
@@ -44,7 +45,7 @@ async def _get_owned_rule(ctx: RequestContext, rule_id: uuid.UUID) -> Rule:
 @router.get("/rules", response_model=list[RuleRead])
 async def list_rules(ctx: RequestContext = Depends(require_household)) -> list[RuleRead]:
     result = await ctx.db.execute(select(Rule).where(Rule.household_id == ctx.household_id))
-    return [RuleRead.model_validate(r) for r in result.scalars().all()]
+    return [RuleRead.model_validate(r) for r in await visible_rules(ctx, result.scalars().all())]
 
 
 @router.post("/rules", response_model=RuleRead, status_code=status.HTTP_201_CREATED)
@@ -59,6 +60,7 @@ async def create_rule(
         conditions=[c.model_dump() for c in payload.conditions],
         actions=[a.model_dump() for a in payload.actions],
         is_active=payload.is_active,
+        created_by=ctx.user.id,
     )
     ctx.db.add(rule)
     await ctx.db.flush()
