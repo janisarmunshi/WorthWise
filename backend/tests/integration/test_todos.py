@@ -267,3 +267,92 @@ async def test_the_default_folder_cannot_be_deleted(env):
     d = (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"]
     r = await client.delete(f"{API}/todo-folders/{d}", params={"tasks": "delete"}, headers=w.ed)
     assert r.status_code == 409 and r.json()["detail"] == "this is someone's default folder; choose another default first"
+
+
+# ---- to-dos --------------------------------------------------------------------------------------
+
+async def test_quick_add_goes_to_the_default_folder(env):
+    client, _, _ = env
+    w = await _world(client)
+    t = await _todo(client, w.ed, "Buy groceries from Carrefour")
+    d = (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"]
+    assert t["folder_id"] == d and t["title"] == "Buy groceries from Carrefour"
+
+
+async def test_blank_or_long_title_is_refused(env):
+    client, _, _ = env
+    w = await _world(client)
+    assert (await client.post(f"{API}/todos", json={"title": "   "}, headers=w.ed)).status_code == 422
+    assert (await client.post(f"{API}/todos", json={"title": "x" * 201}, headers=w.ed)).status_code == 422
+    assert (await client.post(f"{API}/todos", json={"title": "  trimmed  "}, headers=w.ed)).json()["title"] == "trimmed"
+
+
+async def test_month_due_must_be_the_first(env):
+    client, _, _ = env
+    w = await _world(client)
+    t = await _todo(client, w.ed, "Car service", due_on="2027-02-01", due_is_month=True)
+    assert (t["due_on"], t["due_is_month"]) == ("2027-02-01", True)
+    r = await client.post(f"{API}/todos", json={"title": "x", "due_on": "2027-02-05", "due_is_month": True}, headers=w.ed)
+    assert r.status_code == 422
+
+
+async def test_for_whom_only_in_shared_folders(env):
+    client, _, _ = env
+    w = await _world(client)
+    r = await client.post(f"{API}/todos", json={"title": "x", "assignee_id": w.ids["own"]}, headers=w.ed)
+    assert r.status_code == 422
+    fam = await _folder(client, w.own, "Family", w.home)
+    r = await client.post(f"{API}/todos", json={"title": "x", "folder_id": fam, "assignee_id": w.ids["out"]}, headers=w.own)
+    assert r.status_code == 422 and r.json()["detail"] == "choose someone who can open this project"
+    t = await _todo(client, w.own, "Renew FD", fam, assignee_id=w.ids["ed"])
+    assert t["assignee_id"] == w.ids["ed"] and t["assignee_label"]
+
+
+async def test_moving_into_only_me_is_for_the_creator(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    mine = await _folder(client, w.ed, "Mine")
+    theirs = await _todo(client, w.own, "Renew FD", fam)
+    r = await client.patch(f"{API}/todos/{theirs['id']}", json={"folder_id": mine}, headers=w.ed)
+    assert r.status_code == 403
+    assert r.json()["detail"] == "only the person who added this to-do can move it into an Only me folder, and only when it is not for someone else"
+    own_task = await _todo(client, w.ed, "Pick up papers", fam)
+    assert (await client.patch(f"{API}/todos/{own_task['id']}", json={"folder_id": mine}, headers=w.ed)).status_code == 200
+    assigned = await _todo(client, w.ed, "Call bank", fam, assignee_id=w.ids["own"])
+    assert (await client.patch(f"{API}/todos/{assigned['id']}", json={"folder_id": mine}, headers=w.ed)).status_code == 403
+
+
+async def test_tick_and_untick(env):
+    client, _, _ = env
+    w = await _world(client)
+    f = await _folder(client, w.ed, "Jobs")
+    a = await _todo(client, w.ed, "a", f)
+    await _todo(client, w.ed, "b", f)
+    done = (await client.patch(f"{API}/todos/{a['id']}", json={"done": True}, headers=w.ed)).json()
+    assert done["done_at"] is not None
+    assert [t["title"] for t in (await client.get(f"{API}/todos", params={"folder_id": f}, headers=w.ed)).json()] == ["b", "a"]
+    assert (await client.patch(f"{API}/todos/{a['id']}", json={"done": False}, headers=w.ed)).json()["done_at"] is None
+
+
+async def test_due_soon_crosses_folders(env):
+    client, _, _ = env
+    w = await _world(client)
+    today = datetime.now(UTC).date()
+    fam = await _folder(client, w.own, "Family", w.home)
+    await _todo(client, w.ed, "private soon", due_on=(today + timedelta(days=3)).isoformat())
+    await _todo(client, w.ed, "shared soon", fam, due_on=(today + timedelta(days=1)).isoformat())
+    await _todo(client, w.ed, "later", due_on=(today + timedelta(days=10)).isoformat())
+    await _todo(client, w.ed, "undated")
+    got = (await client.get(f"{API}/todos", params={"due_soon": "true", "today": today.isoformat()}, headers=w.ed)).json()
+    assert [t["title"] for t in got] == ["shared soon", "private soon"]
+
+
+async def test_assignee_label_after_losing_access(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    t = await _todo(client, w.own, "Renew FD", fam, assignee_id=w.ids["ed"])
+    await _grant(client, w, "ed", w.home, "none")
+    got = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.own)).json()
+    assert got[0]["id"] == t["id"] and got[0]["assignee_label"].endswith(" (no longer has access)")
