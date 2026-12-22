@@ -116,8 +116,9 @@ export function FamilyBudget() {
           own books when they sign up.
         </li>
         <li>
-          The names of spending and income categories, and of the people and shops you pay, are visible to everyone you
-          invite, even when the entries are not. Choose names you don&apos;t mind them reading.
+          The names of your spending and income categories, and of the people and shops you pay, are shown only to people
+          who can open a project where they are used. Names nobody has used yet, and templates you make for every project,
+          are seen by everyone you invite.
         </li>
         <li>WorthWise does not connect to your bank. You type the entries in, or import a statement file.</li>
       </ul>
