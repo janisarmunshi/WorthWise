@@ -34,7 +34,7 @@ LINES = "transaction_line"
 NOT_ADDING_UP = "a transaction line's amounts don't add up"
 # in the order they can be restored (each table only links to tables above it, or to itself)
 TABLES = [
-    "project", "account", "rule", "payee", "exchange_rate", "instrument", "budget", "category_budget",
+    "project", "todo_folder", "todo", "account", "rule", "payee", "exchange_rate", "instrument", "budget", "category_budget",
     "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
     "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "lending_entry",
     "lending_reminder",
@@ -66,6 +66,7 @@ async def dump(ctx: RequestContext) -> dict:
     hh = (await ctx.db.execute(select(Household).where(Household.id == ctx.household_id))).scalar_one()
     tables: dict[str, list[dict]] = {}
     ids: dict[str, set] = {}
+    live_projects: set = set()
     for name in TABLES:
         t = _table(name)
         if name in PARENT:
@@ -74,6 +75,12 @@ async def dump(ctx: RequestContext) -> dict:
         else:
             stmt = select(t).where(t.c.household_id == ctx.household_id)
         rows = [dict(r._mapping) for r in (await ctx.db.execute(stmt))]
+        if name == "project":
+            live_projects = {r["id"] for r in rows if r.get("deleted_at") is None}
+        elif name == "todo_folder":  # Only me folders never leave the server: the owner downloads this file
+            rows = [r for r in rows if r["project_id"] is not None and r["project_id"] in live_projects]
+        elif name == "todo":
+            rows = [r for r in rows if r["folder_id"] in ids.get("todo_folder", set())]
         if "id" in t.c:
             ids[name] = {r["id"] for r in rows}
         if name == LINES:
@@ -252,7 +259,10 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 elif col.foreign_keys:
                     target = next(iter(col.foreign_keys)).column.table.name
                     if target == PEOPLE:
-                        v = str(ctx.user.id) if v is not None else None
+                        if name == "todo" and col.name == "assignee_id":
+                            v = None  # the people it was for are not in the new organization
+                        else:
+                            v = str(ctx.user.id) if v is not None else None
                     elif v is not None:
                         mapped = idmap.get(str(v)) if str(v) in tables_of.get(target, set()) else None
                         if mapped is None:
