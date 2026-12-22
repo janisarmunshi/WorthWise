@@ -21,3 +21,249 @@ async def test_todo_tables_have_row_security(env):
         rows = (await s.execute(text(
             "SELECT tablename FROM pg_policies WHERE tablename IN ('todo_folder','todo','todo_pref')"))).scalars().all()
     assert sorted(rows) == ["todo", "todo_folder", "todo_pref"]
+
+
+# ---- helpers -------------------------------------------------------------------------------------
+
+import re  # noqa: E402
+import uuid  # noqa: E402
+from datetime import UTC, datetime, timedelta  # noqa: E402
+
+from app.services import mailer  # noqa: E402
+from app.services.nominees import run_due  # noqa: E402
+from tests.integration.helpers import API, auth, set_org_currency, signed  # noqa: E402
+
+OWNER = ["project.manage", "transaction.create", "account.manage", "report.view", "member.manage",
+         "vault.read", "vault.manage", "transaction.view_shadow", "budget.manage"]
+EDITOR = ["transaction.create", "report.view"]
+SHARE = "Its {n} to-do{s} will become visible to everyone who can open {p}."
+
+
+@pytest.fixture
+def mails(monkeypatch):
+    sent: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(mailer, "send", lambda to, subject, body: sent.append((to, subject, body)))
+    return sent
+
+
+class World:
+    pass
+
+
+async def _world(client) -> World:
+    """An owner, an admin, and members ed (editor on Home), vi (viewer on Home) and out (no access)."""
+    w = World()
+    w.org = uuid.uuid4()
+    tag = uuid.uuid4().hex[:6]
+    w.subs = {k: f"{k}-{tag}" for k in ("own", "adm", "ed", "vi", "out")}
+    w.own = auth(signed(w.subs["own"], org_id=w.org, org_role="owner", permissions=OWNER))
+    w.adm = auth(signed(w.subs["adm"], org_id=w.org, org_role="admin", permissions=OWNER))
+    w.ed = auth(signed(w.subs["ed"], org_id=w.org, org_role="editor", permissions=EDITOR))
+    w.vi = auth(signed(w.subs["vi"], org_id=w.org, org_role="editor", permissions=EDITOR))
+    w.out = auth(signed(w.subs["out"], org_id=w.org, org_role="editor", permissions=EDITOR))
+    await set_org_currency(client, w.own)
+    w.home = (await client.post(f"{API}/projects", json={"name": "Home"}, headers=w.own)).json()["id"]
+    w.shop = (await client.post(f"{API}/projects", json={"name": "Shop"}, headers=w.own)).json()["id"]
+    w.ids = {}
+    for k in ("own", "adm", "ed", "vi", "out"):
+        me = await client.get(f"{API}/me", headers=getattr(w, k))
+        assert me.status_code == 200, me.text
+        w.ids[k] = me.json()["id"]
+    await _grant(client, w, "ed", w.home, "editor")
+    await _grant(client, w, "vi", w.home, "viewer")
+    return w
+
+
+async def _grant(client, w, who, project, level):
+    r = await client.patch(f"{API}/members/{w.subs[who]}/access",
+                           json={"project_access": [{"project_id": project, "access_level": level}]}, headers=w.own)
+    assert r.status_code == 200, r.text
+
+
+async def _folder(client, h, name, project=None):
+    r = await client.post(f"{API}/todo-folders", json={"name": name, "project_id": project}, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _todo(client, h, title, folder=None, **extra):
+    body = {"title": title, **extra}
+    if folder:
+        body["folder_id"] = folder
+    r = await client.post(f"{API}/todos", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _acting(org):
+    return auth(signed(f"padm-{uuid.uuid4().hex[:6]}", org_id=uuid.uuid4(), product_admin=True), **{"X-Act-As-Org": str(org)})
+
+
+async def _open_nominee(client, w, mails, **extra):
+    """An all-projects nominee whose access has opened, reading this organization."""
+    sub = f"nom-{uuid.uuid4().hex[:6]}"
+    nom = auth(signed(sub, org_id=uuid.uuid4(), org_role="owner", permissions=OWNER))
+    await set_org_currency(client, nom)
+    email = f"{sub}@example.com"
+    r = await client.post(f"{API}/nominees", json={"email": email, **extra}, headers=w.own)
+    assert r.status_code == 201, r.text
+    body = next(b for to, _s, b in mails if to == email and "nominee?token=" in b)
+    token = re.search(r"nominee\?token=([A-Za-z0-9_-]+)", body).group(1)
+    assert (await client.post(f"{API}/nominations/accept", json={"token": token}, headers=nom)).status_code == 200
+    req = await client.post(f"{API}/nominations/{r.json()['id']}/request", headers=nom)
+    await run_due(datetime.fromisoformat(req.json()["opens_at"]) + timedelta(seconds=1))
+    view = {**nom, "X-Nominee-For": str(w.org)}
+    assert (await client.get(f"{API}/projects", headers=view)).status_code == 200
+    return view
+
+
+# ---- who sees what -------------------------------------------------------------------------------
+
+async def test_only_me_is_hidden_from_everyone_else(env, mails):
+    client, _, _ = env
+    w = await _world(client)
+    mine = await _folder(client, w.ed, "Private")
+    t = await _todo(client, w.ed, "Visit Sharmistha Masi", mine, due_on=datetime.now(UTC).date().isoformat())
+    nominee = await _open_nominee(client, w, mails)
+    for other in (w.own, w.adm, w.vi, _acting(w.org), nominee):
+        assert (await client.get(f"{API}/todos", params={"folder_id": mine}, headers=other)).status_code == 404
+        assert (await client.patch(f"{API}/todo-folders/{mine}", json={"name": "x"}, headers=other)).status_code == 404
+        assert (await client.delete(f"{API}/todo-folders/{mine}", params={"tasks": "delete"}, headers=other)).status_code == 404
+        assert (await client.patch(f"{API}/todos/{t['id']}", json={"done": True}, headers=other)).status_code == 404
+        assert (await client.delete(f"{API}/todos/{t['id']}", headers=other)).status_code == 404
+        assert (await client.post(f"{API}/todos", json={"title": "x", "folder_id": mine}, headers=other)).status_code == 404
+        listed = await client.get(f"{API}/todo-folders", headers=other)
+        assert mine not in [f["id"] for f in (listed.json() if listed.status_code == 200 else [])]
+        soon = await client.get(f"{API}/todos", params={"due_soon": "true", "today": datetime.now(UTC).date().isoformat()}, headers=other)
+        assert "Sharmistha" not in soon.text
+
+
+async def test_shared_folder_follows_project_access(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    assert (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.out)).status_code == 404
+    assert (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.vi)).status_code == 200
+    r = await client.post(f"{API}/todos", json={"title": "Renew FD", "folder_id": fam}, headers=w.vi)
+    assert r.status_code == 403
+    t = await _todo(client, w.ed, "Renew FD", fam)
+    assert (await client.patch(f"{API}/todos/{t['id']}", json={"done": True}, headers=w.ed)).status_code == 200
+
+
+async def test_folder_with_deleted_project_is_only_its_creators(env):
+    client, sys_sessions, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Shop jobs", w.shop)
+    await _grant(client, w, "ed", w.shop, "editor")
+    assert (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.ed)).status_code == 200
+    async with sys_sessions() as s:  # the app only archives projects; a deleted one exists only in the database
+        await s.execute(text("UPDATE project SET deleted_at = now() WHERE id = :p"), {"p": w.shop})
+        await s.commit()
+    assert (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.ed)).status_code == 404
+    assert (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.own)).status_code == 200
+
+
+async def test_nominee_sees_no_todos(env, mails):
+    client, _, _ = env
+    w = await _world(client)
+    await _folder(client, w.own, "Family", w.home)
+    nominee = await _open_nominee(client, w, mails)
+    assert (await client.get(f"{API}/todo-folders", headers=nominee)).status_code == 404
+
+
+async def test_acting_admin_reads_shared_but_cannot_write(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    admin = _acting(w.org)
+    assert (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=admin)).status_code == 200
+    r = await client.post(f"{API}/todos", json={"title": "x", "folder_id": fam}, headers=admin)
+    assert r.status_code == 403 and r.json()["detail"] == "to-dos can't be changed while acting as an organization"
+
+
+# ---- folders and the default -------------------------------------------------------------------
+
+async def test_first_visit_makes_my_todos_the_default(env):
+    client, _, _ = env
+    w = await _world(client)
+    r = await client.get(f"{API}/todo-folders", headers=w.ed)
+    assert r.status_code == 200
+    [f] = r.json()
+    assert (f["name"], f["project_id"], f["is_default"], f["mine"]) == ("My to-dos", None, True, True)
+    assert (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"] == f["id"]
+
+
+async def test_folder_names_unique_per_person(env):
+    client, _, _ = env
+    w = await _world(client)
+    await _folder(client, w.ed, "Car")
+    r = await client.post(f"{API}/todo-folders", json={"name": "Car"}, headers=w.ed)
+    assert r.status_code == 409 and r.json()["detail"] == "you already have a folder called Car"
+    await _folder(client, w.own, "Car")
+
+
+async def test_sharing_needs_write_access_to_the_project(env):
+    client, _, _ = env
+    w = await _world(client)
+    r = await client.post(f"{API}/todo-folders", json={"name": "Home jobs", "project_id": w.home}, headers=w.vi)
+    assert r.status_code == 403
+
+
+async def test_share_preview_counts_open_tasks(env):
+    client, _, _ = env
+    w = await _world(client)
+    f = await _folder(client, w.ed, "Bills")
+    await _todo(client, w.ed, "a", f)
+    await _todo(client, w.ed, "b", f)
+    done = await _todo(client, w.ed, "c", f)
+    await client.patch(f"{API}/todos/{done['id']}", json={"done": True}, headers=w.ed)
+    r = await client.get(f"{API}/todo-folders/{f}/share-preview", params={"project_id": w.home}, headers=w.ed)
+    assert r.json() == {"count": 2, "message": "Its 2 to-dos will become visible to everyone who can open Home."}
+
+
+async def test_making_a_folder_only_me_clears_for_whom(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    t = await _todo(client, w.own, "Renew FD", fam, assignee_id=w.ids["ed"])
+    r = await client.patch(f"{API}/todo-folders/{fam}", json={"project_id": None}, headers=w.own)
+    assert r.status_code == 200, r.text
+    got = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.own)).json()
+    assert got[0]["assignee_id"] is None
+    assert (await client.patch(f"{API}/todos/{t['id']}", json={"done": True}, headers=w.ed)).status_code == 404
+
+
+async def test_default_falls_back_when_access_drops(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.ed, "Home jobs", w.home)
+    assert (await client.put(f"{API}/me/todo-default", json={"folder_id": fam}, headers=w.ed)).status_code == 200
+    await _grant(client, w, "ed", w.home, "viewer")
+    d = (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"]
+    mine = [f for f in (await client.get(f"{API}/todo-folders", headers=w.ed)).json() if f["name"] == "My to-dos"]
+    assert d == mine[0]["id"]
+    added = await _todo(client, w.ed, "Buy groceries")
+    assert added["folder_id"] == d
+
+
+async def test_delete_folder_asks_what_to_do_with_tasks(env):
+    client, _, _ = env
+    w = await _world(client)
+    keep = await _folder(client, w.ed, "Keep")
+    a = await _folder(client, w.ed, "A")
+    await _todo(client, w.ed, "x", a)
+    r = await client.delete(f"{API}/todo-folders/{a}", headers=w.ed)
+    assert r.status_code == 409 and r.json()["detail"] == "choose whether to move or delete its to-dos"
+    assert (await client.delete(f"{API}/todo-folders/{a}", params={"tasks": "move", "to": keep}, headers=w.ed)).status_code == 204
+    assert [t["title"] for t in (await client.get(f"{API}/todos", params={"folder_id": keep}, headers=w.ed)).json()] == ["x"]
+    b = await _folder(client, w.ed, "B")
+    await _todo(client, w.ed, "y", b)
+    assert (await client.delete(f"{API}/todo-folders/{b}", params={"tasks": "delete"}, headers=w.ed)).status_code == 204
+
+
+async def test_the_default_folder_cannot_be_deleted(env):
+    client, _, _ = env
+    w = await _world(client)
+    d = (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"]
+    r = await client.delete(f"{API}/todo-folders/{d}", params={"tasks": "delete"}, headers=w.ed)
+    assert r.status_code == 409 and r.json()["detail"] == "this is someone's default folder; choose another default first"
