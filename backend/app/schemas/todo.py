@@ -69,4 +69,5 @@ class TodoOut(BaseModel):
     assignee_label: str | None
     done_at: datetime | None
     created_by: uuid.UUID
+    created_at: datetime
     mine: bool

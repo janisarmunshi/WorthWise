@@ -287,7 +287,7 @@ def _out(ctx, t: Todo, folder: TodoFolder, live, people) -> TodoOut:
     return TodoOut(
         id=t.id, folder_id=t.folder_id, title=t.title, notes=t.notes, due_on=t.due_on, due_is_month=t.due_is_month,
         assignee_id=t.assignee_id, assignee_label=_label(ctx, people, folder, live, t.assignee_id), done_at=t.done_at,
-        created_by=t.created_by, mine=t.created_by == ctx.user.id,
+        created_by=t.created_by, created_at=t.created_at, mine=t.created_by == ctx.user.id,
     )
 
 

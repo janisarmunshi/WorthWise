@@ -276,7 +276,7 @@ async def test_quick_add_goes_to_the_default_folder(env):
     w = await _world(client)
     t = await _todo(client, w.ed, "Buy groceries from Carrefour")
     d = (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"]
-    assert t["folder_id"] == d and t["title"] == "Buy groceries from Carrefour"
+    assert t["folder_id"] == d and t["title"] == "Buy groceries from Carrefour" and t["created_at"]
 
 
 async def test_blank_or_long_title_is_refused(env):
