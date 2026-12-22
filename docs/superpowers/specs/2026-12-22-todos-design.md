@@ -99,6 +99,7 @@ Success: jotting a task takes one line from any screen, it lands in the right pl
 - Overdue tasks appear in the email until they are ticked, at most on 7 mornings, so they do not nag forever.
 - People who have the digest off get nothing, as today.
 - The email shows the title and due date only, never the notes.
+- A person with no name on their sign-in shows as "Member without a name" in "for whom" and on their tasks; only people who can manage members see their email there instead (decided 2026-12-22).
 
 ### Where to-dos never appear
 
@@ -117,7 +118,7 @@ Success: jotting a task takes one line from any screen, it lands in the right pl
 - **Choosing the project.** A folder is made shared by picking one project the person can write to; it can later move to another such project (with the same "will become visible" warning naming the new project). Only people with write access to a project can make a folder shared in it. Quick add never creates folders.
 - **Moves into Only me.** A task can be moved into an Only me folder only by the person who created it, and only if it is not for someone else; otherwise the move is refused with a plain message. This keeps family tasks from vanishing from the family.
 - **Losing access while still a member.** If a person can no longer add to their default folder, their default falls back to "My to-dos". The quick-add chooser shows only folders they can add to. Tasks "for" someone who can no longer open the project show "(no longer has access)", and that person is not emailed about them.
-- **Overdue reminders** run for 7 days counted from the due date (for a month-only task, from the 1st), not by counting emails; no extra stored state.
+- **Overdue reminders** run for 7 days counted from the due date, not by counting emails; no extra stored state. A month-only task is due all through its month: it is listed every morning of that month without "overdue", and is overdue (for the 7 days) only once the month has ended. (Changed 2026-12-22; it first counted from the 1st, which called it overdue on the 2nd.)
 - **Time zone.** Email "today" and overdue use the person's time zone the digest already uses; the page and quick-add dates use the browser's local date, as the rest of the app does.
 - **Nominees and acting product admins** are excluded by explicit checks in the to-do endpoints, not by project access alone; Only me checks compare the signed-in person's own user id, which an acting admin never shares with a member.
 - **Restoring a backup** creates a new family (that is how restore works today). Shared folders come back attached to the restored projects, with the person restoring as their creator; "for whom" is cleared, since the old members are not in the new family. Only me folders are never in the backup file, and a test proves it.

@@ -181,6 +181,8 @@ export interface Project {
   is_archived?: boolean
   sort_order?: number
   full_amounts?: boolean
+  /** Whether you can add to this project (editor or above); only projects you can add to can share a to-do folder. */
+  can_write?: boolean
 }
 export interface ProjectPayload {
   name?: string

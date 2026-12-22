@@ -39,3 +39,4 @@ class ProjectRead(ORMModel):
     is_archived: bool
     sort_order: int
     full_amounts: bool = False  # fails closed; set per caller by the projects API
+    can_write: bool = False  # fails closed; whether the caller may add to it (editor or above)

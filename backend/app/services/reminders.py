@@ -171,9 +171,16 @@ async def _due_items(s, household_id: uuid.UUID, start: date, end: date, project
     return items
 
 
+def _month_end(first: date) -> date:
+    nxt = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return nxt - timedelta(days=1)
+
+
 async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, today: date, end: date,
                       projects: dict[uuid.UUID, str]) -> list[Due]:
     """Open, dated to-dos due by ``end`` (or overdue by at most a week) that are this person's to hear about.
+
+    A month to-do is due all through its month: listed every morning of it, overdue only once it has ended.
 
     Titles and dates only: notes never go into an email."""
     from app.services.todo_access import can_hear, is_only_me, live_project_ids
@@ -183,7 +190,9 @@ async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, to
         await s.execute(
             select(Todo, TodoFolder).join(TodoFolder, TodoFolder.id == Todo.folder_id).where(
                 Todo.household_id == household_id, Todo.done_at.is_(None), Todo.due_on.is_not(None),
-                Todo.due_on >= today - timedelta(days=TODO_OVERDUE_DAYS), Todo.due_on <= end,
+                # a month to-do (stored as its 1st) may still be due weeks after that 1st
+                Todo.due_on >= (today - timedelta(days=TODO_OVERDUE_DAYS)).replace(day=1),
+                Todo.due_on <= end,
             )
         )
     ).all()
@@ -199,6 +208,9 @@ async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, to
     } if any(t.assignee_id for t, _f in rows) else {}
     items: list[Due] = []
     for t, f in rows:
+        last = _month_end(t.due_on) if t.due_is_month else t.due_on
+        if last < today - timedelta(days=TODO_OVERDUE_DAYS):
+            continue
         who = people.get(t.assignee_id) if t.assignee_id else None
         assignee_can_open = who is not None and f.project_id is not None and who.can_access_project(f.project_id)
         if not can_hear(member_ctx, f, t, live, assignee_can_open):
@@ -206,8 +218,8 @@ async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, to
         title = f"To-do: {t.title}"
         if t.due_is_month:
             title += f" ({t.due_on:%b %Y})"
-        if t.due_on < today:
-            title += f", overdue since {fmt_short_date(t.due_on, today)}"
+        if last < today:
+            title += f", overdue since {fmt_short_date(last, today)}"
         private = is_only_me(f, live)
         items.append(Due(t.due_on, title, None, "", f.project_id or household_id,
                          "Only me" if private else projects.get(f.project_id, ""), TODO))

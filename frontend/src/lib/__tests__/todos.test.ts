@@ -68,12 +68,17 @@ describe('sortOpen', () => {
 })
 
 describe('shareChoices', () => {
-  const projects = [{ id: 'h', name: 'Home', is_archived: false }, { id: 'o', name: 'Old flat', is_archived: true }]
-  it('offers live projects only', () => {
+  const projects = [
+    { id: 'h', name: 'Home', is_archived: false, can_write: true },
+    { id: 'o', name: 'Old flat', is_archived: true, can_write: true },
+    { id: 'v', name: 'Shop', is_archived: false, can_write: false },
+  ]
+  it('offers live projects you can add to', () => {
     expect(shareChoices(projects, '').map((p) => p.id)).toEqual(['h'])
   })
-  it("keeps the folder's own archived project so the form does not read Only me", () => {
+  it("keeps the folder's own project so the form does not read Only me", () => {
     expect(shareChoices(projects, 'o').map((p) => p.id)).toEqual(['h', 'o'])
+    expect(shareChoices(projects, 'v').map((p) => p.id)).toEqual(['h', 'v'])
   })
 })
 
