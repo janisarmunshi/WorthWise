@@ -143,3 +143,7 @@ Success: jotting a task takes one line from any screen, it lands in the right pl
 - The exact date phrases recognised in quick add, within the list above. Keep it small and well tested.
 - The keyboard shortcut for "+ To-do", if any. It must not clash with browser or existing app shortcuts.
 - Icons and exact spacing, within the existing design.
+
+## Settled after the final review (owner's decision, 2026-12-22)
+
+- A shared folder can't be made Only me while it holds other people's to-dos, done ones included. They move them out or delete them first. Message: "other people's to-dos are in this folder; they move them out or delete them before it can be Only me".

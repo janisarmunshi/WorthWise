@@ -33,6 +33,7 @@ router = APIRouter(tags=["todos"])
 
 MOVE_REFUSED = "only the person who added this to-do can move it into an Only me folder, and only when it is not for someone else"
 NO_ACCESS_LABEL = "{name} (no longer has access)"
+OTHERS_INSIDE = "other people's to-dos are in this folder; they move them out or delete them before it can be Only me"
 MAKER_ONLY = "only the person who made this folder can rename it or change who sees it"
 SOON_DAYS = 7
 
@@ -205,6 +206,13 @@ async def update_folder(folder_id: uuid.UUID, body: FolderUpdate, ctx: RequestCo
     if "project_id" in sent and body.project_id != f.project_id:
         if body.project_id is not None:
             _require_project_write(ctx, body.project_id, live)
+        elif not acc.is_only_me(f, live):
+            # making it private would hide other people's to-dos from them and drop them from the family backup
+            others = (
+                await ctx.db.execute(select(Todo.id).where(Todo.folder_id == f.id, Todo.created_by != ctx.user.id).limit(1))
+            ).first()
+            if others is not None:
+                raise HTTPException(status.HTTP_409_CONFLICT, OTHERS_INSIDE)
         f.project_id = body.project_id
         for t in (await ctx.db.execute(select(Todo).where(Todo.folder_id == f.id))).scalars():
             t.assignee_id = None  # re-shared or made private: "for whom" is chosen again

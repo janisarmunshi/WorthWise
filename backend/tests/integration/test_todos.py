@@ -487,3 +487,20 @@ async def test_editing_a_task_whose_person_lost_access_keeps_them(env):
     r = await client.patch(f"{API}/todos/{t['id']}", json={"title": "Renew the FD", "assignee_id": w.ids["ed"]}, headers=w.own)
     assert r.status_code == 200, r.text
     assert r.json()["title"] == "Renew the FD" and r.json()["assignee_id"] == w.ids["ed"]
+
+
+async def test_a_shared_folder_with_others_todos_cannot_be_made_only_me(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    await _todo(client, w.own, "Renew FD", fam)
+    theirs = await _todo(client, w.ed, "Pay school fees", fam)
+    await client.patch(f"{API}/todos/{theirs['id']}", json={"done": True}, headers=w.ed)  # done ones count too
+    r = await client.patch(f"{API}/todo-folders/{fam}", json={"project_id": None}, headers=w.own)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "other people's to-dos are in this folder; they move them out or delete them before it can be Only me"
+    got = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.ed)).json()
+    assert {t["title"] for t in got} == {"Renew FD", "Pay school fees"}
+    assert (await client.delete(f"{API}/todos/{theirs['id']}", headers=w.ed)).status_code == 204
+    r = await client.patch(f"{API}/todo-folders/{fam}", json={"project_id": None}, headers=w.own)
+    assert r.status_code == 200, r.text
