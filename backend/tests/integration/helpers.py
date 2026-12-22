@@ -121,6 +121,7 @@ def signed(
     permissions=(),
     product_admin=False,
     iat: int | None = None,
+    nameless: bool = False,
 ) -> str:
     now = int(time.time())
     payload = {
@@ -136,6 +137,8 @@ def signed(
         "permissions": list(permissions),
         "product_admin": product_admin,
     }
+    if nameless:  # a sign-in that carries no name
+        del payload["name"]
     if org_id is not None:
         payload["org_id"] = str(org_id)
     if org_role is not None:

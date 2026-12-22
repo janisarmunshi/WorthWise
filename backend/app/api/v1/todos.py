@@ -33,6 +33,7 @@ router = APIRouter(tags=["todos"])
 
 MOVE_REFUSED = "only the person who added this to-do can move it into an Only me folder, and only when it is not for someone else"
 NO_ACCESS_LABEL = "{name} (no longer has access)"
+UNNAMED = "Member without a name"
 OTHERS_INSIDE = "other people's to-dos are in this folder; they move them out or delete them before it can be Only me"
 MAKER_ONLY = "only the person who made this folder can rename it or change who sees it"
 SOON_DAYS = 7
@@ -268,7 +269,7 @@ async def folder_people(folder_id: uuid.UUID, ctx: RequestContext = Depends(get_
         return []
     people = await _people(ctx)
     out = [
-        Person(user_id=uid, name=u.display_name or u.email or "someone")
+        Person(user_id=uid, name=_name_of(ctx, u))
         for uid, (m, u) in people.items() if _can_open(ctx, (m, u), f.project_id)
     ]
     return sorted(out, key=lambda p: p.name.lower())
@@ -303,6 +304,15 @@ async def _people(ctx: RequestContext) -> dict[uuid.UUID, tuple[HouseholdMember,
     return {u.id: (m, u) for m, u in rows}
 
 
+def _name_of(ctx: RequestContext, user: AppUser) -> str:
+    """A member's name; with none on their sign-in, their email only for people who manage members."""
+    if (user.display_name or "").strip():
+        return user.display_name.strip()
+    if user.email and ctx.has_permission("member.manage"):
+        return user.email
+    return UNNAMED
+
+
 def _can_open(ctx: RequestContext, person: tuple[HouseholdMember, AppUser] | None, project_id: uuid.UUID) -> bool:
     if person is None or person[0].status != MemberStatus.active:
         return False
@@ -315,7 +325,7 @@ def _label(ctx, people, folder: TodoFolder, live, assignee_id: uuid.UUID | None)
     if assignee_id is None:
         return None
     person = people.get(assignee_id)
-    name = (person[1].display_name or person[1].email or "someone") if person else "someone"
+    name = _name_of(ctx, person[1]) if person else "someone"
     if acc.is_only_me(folder, live) or not _can_open(ctx, person, folder.project_id):
         return NO_ACCESS_LABEL.format(name=name)
     return name

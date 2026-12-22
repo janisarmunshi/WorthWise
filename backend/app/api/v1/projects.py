@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_household, require_permission
-from app.models.enums import TransactionStatus
+from app.models.enums import ProjectAccessLevel, TransactionStatus
 from app.models.project import Project
 from app.models.transaction import Transaction
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
@@ -35,6 +35,7 @@ def _read(ctx: RequestContext, project: Project) -> ProjectRead:
     """The project, plus whether the caller sees (and so may enter) full amounts in it."""
     read = ProjectRead.model_validate(project)
     read.full_amounts = ctx.can_view_shadow(project.id)
+    read.can_write = ctx.can_access_project(project.id, ProjectAccessLevel.editor)
     return read
 
 

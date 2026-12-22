@@ -53,7 +53,9 @@ export function QuickAddLine({ folderId, autoFocus, onClose }: { folderId?: stri
     if (!title) { setNote(EMPTY_TITLE); return }
     add.mutate()
   }
-  if (folders.isSuccess && addable.length === 0) return null
+  if (folders.isSuccess && addable.length === 0) {
+    return <p className="text-sm text-slate-600 py-2">There is no to-do folder you can add to here.</p>
+  }
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">

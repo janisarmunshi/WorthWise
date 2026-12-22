@@ -504,3 +504,42 @@ async def test_a_shared_folder_with_others_todos_cannot_be_made_only_me(env):
     assert (await client.delete(f"{API}/todos/{theirs['id']}", headers=w.ed)).status_code == 204
     r = await client.patch(f"{API}/todo-folders/{fam}", json={"project_id": None}, headers=w.own)
     assert r.status_code == 200, r.text
+
+
+# ---- small fixes after release -------------------------------------------------------------------
+
+UNNAMED = "Member without a name"
+
+
+async def test_a_member_without_a_name_shows_by_email_only_to_managers(env):
+    client, _, _ = env
+    w = await _world(client)
+    sub = f"nn-{uuid.uuid4().hex[:6]}"
+    nn = auth(signed(sub, org_id=w.org, org_role="editor", permissions=EDITOR, nameless=True))
+    nn_id = (await client.get(f"{API}/me", headers=nn)).json()["id"]
+    w.subs["nn"] = sub
+    await _grant(client, w, "nn", w.home, "editor")
+    fam = await _folder(client, w.own, "Family", w.home)
+    await _todo(client, w.own, "Renew FD", fam, assignee_id=nn_id, due_on=datetime.now(UTC).date().isoformat())
+    email = f"{sub}@example.com"
+    for who, label in (("ed", UNNAMED), ("own", email)):
+        h = getattr(w, who)
+        people = (await client.get(f"{API}/todo-folders/{fam}/people", headers=h)).json()
+        assert {p["user_id"]: p["name"] for p in people}[nn_id] == label
+        todos = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=h)).json()
+        assert [t["assignee_label"] for t in todos] == [label]
+    soon = (await client.get(f"{API}/todos", params={"due_soon": True}, headers=w.ed)).text
+    assert email not in soon
+
+
+async def test_projects_say_whether_you_can_add_to_them(env):
+    client, _, _ = env
+    w = await _world(client)
+    def flags(rows):
+        return {p["id"]: p["can_write"] for p in rows}
+    own = flags((await client.get(f"{API}/projects", headers=w.own)).json())
+    ed = flags((await client.get(f"{API}/projects", headers=w.ed)).json())
+    vi = flags((await client.get(f"{API}/projects", headers=w.vi)).json())
+    assert own[w.home] is True and own[w.shop] is True
+    assert ed[w.home] is True
+    assert vi[w.home] is False

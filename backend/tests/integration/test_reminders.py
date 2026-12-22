@@ -391,18 +391,22 @@ async def test_todo_notes_are_never_in_the_email(env, mails):
     assert "Car papers" in body and "secret" not in body
 
 
-async def test_month_todo_is_due_on_the_first(env, mails):
+async def test_month_todo_is_listed_all_month_and_overdue_only_after_it(env, mails):
     client, _, _ = env
     subs, h, _ids, _home = await _todo_world(client)
-    first = MORNING.date().replace(day=1)
-    r = await client.post(f"{API}/todos", json={"title": "Car service", "due_on": first.isoformat(), "due_is_month": True}, headers=h["own"])
+    r = await client.post(f"{API}/todos", json={"title": "Car service", "due_on": "2027-03-01", "due_is_month": True},
+                          headers=h["own"])
     assert r.status_code == 201
-    await run_reminders(MORNING)
+    at = lambda y, m, d: MORNING.replace(year=y, month=m, day=d)  # noqa: E731
+    await run_reminders(at(2027, 3, 20))
     body = _body(mails, subs["own"])
-    if (MORNING.date() - first).days <= 7:
-        assert f"To-do: Car service ({first:%b %Y})" in body
-    else:
-        assert "Car service" not in body
+    assert "To-do: Car service (Mar 2027)" in body and "overdue" not in body
+    mails.clear()
+    await run_reminders(at(2027, 4, 7))
+    assert "To-do: Car service (Mar 2027), overdue since 31 Mar" in _body(mails, subs["own"])
+    mails.clear()
+    await run_reminders(at(2027, 4, 8))
+    assert "Car service" not in _body(mails, subs["own"])
 
 
 async def test_todo_for_someone_who_lost_access_goes_to_everyone(env, mails):
