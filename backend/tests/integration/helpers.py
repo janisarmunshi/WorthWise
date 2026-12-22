@@ -75,9 +75,12 @@ async def reset_database(eng) -> None:
                 await conn.execute(text(stmt))
             await conn.execute(
                 text(
+                    # Roles are server-wide, so parallel workers on a fresh server can race
+                    # here; whoever loses finds the role already made, which is fine.
                     "DO $$ BEGIN "
                     "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_app') THEN "
-                    "CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; END $$;"
+                    "CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; "
+                    "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;"
                 )
             )
             await conn.execute(text("GRANT USAGE ON SCHEMA public TO ww_app"))
