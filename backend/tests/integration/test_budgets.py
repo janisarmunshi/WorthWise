@@ -6,30 +6,25 @@ Opt-in: only runs when ``WW_TEST_DATABASE_URL`` points at a disposable Postgres 
 
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import date
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.models  # noqa: F401  (register all tables)
 from app.core.db import set_rls_context
-from app.db.base import Base
-from app.db.rls import all_rls_statements
 from app.models.account import Account
+from app.models.budget import Budget
 from app.models.enums import EntryDirection, SplitMode, TransactionStatus
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.models.user import AppUser
-from app.services.provisioning import create_household
-from app.services.budgets import compute_budget_spend
-from app.models.budget import Budget
 from app.schemas.budget import BudgetRead
-
-TEST_DB_URL = os.getenv("WW_TEST_DATABASE_URL")
+from app.services.budgets import compute_budget_spend
+from app.services.provisioning import create_household
+from tests.integration.helpers import TEST_DB_URL, reset_database
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL,
@@ -40,25 +35,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 async def engine():
     eng = create_async_engine(TEST_DB_URL, future=True)
-    async with eng.begin() as conn:
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
-        await conn.run_sync(Base.metadata.create_all)
-        for stmt in all_rls_statements():
-            await conn.execute(text(stmt))
-        await conn.execute(
-            text(
-                "DO $$ BEGIN "
-                "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_app') THEN "
-                "CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; END $$;"
-            )
-        )
-        await conn.execute(text("GRANT USAGE ON SCHEMA public TO ww_app"))
-        await conn.execute(
-            text("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ww_app")
-        )
-        # See test_end_to_end.py's engine fixture for why this grant is needed.
-        await conn.execute(text("GRANT ww_app TO CURRENT_USER"))
+    await reset_database(eng)
     yield eng
     await eng.dispose()
 

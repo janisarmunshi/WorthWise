@@ -11,7 +11,6 @@ It is skipped in the default (DB-free) test run.
 
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -23,8 +22,6 @@ from sqlalchemy.orm import selectinload
 
 import app.models  # noqa: F401  (register all tables)
 from app.core.db import set_rls_context
-from app.db.base import Base
-from app.db.rls import all_rls_statements
 from app.models.account import Account
 from app.models.enums import EntryDirection, SplitMode
 from app.models.transaction import Transaction
@@ -33,8 +30,7 @@ from app.schemas.transaction import TransactionLineInput, TransactionRead
 from app.services.hidden_amounts import attach_key, session_key
 from app.services.provisioning import create_household
 from app.services.txn_lifecycle import build_lines
-
-TEST_DB_URL = os.getenv("WW_TEST_DATABASE_URL")
+from tests.integration.helpers import TEST_DB_URL, reset_database
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL,
@@ -45,34 +41,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 async def engine():
     eng = create_async_engine(TEST_DB_URL, future=True)
-    async with eng.begin() as conn:
-        # Full reset: dropping the schema also removes RLS policies (which cross-depend on tables
-        # and would otherwise block a plain drop_all).
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
-        await conn.run_sync(Base.metadata.create_all)
-        for stmt in all_rls_statements():
-            await conn.execute(text(stmt))
-        # RLS is bypassed for superusers/BYPASSRLS roles. Real deployments MUST connect as a
-        # non-superuser app role; we create one here so the isolation test is meaningful.
-        await conn.execute(
-            text(
-                "DO $$ BEGIN "
-                "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_app') THEN "
-                "CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; END $$;"
-            )
-        )
-        await conn.execute(text("GRANT USAGE ON SCHEMA public TO ww_app"))
-        await conn.execute(
-            text(
-                "GRANT SELECT, INSERT, UPDATE, DELETE "
-                "ON ALL TABLES IN SCHEMA public TO ww_app"
-            )
-        )
-        # The connecting role must be a member of ww_app for `SET LOCAL ROLE ww_app` (used by
-        # test_rls_blocks_cross_household) to succeed — grant it to whichever role this test
-        # session is actually running as.
-        await conn.execute(text("GRANT ww_app TO CURRENT_USER"))
+    await reset_database(eng)
     yield eng
     await eng.dispose()
 

@@ -7,6 +7,7 @@ members; RS256 tokens signed by a test key (JWKS patched by ``env``) when a test
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import uuid
@@ -14,10 +15,87 @@ import uuid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jose import jwk, jwt
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
 
+import app.models  # noqa: F401  (register all tables)
 from app.core.config import settings
+from app.db.base import Base
+from app.db.rls import all_rls_statements
 
-TEST_DB_URL = os.getenv("WW_TEST_DATABASE_URL")
+
+def _per_worker_url(url: str | None) -> str | None:
+    """Under pytest-xdist each worker gets its own database (``<name>_gw0``, ...), created on demand."""
+    worker = os.getenv("PYTEST_XDIST_WORKER")
+    if not url or not worker:
+        return url
+    parsed = make_url(url)
+    name = f"{parsed.database}_{worker}"
+    admin = parsed.set(database="postgres")
+
+    async def _create() -> None:
+        eng = create_async_engine(admin, isolation_level="AUTOCOMMIT")
+        try:
+            async with eng.connect() as conn:
+                exists = await conn.scalar(
+                    text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}
+                )
+                if not exists:
+                    await conn.execute(text(f'CREATE DATABASE "{name}"'))
+        finally:
+            await eng.dispose()
+
+    asyncio.run(_create())
+    return parsed.set(database=name).render_as_string(hide_password=False)
+
+
+TEST_DB_URL = _per_worker_url(os.getenv("WW_TEST_DATABASE_URL"))
+if TEST_DB_URL:
+    os.environ["WW_TEST_DATABASE_URL"] = TEST_DB_URL  # modules reading the variable agree
+
+_schema_built_for: set[str] = set()
+
+
+async def reset_database(eng) -> None:
+    """Give the test an empty database with the full schema, RLS and ``ww_app`` grants.
+
+    The schema is built once per process (the first call drops and rebuilds it, so a stale
+    database from an earlier run never leaks in). Every later call only empties the tables:
+    one ``TRUNCATE ... RESTART IDENTITY CASCADE`` over every mapped table, which keeps policies,
+    functions, roles and grants. Nothing the schema setup creates is row data, so nothing needs
+    re-seeding (the chart of accounts and similar are seeded by ``create_household``).
+    """
+    async with eng.begin() as conn:
+        if TEST_DB_URL not in _schema_built_for:
+            await conn.execute(text("DROP SCHEMA public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
+            await conn.run_sync(Base.metadata.create_all)
+            for stmt in all_rls_statements():
+                await conn.execute(text(stmt))
+            await conn.execute(
+                text(
+                    # Roles are server-wide, so parallel workers on a fresh server can race
+                    # here; whoever loses finds the role already made, which is fine.
+                    "DO $$ BEGIN "
+                    "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_app') THEN "
+                    "CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; "
+                    "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;"
+                )
+            )
+            await conn.execute(text("GRANT USAGE ON SCHEMA public TO ww_app"))
+            await conn.execute(
+                text(
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public "
+                    "TO ww_app"
+                )
+            )
+            # The connecting role must be a member of ww_app for ``SET [LOCAL] ROLE ww_app``.
+            await conn.execute(text("GRANT ww_app TO CURRENT_USER"))
+            _schema_built_for.add(TEST_DB_URL)
+        else:
+            tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+            await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
 API = settings.api_prefix
 KID = "ctx-test-kid"
 
