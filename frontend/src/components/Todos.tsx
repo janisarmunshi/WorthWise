@@ -5,7 +5,7 @@ import { wwApi, type Todo, type TodoFolder } from '@/lib/api'
 import { useOrgKey } from '@/lib/store'
 import { localToday } from '@/lib/dates'
 import { errorText } from '@/lib/errors'
-import { BACKUP_NOTE, dueLabel, folderBadge, sortOpen } from '@/lib/todos'
+import { BACKUP_NOTE, askedToChoose, dueLabel, folderBadge, shareChoices, sortOpen } from '@/lib/todos'
 import { QuickAddLine, useTodoRefresh } from '@/components/QuickAdd'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
@@ -124,7 +124,7 @@ function FolderForm({ folder, onDone }: { folder?: TodoFolder; onDone: (id?: str
       : wwApi.addTodoFolder({ name: name.trim(), project_id: project || null }),
     onSuccess: (f) => { refresh(); onDone(f.id) },
   })
-  const live = (projects.data ?? []).filter((p) => !p.is_archived)
+  const live = shareChoices(projects.data ?? [], folder?.project_id ?? '')
   return (
     <section className="rounded-lg border border-slate-200 p-3 space-y-2" aria-label={folder ? 'Folder settings' : 'New folder'}>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -152,14 +152,17 @@ function DeleteFolder({ folder, folders, onDone }: { folder: TodoFolder; folders
   const refresh = useTodoRefresh()
   const others = folders.filter((f) => f.id !== folder.id && f.can_add)
   const [to, setTo] = useState(others[0]?.id ?? '')
+  const [asked, setAsked] = useState(false)
   const del = useMutation({
+    // a folder that looks empty is deleted plainly, so the server can still ask if it holds done or new to-dos
     mutationFn: (how?: 'move' | 'delete') => wwApi.deleteTodoFolder(folder.id, how, how === 'move' ? to : undefined),
     onSuccess: () => { refresh(); onDone(true) },
+    onError: (e) => { if (askedToChoose(e)) { setAsked(true); refresh() } },
   })
-  const has = folder.open_count > 0
+  const has = folder.open_count > 0 || asked
   return (
     <section className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" aria-label="Delete folder">
-      <p className="text-sm">Delete “{folder.name}”?{has ? ' It still has to-dos.' : ''}</p>
+      <p className="text-sm">Delete “{folder.name}”?{has ? ' It still has to-dos, done ones included.' : ''}</p>
       <div className="flex flex-wrap items-center gap-2">
         {has && others.length > 0 && (
           <>
@@ -170,10 +173,10 @@ function DeleteFolder({ folder, folders, onDone }: { folder: TodoFolder; folders
           </>
         )}
         <button type="button" className="px-4 py-2 min-h-[44px] bg-red-600 hover:bg-red-700 text-white text-sm rounded-lg disabled:opacity-50" disabled={del.isPending}
-          onClick={() => del.mutate('delete')}>{has ? 'Delete with its to-dos' : 'Delete folder'}</button>
+          onClick={() => del.mutate(has ? 'delete' : undefined)}>{has ? 'Delete with its to-dos' : 'Delete folder'}</button>
         <button type="button" className={quiet} onClick={() => onDone(false)}>Cancel</button>
       </div>
-      {del.isError && <p className="text-xs text-red-700" role="alert">{errorText(del.error, 'The folder could not be deleted.')}</p>}
+      {del.isError && !askedToChoose(del.error) && <p className="text-xs text-red-700" role="alert">{errorText(del.error, 'The folder could not be deleted.')}</p>}
     </section>
   )
 }

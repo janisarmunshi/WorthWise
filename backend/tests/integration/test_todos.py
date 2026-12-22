@@ -209,7 +209,7 @@ async def test_sharing_needs_write_access_to_the_project(env):
     assert r.status_code == 403
 
 
-async def test_share_preview_counts_open_tasks(env):
+async def test_share_preview_counts_every_task(env):
     client, _, _ = env
     w = await _world(client)
     f = await _folder(client, w.ed, "Bills")
@@ -218,7 +218,8 @@ async def test_share_preview_counts_open_tasks(env):
     done = await _todo(client, w.ed, "c", f)
     await client.patch(f"{API}/todos/{done['id']}", json={"done": True}, headers=w.ed)
     r = await client.get(f"{API}/todo-folders/{f}/share-preview", params={"project_id": w.home}, headers=w.ed)
-    assert r.json() == {"count": 2, "message": "Its 2 to-dos will become visible to everyone who can open Home."}
+    # done to-dos and their notes become visible too, so the warning counts them
+    assert r.json() == {"count": 3, "message": "Its 3 to-dos will become visible to everyone who can open Home."}
 
 
 async def test_making_a_folder_only_me_clears_for_whom(env):
@@ -457,3 +458,32 @@ async def test_first_visit_gives_way_to_a_folder_made_a_moment_earlier(env, monk
     assert raced
     names = [f["name"] for f in (await client.get(f"{API}/todo-folders", headers=w.ed)).json()]
     assert names == ["My to-dos"]
+
+
+
+# ---- fixes after the whole-branch review -------------------------------------------------------------
+
+
+async def test_a_maker_downgraded_to_viewer_cannot_delete_or_hide_the_shared_folder(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.ed, "School", w.home)
+    await _todo(client, w.own, "Pay the fees", fam)
+    await _grant(client, w, "ed", w.home, "viewer")
+    r = await client.patch(f"{API}/todo-folders/{fam}", json={"project_id": None}, headers=w.ed)
+    assert r.status_code == 403, r.text
+    r = await client.delete(f"{API}/todo-folders/{fam}", params={"tasks": "delete"}, headers=w.ed)
+    assert r.status_code == 403, r.text
+    got = (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=w.own)).json()
+    assert [t["title"] for t in got] == ["Pay the fees"]
+
+
+async def test_editing_a_task_whose_person_lost_access_keeps_them(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.own, "Family", w.home)
+    t = await _todo(client, w.own, "Renew FD", fam, assignee_id=w.ids["ed"])
+    await _grant(client, w, "ed", w.home, "none")
+    r = await client.patch(f"{API}/todos/{t['id']}", json={"title": "Renew the FD", "assignee_id": w.ids["ed"]}, headers=w.own)
+    assert r.status_code == 200, r.text
+    assert r.json()["title"] == "Renew the FD" and r.json()["assignee_id"] == w.ids["ed"]

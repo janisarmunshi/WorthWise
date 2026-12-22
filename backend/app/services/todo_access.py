@@ -66,9 +66,11 @@ def can_add(ctx: RequestContext, folder: TodoFolder, live: set[uuid.UUID]) -> bo
 def can_manage(ctx: RequestContext, folder: TodoFolder, live: set[uuid.UUID]) -> bool:
     if ctx.nominee or ctx.acting_as or not sees(ctx, folder, live):
         return False
-    if folder.created_by == ctx.user.id:
-        return True
-    return not is_only_me(folder, live) and ctx.can_access_project(folder.project_id, ProjectAccessLevel.manager)
+    if is_only_me(folder, live):
+        return folder.created_by == ctx.user.id
+    # a shared folder's maker manages it while they can still add to its project; a viewer only sees
+    need = ProjectAccessLevel.editor if folder.created_by == ctx.user.id else ProjectAccessLevel.manager
+    return ctx.can_access_project(folder.project_id, need)
 
 
 async def visible_folders(ctx: RequestContext) -> tuple[list[TodoFolder], set[uuid.UUID]]:

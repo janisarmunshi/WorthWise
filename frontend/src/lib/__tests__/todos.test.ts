@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chipRemoved, dueLabel, folderBadge, parseQuickAdd, shareMessage, sortOpen } from '@/lib/todos'
+import { askedToChoose, chipRemoved, dueLabel, folderBadge, parseQuickAdd, shareMessage, shareChoices, sortOpen } from '@/lib/todos'
 import type { Todo, TodoFolder } from '@/lib/api'
 
 describe('parseQuickAdd', () => {
@@ -64,5 +64,23 @@ describe('sortOpen', () => {
     const t = (id: string, due_on: string | null, created: string): Todo => ({ id, folder_id: 'f', title: id, notes: null, due_on, due_is_month: false, assignee_id: null, assignee_label: null, done_at: null, created_by: 'u', mine: true, created_at: created })
     const got = sortOpen([t('c', null, '2026-12-01'), t('b', '2027-01-02', '2026-12-02'), t('a', '2026-12-30', '2026-12-03'), t('d', null, '2026-11-01')])
     expect(got.map((x) => x.id)).toEqual(['a', 'b', 'd', 'c'])
+  })
+})
+
+describe('shareChoices', () => {
+  const projects = [{ id: 'h', name: 'Home', is_archived: false }, { id: 'o', name: 'Old flat', is_archived: true }]
+  it('offers live projects only', () => {
+    expect(shareChoices(projects, '').map((p) => p.id)).toEqual(['h'])
+  })
+  it("keeps the folder's own archived project so the form does not read Only me", () => {
+    expect(shareChoices(projects, 'o').map((p) => p.id)).toEqual(['h', 'o'])
+  })
+})
+
+describe('askedToChoose', () => {
+  it('spots the server asking whether to move or delete', () => {
+    expect(askedToChoose({ response: { status: 409, data: { detail: 'choose whether to move or delete its to-dos' } } })).toBe(true)
+    expect(askedToChoose({ response: { status: 409, data: { detail: 'this is your default folder; choose another default first' } } })).toBe(false)
+    expect(askedToChoose(new Error('network'))).toBe(false)
   })
 })

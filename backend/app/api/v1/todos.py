@@ -217,7 +217,8 @@ async def share_preview(folder_id: uuid.UUID, project_id: uuid.UUID, ctx: Reques
     f = await acc.folder_for_manage(ctx, folder_id)
     _require_project_write(ctx, project_id, await acc.live_project_ids(ctx.db, ctx.household_id))
     names = await _project_names(ctx)
-    n = (await ctx.db.execute(select(func.count()).where(Todo.folder_id == f.id, Todo.done_at.is_(None)))).scalar_one()
+    # done to-dos and their notes become visible too, so they are counted
+    n = (await ctx.db.execute(select(func.count()).where(Todo.folder_id == f.id))).scalar_one()
     return SharePreview(count=n, message=share_message(n, names[project_id]))
 
 
@@ -401,11 +402,12 @@ async def update_todo(todo_id: uuid.UUID, body: TodoUpdate, ctx: RequestContext 
     folder = await acc.folder_for_tasks(ctx, folder.id)
     live = await acc.live_project_ids(ctx.db, ctx.household_id)
     sent = body.model_fields_set
+    moved = False
     if "folder_id" in sent and body.folder_id is not None and body.folder_id != folder.id:
         dst = await acc.folder_for_tasks(ctx, body.folder_id)
         _check_move(ctx, t, folder, dst, live)
         _apply_move(t, folder, dst, live)
-        folder = dst
+        folder, moved = dst, True
     if "title" in sent:
         t.title = _title(body.title)
     if "notes" in sent:
@@ -414,7 +416,8 @@ async def update_todo(todo_id: uuid.UUID, body: TodoUpdate, ctx: RequestContext 
         due_on = body.due_on if "due_on" in sent else t.due_on
         month = body.due_is_month if body.due_is_month is not None else (t.due_is_month if "due_on" not in sent else False)
         t.due_on, t.due_is_month = _due(due_on, bool(month))
-    if "assignee_id" in sent:
+    if "assignee_id" in sent and not (body.assignee_id == t.assignee_id and not moved):
+        # an unchanged person is kept even if they have since lost access; the label already says so
         t.assignee_id = await _check_assignee(ctx, folder, live, body.assignee_id)
     if "done" in sent and body.done is not None:
         if body.done and t.done_at is None:

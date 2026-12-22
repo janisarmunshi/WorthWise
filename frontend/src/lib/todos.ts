@@ -108,3 +108,15 @@ export const folderBadge = (f: TodoFolder): string => (f.project_id ? f.project_
 
 export const BACKUP_NOTE = 'Only me folders are not in the family backup.'
 export const EMPTY_TITLE = 'Type what needs doing'
+
+/** Projects a folder can be shared with: the live ones, plus the folder's own project even if archived, so the
+ * form never shows a shared folder as Only me. */
+export function shareChoices<P extends { id: string; is_archived?: boolean }>(projects: P[], current: string): P[] {
+  return projects.filter((p) => !p.is_archived || p.id === current)
+}
+
+/** The server refused a plain folder delete because the folder still holds to-dos (done ones, or new ones). */
+export function askedToChoose(err: unknown): boolean {
+  const r = (err as { response?: { status?: number; data?: { detail?: unknown } } })?.response
+  return r?.status === 409 && r.data?.detail === 'choose whether to move or delete its to-dos'
+}
