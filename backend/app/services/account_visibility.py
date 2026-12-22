@@ -19,6 +19,7 @@ from sqlalchemy import select
 from app.models.account import Account
 from app.models.holding import Holding
 from app.models.loan import Loan
+from app.models.payee import Payee
 from app.models.project import Project
 from app.models.recurring_entry import RecurringEntry
 from app.models.transaction import Transaction, TransactionLine
@@ -114,3 +115,45 @@ async def assert_visible_accounts(ctx: RequestContext, account_ids: Iterable[uui
             detail="one of these accounts is used only in projects you cannot open; "
             "choose another, or ask the owner to use it in this project first",
         )
+
+
+async def hidden_payee_ids(ctx: RequestContext) -> set[uuid.UUID]:
+    """Payees used only in projects this caller can't open; empty for anyone who opens every project.
+
+    Uses are entries, recurring entries and templates (a template for every project is a use
+    everywhere). A payee nobody has used yet stays visible.
+    """
+    open_projects = ctx.accessible_project_ids()
+    if open_projects is None:
+        return set()
+    db, household = ctx.db, ctx.household_id
+    rows = (
+        await db.execute(
+            select(Transaction.payee_id, Transaction.project_id).where(
+                Transaction.household_id == household,
+                Transaction.deleted_at.is_(None),
+                Transaction.payee_id.is_not(None),
+            ).distinct()
+        )
+    ).all() + (
+        await db.execute(
+            select(RecurringEntry.payee_id, RecurringEntry.project_id).where(
+                RecurringEntry.household_id == household, RecurringEntry.payee_id.is_not(None)
+            )
+        )
+    ).all() + (
+        await db.execute(
+            select(TransactionTemplate.payee_id, TransactionTemplate.project_id).where(
+                TransactionTemplate.household_id == household, TransactionTemplate.payee_id.is_not(None)
+            )
+        )
+    ).all()
+    here = {payee for payee, project in rows if project is None or project in open_projects}
+    return {payee for payee, _ in rows} - here
+
+
+async def hidden_payee_names(ctx: RequestContext) -> list[str]:
+    hidden = await hidden_payee_ids(ctx)
+    if not hidden:
+        return []
+    return list((await ctx.db.execute(select(Payee.name).where(Payee.id.in_(hidden)))).scalars())

@@ -87,3 +87,52 @@ async def test_a_helper_cannot_post_to_a_hidden_category(env):
     r = await _spend(client, w, "house", w["medical"], headers=w["helper"])
     assert r.status_code == 400, r.text
     assert r.json()["detail"] == HIDDEN_ACCOUNT
+
+
+# ---- payees -----------------------------------------------------------------------------------
+
+
+async def _payee(client, headers, name: str) -> dict:
+    r = await client.post(f"{API}/payees", json={"name": name}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _payees(client, headers) -> set[str]:
+    r = await client.get(f"{API}/payees", headers=headers)
+    assert r.status_code == 200, r.text
+    return {p["name"] for p in r.json()}
+
+
+async def _with_payees(client, sysdb):
+    w = await _setup(client, sysdb)
+    w["mehta"] = (await _payee(client, w["own"], "Dr Mehta"))["id"]
+    w["shoprite"] = (await _payee(client, w["own"], "Shoprite"))["id"]
+    await _payee(client, w["own"], "Tailor")
+    assert (await _spend(client, w, "personal", w["medical"], payee_id=w["mehta"])).status_code == 201
+    assert (await _spend(client, w, "house", w["groceries"], payee_id=w["shoprite"])).status_code == 201
+    return w
+
+
+async def test_a_payee_used_only_in_a_closed_project_is_hidden(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    seen = await _payees(client, w["helper"])
+    assert "Shoprite" in seen and "Tailor" in seen and "Dr Mehta" not in seen
+    assert {"Dr Mehta", "Shoprite", "Tailor"} <= await _payees(client, w["own"])
+
+
+async def test_naming_a_hidden_payee_reuses_it_quietly(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    got = await _payee(client, w["helper"], "Dr Mehta")
+    assert got["id"] == w["mehta"]
+    assert (await _spend(client, w, "house", w["groceries"], headers=w["helper"], payee_id=got["id"])).status_code == 201
+    assert "Dr Mehta" in await _payees(client, w["helper"])
+
+
+async def test_a_visible_duplicate_payee_still_says_it_exists(env):
+    client, sysdb, _ = env
+    w = await _with_payees(client, sysdb)
+    r = await client.post(f"{API}/payees", json={"name": "Shoprite"}, headers=w["helper"])
+    assert r.status_code == 409, r.text
