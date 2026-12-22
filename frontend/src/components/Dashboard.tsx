@@ -7,6 +7,7 @@ const ChartLoading = ({ label }: { label: string }) => (
   <section className="bg-white rounded-xl border border-slate-200 p-4" aria-label={label}><p className="text-sm text-slate-400">Loading…</p></section>
 )
 import { BudgetRing } from '@/components/dashboard/BudgetRing'
+import { DueSoonCard } from '@/components/dashboard/DueSoonCard'
 import { DebtsCard, GoalsCard, ProjectsCard, RecentCard } from '@/components/dashboard/SmallCards'
 import { useQuery } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
@@ -177,6 +178,8 @@ export function Dashboard() {
           {draftsDue > 0 && <p className="text-xs text-slate-500 mt-1">{draftsDue} of these will wait as drafts for you to enter the amount.</p>}
         </section>
       </div>
+
+      {!viewing && <DueSoonCard today={today} />}
 
       {cards.length > 0 && (
         <section className={card} aria-label="Credit cards">

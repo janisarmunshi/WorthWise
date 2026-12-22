@@ -19,6 +19,7 @@ import { Landing } from '@/components/landing/Landing'
 import { resolvePublicPath } from '@/components/landing/audiences'
 import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
+import { QuickAddButton } from '@/components/QuickAdd'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 
 // each screen loads when first opened, so signing in does not download all of them
@@ -222,7 +223,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
       <NomineeBanner />
-      <header className="border-b border-slate-200 bg-white no-print">
+      <header className="relative border-b border-slate-200 bg-white no-print">
         <div className="px-4 md:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             {orgId && (
@@ -239,6 +240,7 @@ export default function App() {
             <Logo />
           </div>
           <div className="flex items-center gap-3">
+            {orgId && viewingAs == null && <QuickAddButton />}
             <InstallButton />
             <button
               type="button"
