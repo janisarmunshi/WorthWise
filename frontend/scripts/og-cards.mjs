@@ -38,6 +38,18 @@ const cards = {
     headline: 'Building a house in Ghana from abroad: keep track of every cedi.', title: 'The house, March',
     rows: [['Sent', '£4,500'], ['Arrived', 'GH₵87,800'], ['Spent', 'GH₵78,000']], total: ['Should be left', 'GH₵9,800'],
   },
+  'naira-and-dollar-accounts-one-total': {
+    headline: 'Naira and dollar accounts: one honest total.', title: 'Same money, new rate',
+    rows: [['At ₦1,500 to $1', '₦10,500,000'], ['At ₦1,800 to $1', '₦11,700,000'], ['In dollars, before', '$7,000'], ['In dollars, after', '$6,500']], total: ['Saved or spent', 'nothing'],
+  },
+  'susu-and-ajo-records-everyone-trusts': {
+    headline: 'Susu and ajo records everyone trusts.', title: 'March, six members',
+    rows: [['Each pays', 'GH₵500'], ['The pot', 'GH₵3,000'], ['Collected', 'GH₵2,800'], ['Yaw still owes', 'GH₵200']], total: ['Written down', 'the same day'],
+  },
+  'separate-books-for-a-family-business': {
+    headline: 'Shop, warehouse, family: separate books.', title: 'One month',
+    rows: [['Shop profit', 'GH₵18,000'], ['Warehouse costs', 'GH₵6,000'], ['Business profit', 'GH₵12,000'], ['Taken home', 'GH₵8,000']], total: ['Left in the business', 'GH₵4,000'],
+  },
   'fd-and-rd-maturity-dates': {
     headline: 'FD and RD maturity dates: never miss one.', title: 'Deposits, soonest first',
     rows: [['10 Feb 2027', '₹2,00,000'], ['2 Apr 2027', '₹5,00,000'], ['1 Jul 2027', '₹2,40,000'], ['18 Sep 2027', '₹3,00,000']], total: ['Reminders', 'a month before'],

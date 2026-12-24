@@ -10,6 +10,9 @@ import { ARTICLES, articleHref } from '.'
 import { ArticlePage, ArticlesIndex } from './ArticlePages'
 import { HOME, SHARES } from './FamilyBudget'
 import { LEFT, SENT, SPENT } from './SendingMoneyHome'
+import { DOLLARS, DOLLARS_LATER, NAIRA, NAIRA_LATER } from './NairaDollar'
+import { COLLECTED, MEMBERS, MONTH, POT, SHARE } from './GroupSavings'
+import { BUSINESS_PROFIT, LEFT_IN_BUSINESS, SHOP_PROFIT, TAKEN_HOME, WAREHOUSE_COST } from './FamilyBusinessBooks'
 import { DEPOSITS, PUT_IN } from './DepositDates'
 import { OWE, OWN, RAVI } from './FamilyChecklist'
 import { ACCOUNTS, RATE_COST, SAVED_LATER, TOTAL, TOTAL_LATER, TRANSFER_COST } from './NetWorthCurrencies'
@@ -56,5 +59,13 @@ describe('articles', () => {
     const dates = DEPOSITS.map((d) => d.matures)
     expect([...dates].sort()).toEqual(dates)
     expect(PUT_IN).toBe(1240000)
+    // naira and dollars: richer in one, poorer in the other, with nothing saved or spent
+    expect([NAIRA, NAIRA_LATER, DOLLARS, DOLLARS_LATER]).toEqual([10500000, 11700000, 7000, 6500])
+    // the susu: one line per member, the pot is everyone's share, and Yaw's part payment explains the gap
+    expect(MONTH.map((r) => r.who)).toEqual([...MEMBERS])
+    expect([POT, COLLECTED, POT - COLLECTED]).toEqual([3000, 2800, 200])
+    expect(MONTH.filter((r) => r.paid !== SHARE).map((r) => r.who)).toEqual(['Yaw'])
+    // the family business: shop profit less the warehouse, and what the family took home
+    expect([SHOP_PROFIT, WAREHOUSE_COST, BUSINESS_PROFIT, TAKEN_HOME, LEFT_IN_BUSINESS]).toEqual([18000, 6000, 12000, 8000, 4000]) // also on the preview picture
   })
 })
