@@ -38,6 +38,10 @@ const cards = {
     headline: 'Building a house in Ghana from abroad: keep track of every cedi.', title: 'The house, March',
     rows: [['Sent', '£4,500'], ['Arrived', 'GH₵87,800'], ['Spent', 'GH₵78,000']], total: ['Should be left', 'GH₵9,800'],
   },
+  'fd-and-rd-maturity-dates': {
+    headline: 'FD and RD maturity dates: never miss one.', title: 'Deposits, soonest first',
+    rows: [['10 Feb 2027', '₹2,00,000'], ['2 Apr 2027', '₹5,00,000'], ['1 Jul 2027', '₹2,40,000'], ['18 Sep 2027', '₹3,00,000']], total: ['Reminders', 'a month before'],
+  },
   'what-your-family-should-know-about-your-money': {
     headline: 'What your family should know about your money.', title: 'Ravi\'s list',
     rows: [['Flat in Pune', '₹60,00,000'], ['Bank and deposits', '₹8,00,000'], ['Mutual funds', '₹8,00,000'], ['Home loan', 'owes ₹20,00,000']], total: ['Who to call', 'on the list'],
