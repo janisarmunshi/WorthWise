@@ -10,6 +10,7 @@ import { ARTICLES, articleHref } from '.'
 import { ArticlePage, ArticlesIndex } from './ArticlePages'
 import { HOME, SHARES } from './FamilyBudget'
 import { LEFT, SENT, SPENT } from './SendingMoneyHome'
+import { ACCOUNTS, RATE_COST, SAVED_LATER, TOTAL, TOTAL_LATER, TRANSFER_COST } from './NetWorthCurrencies'
 
 describe('articles', () => {
   it.each(ARTICLES)('$slug is ready to publish', (a) => {
@@ -42,5 +43,9 @@ describe('articles', () => {
     // the family budget: the shares cover the plan, in the 6 to 4 proportion of their pay
     expect([total(HOME.map((r) => r.plan)), total(HOME.map((r) => r.spent)), total(SHARES.map((r) => r.share))]).toEqual([2800, 2820, 2800])
     for (const r of SHARES) expect(r.share / 2800).toBeCloseTo(r.pay / total(SHARES.map((x) => x.pay)))
+    // four currencies: whole pounds everywhere, and the month's change is the saving less what the cedi cost
+    expect([TOTAL, TOTAL_LATER, RATE_COST, TRANSFER_COST]).toEqual([13000, 12900, 500, 25]) // also on the preview picture
+    expect(TOTAL_LATER - TOTAL).toBe(SAVED_LATER - RATE_COST)
+    expect(ACCOUNTS.map((a) => a.cur)).toEqual(['GBP', 'USD', 'GHS', 'NGN'])
   })
 })
