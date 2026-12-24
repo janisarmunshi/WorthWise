@@ -11,6 +11,7 @@ import { CountrySwitcher } from './CountrySwitcher'
 import { FamilyFeatures, FreeBand, NomineeBlock, SharingBlock, ThreeCards, TrustRow } from './HomeSections'
 import { NomineePage } from './NomineePage'
 import { BusinessQuote } from './FamilyBusinessPage'
+import { HomeArticles } from './HomeArticles'
 import { Logo } from '@/components/brand/Logo'
 import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
 
@@ -148,6 +149,8 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
             )}
           </div>
         </section>
+
+        {passbookPage && <HomeArticles countryPath={set.path} />}
 
         <section className="bg-[#2B1D16] text-[#EFE6D8]">
           <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
