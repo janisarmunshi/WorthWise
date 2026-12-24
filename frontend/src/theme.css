@@ -239,6 +239,7 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .article-body caption { text-align: left; font-weight: 600; padding-bottom: 0.6em; }
 .article-body :is(th, td) { padding: 0.65em 0.9em; text-align: right; border-bottom: 1px dashed #B8A88E; }
 .article-body :is(th, td):first-child { text-align: left; }
+.article-body :is(th, td).text-cell { text-align: left; } /* a column of words, not figures */
 .article-body th { font-weight: 600; border-bottom: 2px solid #2B1D16; }
 .article-body tfoot td { font-weight: 700; border-bottom: 0; }
 .article-body tfoot tr:first-child td { border-top: 2px solid #2B1D16; }
