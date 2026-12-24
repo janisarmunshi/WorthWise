@@ -143,7 +143,11 @@ export function Transactions() {
   if (!projects.data?.length) return <p className="text-sm text-slate-500">Loading…</p>
 
   const total = txns.data?.total ?? 0
-  const acctCode = (id: string) => accounts.data?.find((a) => a.id === id)?.code ?? id.slice(0, 6)
+  // the code, or the name for people from whom codes are hidden
+  const acctCode = (id: string) => {
+    const a = accounts.data?.find((x) => x.id === id)
+    return a ? a.code || a.name : id.slice(0, 6)
+  }
   const resetPage = () => setOffset(0)
 
   return (

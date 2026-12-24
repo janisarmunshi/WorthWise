@@ -8,6 +8,7 @@ import { FREQUENCIES, scheduleSummary, type EndKind, type Frequency } from '@/li
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { Subscriptions } from '@/components/Subscriptions'
 import { BillsCalendar } from '@/components/BillsCalendar'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const link = 'text-xs text-emerald-700 hover:text-emerald-900 disabled:opacity-40'
@@ -67,7 +68,7 @@ function RecurringList() {
   const projectName = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? ''
   const accountName = (id: string) => {
     const a = accounts.data?.find((x) => x.id === id)
-    return a ? `${a.code} ${a.name}` : id.slice(0, 6)
+    return a ? accountLabel(a, ' ') : id.slice(0, 6)
   }
 
   const rows = list.data ?? []

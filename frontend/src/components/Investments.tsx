@@ -15,6 +15,7 @@ import { Sparkline } from '@/components/reports/Sparkline'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { AddDepositDetails, DepositFields, DepositPanel } from '@/components/Deposits'
 import { emptyDeposit, holdingValue, isDepositKind, showsUnits, toDepositIn, validateDeposit } from '@/lib/deposits'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -170,7 +171,7 @@ function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: str
         {t.kind !== 'bonus' && <input aria-label="Trade amount" inputMode="decimal" value={t.amount} onChange={(e) => set({ amount: e.target.value })} placeholder={t.kind === 'buy' ? 'total cost' : t.kind === 'sell' ? 'total proceeds' : 'amount received'} className={`${field} w-36 text-right`} />}
         {t.kind !== 'bonus' && (
           <select aria-label={t.kind === 'buy' ? 'Paid from' : 'Money went into'} value={t.payAccountId} onChange={(e) => set({ payAccountId: e.target.value })} className={`${field} bg-white`}>
-            <option value="">{t.kind === 'buy' ? 'Paid from…' : 'Money went into…'}</option>{pay.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+            <option value="">{t.kind === 'buy' ? 'Paid from…' : 'Money went into…'}</option>{pay.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
           </select>
         )}
         <button type="button" className={primary} disabled={problem !== null || act.isPending} onClick={() => act.mutate(() => wwApi.addTrade(id, { kind: t.kind, on: t.on, units: normalizeAmount(t.units) ?? '0', amount: normalizeAmount(t.amount) ?? '0', pay_account_id: t.kind === 'bonus' ? null : t.payAccountId }))}>Record</button>

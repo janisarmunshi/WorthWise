@@ -10,6 +10,7 @@ import { cashAccounts } from '@/lib/dashboard'
 import { unitsText } from '@/lib/bills'
 import { forecast, goalProgress, horizonEnd, loanCash, openingCash, recurringCash } from '@/lib/plan'
 import { normalizeAmount } from '@/lib/txnForm'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -64,7 +65,7 @@ function Goals() {
           <CurrencySelect value={currency} onChange={setCurrency} title="Goal currency" />
           <input aria-label="Target date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
           <select aria-label="Account that holds it" value={accountId} onChange={(e) => { setAccountId(e.target.value); const a = accs.find((x) => x.id === e.target.value); if (a?.balance_currency && !currency) setCurrency(a.balance_currency) }} className={`${field} bg-white sm:col-span-2`}>
-            <option value="">Account holding the savings (optional)…</option>{accs.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+            <option value="">Account holding the savings (optional)…</option>{accs.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
           </select>
           {error && <p className="text-xs text-rose-600 sm:col-span-2" role="alert">{error}</p>}
           <div className="flex justify-end gap-2 sm:col-span-2">

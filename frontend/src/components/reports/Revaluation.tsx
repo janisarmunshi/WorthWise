@@ -5,6 +5,7 @@ import { wwApi } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 import { formatMoney } from '@/lib/money'
 import { MissingRates } from './MissingRates'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const tone = (v: string | null) => (v === null ? 'text-slate-400' : Number(v) > 0 ? 'text-gain' : Number(v) < 0 ? 'text-rose-700' : '')
@@ -53,7 +54,7 @@ export function Revaluation({ currency, projectIds, onOpenRates }: { currency: s
               <tbody>
                 {r.rows.map((x) => (
                   <tr key={`${x.account_id}-${x.currency}`} className="border-b border-slate-50">
-                    <td className="p-2">{x.code} {x.name}{x.type === 'liability' && <span className="text-xs text-slate-400"> (owed)</span>}</td>
+                    <td className="p-2">{accountLabel(x, ' ')}{x.type === 'liability' && <span className="text-xs text-slate-400"> (owed)</span>}</td>
                     <td className="p-2 text-right font-mono">{formatMoney(x.balance, x.currency)}</td>
                     <td className="p-2 text-right font-mono">{x.booked === null ? '—' : formatMoney(x.booked, cur)}</td>
                     <td className="p-2 text-right font-mono">{x.rate === null ? '—' : Number(x.rate).toPrecision(6)}</td>

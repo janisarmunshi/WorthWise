@@ -69,6 +69,9 @@ class AccountCreate(BaseModel):
     type: AccountType | None = None
     subtype: str | None = Field(default=None, max_length=80)
     parent_account_id: uuid.UUID | None = None
+    # Instead of a parent: file it under a standard heading, found by the server (people who can't
+    # open every project don't see codes, so the app can't look the heading up itself).
+    under: Literal["loans", "loan_interest"] | None = None
     normal_balance: NormalBalance | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
     is_cash: bool = False  # "cash or bank"; asset accounts only
@@ -81,6 +84,11 @@ class AccountCreate(BaseModel):
 
     @model_validator(mode="after")
     def _top_level_needs_type(self) -> "AccountCreate":
+        if self.under is not None:
+            if self.parent_account_id is not None:
+                raise ValueError("give under or parent_account_id, not both")
+            # used if the heading has been removed
+            self.type = self.type or (AccountType.liability if self.under == "loans" else AccountType.expense)
         if self.parent_account_id is None and self.type is None:
             raise ValueError("type is required for a top-level account")
         return self

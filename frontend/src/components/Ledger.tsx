@@ -5,6 +5,7 @@ import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 import { formatMoney, plainDecimal } from '@/lib/money'
 import { rangeLabel } from '@/lib/dates'
+import { accountLabel } from '@/lib/accounts'
 
 const PAGE = 50
 
@@ -39,7 +40,7 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
       const url = await wwApi.ledgerCsvUrl(accountId, params)
       const a = document.createElement('a')
       a.href = url
-      a.download = `ledger-${q.data?.account.code ?? accountId}.csv`
+      a.download = q.data?.account.code ? `ledger-${q.data.account.code}.csv` : 'ledger.csv'
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -77,7 +78,7 @@ export function Ledger({ accountId, onClose, onOpenTransaction }: Props) {
 
       {d && (
         <>
-          <h2 className="font-semibold">{d.account.code} — {d.account.name}</h2>
+          <h2 className="font-semibold">{accountLabel(d.account)}</h2>
           <p className="text-xs text-slate-500 mb-2">
             {rangeLabel(dateFrom, dateTo)}{d.account.is_heading ? ' (includes sub-accounts)' : ''}
             {d.currency ? ` · ${d.currency}` : ''}

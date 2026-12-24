@@ -150,7 +150,7 @@ async def trial_balance(rc: ReportContext) -> ReportResponse:
         collapsed_here = rc.params.depth is not None and level(account) == rc.params.depth
         lines.append(
             Line(
-                key=f"account:{account.id}", label=f"{account.code} {account.name}", kind="account",
+                key=f"account:{account.id}", label=" ".join(filter(None, (rc.ctx.shown_code(account.code), account.name))), kind="account",
                 section="accounts", account_id=account.id, values=values,
                 drill=_account_drill("movement", since=False)(account.id, collapsed_here),
             )

@@ -7,6 +7,7 @@ import { formatMoney } from '@/lib/money'
 import { errorText } from '@/components/TransactionForm'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { differenceHint, plainBalance } from '@/lib/reconcile'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -63,7 +64,7 @@ export function Reconcile() {
       </div>
       <select aria-label="Account to reconcile" value={accountId} onChange={(e) => { setAccountId(e.target.value); setError(null); setDone(null) }} className={`${field} bg-white`}>
         <option value="">Choose a bank, cash or card account…</option>
-        {choices.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+        {choices.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
       </select>
       {done && <p className="text-sm text-emerald-700" role="status">{done}</p>}
       {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}

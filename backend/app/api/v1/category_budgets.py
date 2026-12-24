@@ -46,7 +46,7 @@ async def list_category_budgets(
     return [
         CategoryBudgetRead(
             account_id=e.account_id,
-            account_code=e.account_code,
+            account_code=ctx.shown_code(e.account_code),
             account_name=e.account_name,
             account_type=e.account_type,
             period=e.period,
@@ -124,7 +124,7 @@ async def set_category_budget(
     envelope = next(e for e in envelopes if e.account_id == account_id)
     return CategoryBudgetRead(
         account_id=envelope.account_id,
-        account_code=envelope.account_code,
+        account_code=ctx.shown_code(envelope.account_code),
         account_name=envelope.account_name,
         account_type=envelope.account_type,
         period=envelope.period,

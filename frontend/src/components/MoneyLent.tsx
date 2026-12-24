@@ -10,6 +10,7 @@ import { DocumentList, openDocument } from '@/components/DocumentList'
 import { errorText } from '@/components/TransactionForm'
 import { normalizeAmount } from '@/lib/txnForm'
 import { METHOD_HELP, METHOD_LABEL, dayMonth, mailtoLink, reminderLabel, statusLines, waLink, type ReminderMode } from '@/lib/lending'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -77,7 +78,7 @@ export function MoneyLent() {
               <CurrencySelect value={f.currency} onChange={(c) => set({ currency: c })} title="Currency" className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white min-w-0 max-w-[55%]" />
             </div>
             <select aria-label="Paid from" value={f.payAccountId} onChange={(e) => set({ payAccountId: e.target.value })} className={`${field} bg-white`}>
-              <option value="">Paid from…</option>{pay.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+              <option value="">Paid from…</option>{pay.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
             </select>
             <label className="text-xs text-slate-600 flex items-center gap-2">Due back (optional) <input type="date" value={f.dueOn} onChange={(e) => set({ dueOn: e.target.value })} className={`${field} min-w-0 flex-1`} /></label>
             <label className="text-xs text-slate-600 flex items-center gap-2">Agreed interest (optional) <input inputMode="decimal" value={f.rate} onChange={(e) => set({ rate: e.target.value })} className={`${field} w-16 text-right`} />% a year</label>
@@ -144,7 +145,7 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
         {kind === 'repay' && <input aria-label="Interest" inputMode="decimal" value={interest} onChange={(e) => setInterest(e.target.value)} placeholder="+ interest" className={`${field} w-28 text-right`} />}
         {kind !== 'write_off' && (
           <select aria-label={kind === 'lend' ? 'Paid from' : 'Money went into'} value={account} onChange={(e) => setAccount(e.target.value)} className={`${field} bg-white`}>
-            <option value="">{kind === 'lend' ? 'Paid from…' : 'Money went into…'}</option>{pay.filter((a) => a.id !== d.account_id).map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+            <option value="">{kind === 'lend' ? 'Paid from…' : 'Money went into…'}</option>{pay.filter((a) => a.id !== d.account_id).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
           </select>
         )}
         <button type="button" className={primary} disabled={!ready || act.isPending}

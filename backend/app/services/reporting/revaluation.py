@@ -71,8 +71,8 @@ async def revaluation(rc: ReportContext) -> tuple[str, list[Revalued]]:
         if now is not None and booked_value is not None:
             gain = clean(now - booked_value) if account.type == AccountType.asset else clean(booked_value - now)
         out.append(Revalued(
-            account_id=account_id, code=account.code, name=account.name, type=account.type.value, currency=currency,
+            account_id=account_id, code=rc.ctx.shown_code(account.code), name=account.name, type=account.type.value, currency=currency,
             balance=balance, booked=booked_value, rate=rate, worth_now=now, gain=gain,
         ))
-    out.sort(key=lambda r: (r.type != "asset", r.code, r.currency))
+    out.sort(key=lambda r: (r.type != "asset", by_id[r.account_id].code, r.currency))
     return target, out

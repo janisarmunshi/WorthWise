@@ -65,7 +65,7 @@ async def test_import_rejects_heading_rows(env):
     }
     r = await client.post(f"{API}/transactions/import/confirm", json=body, headers=own)
     assert r.status_code == 400, r.text
-    assert "row 2" in r.json()["detail"] and "5000" in r.json()["detail"]
+    assert "row 2" in r.json()["detail"] and "Expenses" in r.json()["detail"] and "5000" not in r.json()["detail"]
     r = await client.get(f"{API}/transactions", headers=own)
     assert r.json() == []
 

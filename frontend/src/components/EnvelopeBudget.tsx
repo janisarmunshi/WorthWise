@@ -4,6 +4,7 @@ import { useOrgKey } from '@/lib/store'
 import { wwApi, type CategoryBudget } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 import { formatMoney, plainDecimal } from '@/lib/money'
+import { accountLabel } from '@/lib/accounts'
 
 function currentPeriod(): string {
   return localToday().slice(0, 7)
@@ -109,7 +110,7 @@ export function EnvelopeBudget() {
               <tbody>
                 {expense.map((row) => (
                   <tr key={row.account_id} className="border-b border-slate-50">
-                    <td className="py-1.5">{row.account_code} — {row.account_name}</td>
+                    <td className="py-1.5">{accountLabel({ code: row.account_code, name: row.account_name })}</td>
                     <td className="py-1.5 text-right"><EditableCell row={row} period={period} /></td>
                     <td className="py-1.5 text-right text-slate-500">{formatMoney(plainDecimal(row.activity), null)}</td>
                     <td className={`py-1.5 text-right font-medium ${Number(row.available) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
@@ -127,7 +128,7 @@ export function EnvelopeBudget() {
               <tbody>
                 {income.map((row) => (
                   <tr key={row.account_id} className="border-b border-slate-50">
-                    <td className="py-1.5">{row.account_code} — {row.account_name}</td>
+                    <td className="py-1.5">{accountLabel({ code: row.account_code, name: row.account_name })}</td>
                     <td className="py-1.5 text-right text-slate-500">{formatMoney(plainDecimal(row.activity), null)}</td>
                   </tr>
                 ))}

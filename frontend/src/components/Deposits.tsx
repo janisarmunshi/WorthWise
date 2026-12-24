@@ -5,6 +5,7 @@ import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, tdsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
 const primary = 'px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -21,7 +22,7 @@ function AccountSelect({ label, value, onChange, accounts, blank }: { label: str
   return (
     <label className="text-xs text-slate-600 space-y-1 block">{label}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={`${field} w-full`}>
-        <option value="">{blank}</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+        <option value="">{blank}</option>{accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
       </select>
     </label>
   )

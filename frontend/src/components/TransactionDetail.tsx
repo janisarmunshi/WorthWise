@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cashAccountIds } from '@/lib/accounts'
+import { cashAccountIds, accountLabel } from '@/lib/accounts'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
@@ -69,7 +69,7 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
   const t = txn.data
   const acct = (aid: string) => {
     const a = accounts.data?.find((x) => x.id === aid)
-    return a ? `${a.code} ${a.name}` : aid.slice(0, 6)
+    return a ? accountLabel(a, ' ') : aid.slice(0, 6)
   }
   // a transfer between currencies changes on both sides at once, so it needs both to be open
   const pairLocked = !!t?.is_transfer && !t.transfer_can_change
