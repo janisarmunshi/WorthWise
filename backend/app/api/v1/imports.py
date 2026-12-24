@@ -306,7 +306,7 @@ async def confirm_import(
         if r.account_id in headings
     ]
     if on_heading:
-        listing = ", ".join(f"row {i} ({a.code} {a.name})" for i, a in on_heading)
+        listing = ", ".join(f"row {i} ({a.name})" for i, a in on_heading)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"heading accounts cannot be posted to; post to a sub-account: {listing}",

@@ -88,7 +88,7 @@ async def _assert_valid_parent(
     if parent.system_key in (CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"'{parent.code} {parent.name}' cannot have sub-accounts",
+            detail=f"'{parent.name}' cannot have sub-accounts",
         )
 
     # Walk up from the proposed parent; if we hit self_id, it's a cycle.
@@ -187,6 +187,7 @@ async def _read_account(ctx: RequestContext, account: Account) -> AccountRead:
     read = AccountRead.model_validate(account).model_copy(update=balances[account.id])
     read.opening_balance = (await _opening_amounts(ctx, [account])).get(account.id, Decimal("0"))
     read.is_heading = account.id in await heading_ids(ctx.db, household_id=ctx.household_id)
+    read.code = ctx.shown_code(account.code)
     return read
 
 
@@ -202,6 +203,9 @@ async def list_accounts(
     result = await ctx.db.execute(stmt)
     hidden = await hidden_account_ids(ctx)
     accounts = [a for a in result.scalars().all() if a.id not in hidden]
+    if not ctx.sees_all_projects:
+        # they see no codes, and code order would give hidden accounts away
+        accounts.sort(key=lambda a: (a.name.casefold(), a.code))
 
     balances = await _visible_balances(ctx, accounts)
     openings = await _opening_amounts(ctx, accounts)
@@ -211,6 +215,7 @@ async def list_accounts(
         read = AccountRead.model_validate(a).model_copy(update=balances[a.id])
         read.opening_balance = openings.get(a.id, Decimal("0"))
         read.is_heading = a.id in headings
+        read.code = ctx.shown_code(a.code)
         out.append(read)
     return out
 
@@ -283,7 +288,7 @@ async def get_account_ledger(
         return StreamingResponse(
             iter([out.getvalue()]),
             media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="ledger-{account.code}.csv"'},
+            headers={"Content-Disposition": f'attachment; filename="{_ledger_file_name(ctx, account)}"'},
         )
     return LedgerResponse(
         account=await _read_account(ctx, account),
@@ -331,6 +336,26 @@ def _assert_can_be_cash(type_: AccountType) -> None:
         )
 
 
+UNDER_CODES = {"loans": "2200", "loan_interest": "5700"}  # standard chart headings (db/seed.py)
+
+
+async def _standard_heading(ctx: RequestContext, code: str) -> Account | None:
+    """The standard heading with ``code``, if it is still there and the caller may use it."""
+    found = (
+        await ctx.db.execute(
+            select(Account).where(Account.household_id == ctx.household_id, Account.code == code, Account.is_active.is_(True))
+        )
+    ).scalar_one_or_none()
+    if found is None or found.id in await hidden_account_ids(ctx) or found.system_key in (CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS):
+        return None
+    return found
+
+
+def _ledger_file_name(ctx: RequestContext, account: Account) -> str:
+    code = ctx.shown_code(account.code)
+    return f"ledger-{code}.csv" if code else "ledger.csv"
+
+
 async def _household_codes(ctx: RequestContext) -> set[str]:
     """Every code in the household, inactive accounts included."""
     result = await ctx.db.execute(
@@ -356,6 +381,9 @@ async def apply_chart_template(
     ctx: RequestContext = Depends(require_permission("project.manage")),
 ) -> dict[str, int]:
     """Add a template's accounts to the chart (by code; what exists is left alone)."""
+    if not ctx.sees_all_projects:
+        # the created/skipped counts would show which template codes are taken
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="adding a chart template needs access to every project")
     wanted = COA_ADDONS.get(body.template, [])
     existing = {
         a.code: a
@@ -392,6 +420,8 @@ async def preview_next_code(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="parent_account_id or type is required",
         )
+    if not ctx.sees_all_projects:
+        return {"code": ""}  # chosen when the account is saved; see shown_code
     return {"code": _suggest_code(parent, type, await _household_codes(ctx))}
 
 
@@ -404,6 +434,8 @@ async def create_account(
     ctx: RequestContext = Depends(require_permission("account.manage")),
 ) -> AccountRead:
     parent = await _assert_valid_parent(ctx, parent_account_id=payload.parent_account_id, self_id=None)
+    if payload.under is not None:
+        parent = await _standard_heading(ctx, UNDER_CODES[payload.under])
     if parent is not None:
         type_, normal_balance = parent.type, parent.normal_balance
     else:
@@ -413,6 +445,11 @@ async def create_account(
 
     used = await _household_codes(ctx)
     user_code = payload.code
+    if user_code is not None and not ctx.sees_all_projects:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="only people who can open every project can choose an account code; leave it out and one is chosen for you",
+        )
     if user_code is not None and user_code in used:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -433,7 +470,7 @@ async def create_account(
             type=type_,
             subtype=payload.subtype,
             details=details_json(payload.details),
-            parent_account_id=payload.parent_account_id,
+            parent_account_id=parent.id if parent is not None else None,
             normal_balance=normal_balance,
             currency=currency,
             is_cash=payload.is_cash,

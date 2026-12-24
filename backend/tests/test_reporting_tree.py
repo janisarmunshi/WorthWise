@@ -62,3 +62,12 @@ def test_offsetting_children_keep_their_parent_visible():
     x, y = Acc("1100", "X", top.id), Acc("1200", "Y", top.id)
     rows = build_tree([top, x, y], {x.id: [D("5")], y.id: [D("-5")]}, columns=1)
     assert [r.label for r in rows] == ["Top", "X", "Y"]
+
+
+def test_name_order_for_people_who_see_no_codes():
+    top = Acc("5000", "Expenses")
+    z = Acc("5000-01", "Zoo", top.id)  # a suffix code sorts before 5100
+    b = Acc("5100", "Bus", top.id)
+    own = {z.id: [D("1")], b.id: [D("1")]}
+    assert [r.label for r in build_tree([top, z, b], own, columns=1)] == ["Expenses", "Zoo", "Bus"]
+    assert [r.label for r in build_tree([top, z, b], own, columns=1, by_name=True)] == ["Expenses", "Bus", "Zoo"]

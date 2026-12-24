@@ -112,6 +112,8 @@ export interface AccountCreatePayload {
   type?: string
   subtype?: string | null
   parent_account_id?: string | null
+  /** instead of a parent: a standard heading the server finds */
+  under?: 'loans' | 'loan_interest'
   normal_balance?: string
   currency?: string | null
   opening_balance?: number

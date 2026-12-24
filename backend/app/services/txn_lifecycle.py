@@ -270,6 +270,6 @@ async def assert_account_currencies(ctx: RequestContext, account_ids, currency: 
     if wrong is not None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"'{wrong.code} {wrong.name}' holds only {wrong.currency}; "
+            detail=f"'{wrong.name}' holds only {wrong.currency}; "
             f"this entry is in {currency}",
         )

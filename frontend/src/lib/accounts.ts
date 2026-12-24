@@ -1,5 +1,13 @@
 import type { Account } from './api'
 
+/**
+ * An account as people read it: code then name. Codes are hidden ("") from people who can't open
+ * every project, and then only the name shows.
+ */
+export function accountLabel(a: { code: string; name: string }, sep = ' — '): string {
+  return a.code ? `${a.code}${sep}${a.name}` : a.name
+}
+
 /** Accounts a transaction line may post to: active, non-heading, not Currency exchange; by code. */
 export function postingAccounts(accounts: Account[]): Account[] {
   return accounts

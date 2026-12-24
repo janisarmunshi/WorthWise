@@ -29,7 +29,7 @@ async def heading_ids(db: AsyncSession, *, household_id: uuid.UUID) -> set[uuid.
 
 
 def heading_detail(account: Account) -> str:
-    return f"'{account.code} {account.name}' is a heading account; post to one of its sub-accounts"
+    return f"'{account.name}' is a heading account; post to one of its sub-accounts"
 
 
 async def assert_not_exchange(
@@ -48,7 +48,7 @@ async def assert_not_exchange(
     if exchange is not None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"'{exchange.code} {exchange.name}' is used only by transfers between currencies",
+            detail=f"'{exchange.name}' is used only by transfers between currencies",
         )
 
 

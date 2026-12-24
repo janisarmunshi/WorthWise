@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editRules, enterAction, filterAccounts, postingAccounts, listPlacement } from '@/lib/accounts'
+import { accountLabel, editRules, enterAction, filterAccounts, postingAccounts, listPlacement } from '@/lib/accounts'
 import type { Account } from '@/lib/api'
 
 function acct(code: string, name: string, over: Partial<Account> = {}): Account {
@@ -81,5 +81,16 @@ describe('listPlacement', () => {
   })
   it('never gets too small to use', () => {
     expect(listPlacement(50, 82, 150).max).toBe(120)
+  })
+})
+
+describe('accountLabel', () => {
+  it('puts the code before the name', () => {
+    expect(accountLabel(acct('5100', 'Groceries'))).toBe('5100 — Groceries')
+    expect(accountLabel(acct('5100', 'Groceries'), ' ')).toBe('5100 Groceries')
+  })
+  it('shows only the name when the code is hidden from this person', () => {
+    expect(accountLabel(acct('', 'Groceries'))).toBe('Groceries')
+    expect(accountLabel(acct('', 'Groceries'), ' ')).toBe('Groceries')
   })
 })

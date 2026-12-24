@@ -8,6 +8,7 @@ import {
   BANK_PRESETS, BLANK_MAPPING, DATE_FORMATS, formatOf, mappingProblem, previewFields, useImportMappings,
   type CsvMapping, type StatementFormat,
 } from '@/lib/importMappings'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 
@@ -16,7 +17,7 @@ function CategoryPicker({ value, onChange, accounts }: { value: string; onChange
     <select value={value} onChange={(e) => onChange(e.target.value)} className="text-xs border border-slate-300 rounded px-1.5 py-1 bg-white">
       <option value="">Uncategorized</option>
       {accounts.map((a) => (
-        <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+        <option key={a.id} value={a.id}>{accountLabel(a)}</option>
       ))}
     </select>
   )
@@ -123,7 +124,7 @@ export function Import() {
             </select>
             <select aria-label="Statement account" value={sourceAccountId} onChange={(e) => setSourceAccountId(e.target.value)} className={`${field} bg-white`}>
               <option value="">Select the account this statement is for…</option>
-              {sourceAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+              {sourceAccounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
             </select>
             <CurrencySelect value={currency} onChange={setCurrency} title="Statement currency" />
             <input aria-label="Statement file" type="file" accept=".csv,.ofx,.qfx,.qif,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />

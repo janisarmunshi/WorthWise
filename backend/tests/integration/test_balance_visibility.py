@@ -26,10 +26,14 @@ async def _setup(client):
     return own, ed, a, b
 
 
-async def _accounts(client, headers):
+async def _accounts(client, headers, own=None):
+    """Accounts by code. Pass the owner's ``own`` headers for someone who sees no codes."""
     r = await client.get(f"{API}/accounts", headers=headers)
     assert r.status_code == 200, r.text
-    return {a["code"]: a for a in r.json()}
+    if own is None:
+        return {a["code"]: a for a in r.json()}
+    codes = {a["id"]: a["code"] for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    return {codes[a["id"]]: a for a in r.json()}
 
 
 def _txn(project, debit_id, credit_id, amount, *, primary=None):
@@ -69,14 +73,14 @@ async def test_restricted_member_balance_uses_primary_only(env):
     owner_food = (await _accounts(client, own))["5300"]
     assert float(owner_food["current_balance"]) == 1234.56
 
-    ed_food = (await _accounts(client, ed))["5300"]
+    ed_food = (await _accounts(client, ed, own))["5300"]
     assert float(ed_food["current_balance"]) == 600
     assert "1234.56" not in str(ed_food.values())
 
     # Shadow access granted: the editor now sees the full amount.
     r = await client.patch(f"{API}/members/ed/access", json={"can_view_shadow": True}, headers=own)
     assert r.status_code == 200, r.text
-    assert float((await _accounts(client, ed))["5300"]["current_balance"]) == 1234.56
+    assert float((await _accounts(client, ed, own))["5300"]["current_balance"]) == 1234.56
 
 
 async def test_project_limited_member_sees_only_their_projects(env):
@@ -92,7 +96,7 @@ async def test_project_limited_member_sees_only_their_projects(env):
         headers=own,
     )
     assert r.status_code == 200, r.text
-    assert float((await _accounts(client, ed))["5300"]["current_balance"]) == 100
+    assert float((await _accounts(client, ed, own))["5300"]["current_balance"]) == 100
     assert float((await _accounts(client, own))["5300"]["current_balance"]) == 170
 
 

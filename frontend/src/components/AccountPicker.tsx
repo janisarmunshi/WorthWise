@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Account } from '@/lib/api'
-import { enterAction, filterAccounts, listPlacement, postingAccounts } from '@/lib/accounts'
+import { accountLabel, enterAction, filterAccounts, listPlacement, postingAccounts } from '@/lib/accounts'
 
 interface Props {
   /** What this box is for, read out by screen readers. */
@@ -54,7 +54,7 @@ export function AccountPicker({ label, value, onChange, accounts, placeholder = 
     <div ref={ref} className="relative">
       <input
         aria-label={label}
-        value={open ? query : selected ? `${selected.code} — ${selected.name}` : ''}
+        value={open ? query : selected ? accountLabel(selected) : ''}
         placeholder={placeholder}
         onFocus={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
@@ -88,7 +88,7 @@ export function AccountPicker({ label, value, onChange, accounts, placeholder = 
               onMouseEnter={() => setHi(i)}
               className={`px-2 py-1.5 text-sm cursor-pointer ${i === hi ? 'bg-emerald-50' : ''}`}
             >
-              <span className="font-mono text-xs text-slate-400 mr-2">{a.code}</span>{a.name}
+              {a.code && <span className="font-mono text-xs text-slate-400 mr-2">{a.code}</span>}{a.name}
             </li>
           ))}
         </ul>

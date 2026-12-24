@@ -121,6 +121,14 @@ class RequestContext:
             return True
         return self.member is not None and self.member.org_role in ALL_PROJECTS_ROLES
 
+    def shown_code(self, code: str) -> str:
+        """An account code, or "" for people who can't open every project.
+
+        Codes are numbered in order across the whole household, so a gap in the numbers someone
+        can see would tell them an account exists in a project they can't open.
+        """
+        return code if self.sees_all_projects else ""
+
     @property
     def sees_org_wide(self) -> bool:
         """Items with no project (vault, instruments, budgets, templates); not project nominees'."""

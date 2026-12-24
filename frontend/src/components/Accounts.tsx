@@ -6,7 +6,7 @@ import { accountAccess } from '@/lib/permissions'
 import { formatMoney, plainDecimal } from '@/lib/money'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { localToday } from '@/lib/dates'
-import { editRules } from '@/lib/accounts'
+import { editRules, accountLabel } from '@/lib/accounts'
 import { AccountDetailsFields } from '@/components/AccountDetailsFields'
 import { BLANK_DETAILS, detailsForm, detailsPayload, detailsProblem, type DetailsForm } from '@/lib/accountDetails'
 import { Ledger } from '@/components/Ledger'
@@ -96,6 +96,8 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
   })
 
   const codeFailed = nextCode.isError
+  // codes are hidden from people who can't open every project; the server picks one on save
+  const codeHidden = nextCode.data?.code === ''
   const manualCode = editCode || codeFailed
   const hasOpening = Number(form.opening_balance || '0') !== 0
 
@@ -130,7 +132,9 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
   return (
     <div className="border border-slate-200 rounded-lg p-3 mb-3 bg-slate-50 grid grid-cols-2 gap-2">
       <div className="col-span-2 text-xs text-slate-600 flex items-center gap-2">
-        {manualCode ? (
+        {codeHidden ? (
+          <span>The code is chosen for you when you save.</span>
+        ) : manualCode ? (
           <input
             placeholder="Code"
             value={form.code}
@@ -140,7 +144,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         ) : (
           <span>Code: <span className="font-mono">{nextCode.data?.code ?? '…'}</span> (automatic)</span>
         )}
-        {codeFailed ? (
+        {codeHidden ? null : codeFailed ? (
           <span className="text-rose-600">couldn't suggest a code — enter one</span>
         ) : (
           <button
@@ -165,7 +169,7 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
       >
         <option value="">No parent (top-level)</option>
         {accounts.filter((a) => a.is_active).map((a) => (
-          <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+          <option key={a.id} value={a.id}>{accountLabel(a)}</option>
         ))}
       </select>
       {!parent && (
@@ -308,17 +312,19 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         if (e.key === 'Escape') onDone()
       }}
     >
-      <label className="text-xs text-slate-500">
-        Code
-        <input
-          value={account.code}
-          readOnly
-          tabIndex={-1}
-          title={rules.codeNote}
-          className="mt-1 w-full text-sm font-mono border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-100 text-slate-500"
-        />
-        <span className="block mt-0.5 text-xs text-slate-400">{rules.codeNote}</span>
-      </label>
+      {account.code && (
+        <label className="text-xs text-slate-500">
+          Code
+          <input
+            value={account.code}
+            readOnly
+            tabIndex={-1}
+            title={rules.codeNote}
+            className="mt-1 w-full text-sm font-mono border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-100 text-slate-500"
+          />
+          <span className="block mt-0.5 text-xs text-slate-400">{rules.codeNote}</span>
+        </label>
+      )}
       <label className="text-xs text-slate-500">
         Name
         <input
@@ -343,7 +349,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
       >
         <option value="">No parent (top-level)</option>
         {sameTypeParents.map((a) => (
-          <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
+          <option key={a.id} value={a.id}>{accountLabel(a)}</option>
         ))}
       </select>
       <input
@@ -461,7 +467,7 @@ export function Accounts() {
               className="flex items-center gap-2 py-1.5 border-b border-slate-100 hover:bg-slate-50"
               style={{ paddingLeft: depth * 20 }}
             >
-              <span className="text-xs font-mono text-slate-400 w-12 shrink-0">{a.code}</span>
+              {a.code && <span className="text-xs font-mono text-slate-400 w-12 shrink-0">{a.code}</span>}
               <button
                 onClick={() => setLedgerId(a.id)}
                 className={`text-sm text-left hover:underline ${a.is_heading ? 'font-bold' : ''} ${a.is_active ? 'text-slate-800' : 'text-slate-400 line-through'}`}

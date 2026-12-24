@@ -10,6 +10,7 @@ import { errorText } from '@/components/TransactionForm'
 import { loanBody, loanProblem, repaidPercent, type LoanForm } from '@/lib/loans'
 import { normalizeAmount } from '@/lib/txnForm'
 import { MoneyLent } from '@/components/MoneyLent'
+import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -44,12 +45,11 @@ export function Loans() {
       let loanAcc = form.loanAccountId
       let interestAcc = form.interestAccountId
       if (!loanAcc) {
-        const parent = accs.find((a) => a.code === '2200')
-        loanAcc = (await wwApi.createAccount({ name: form.name.trim(), parent_account_id: parent?.id ?? null, currency: form.currency, ...(parent ? {} : { type: 'liability' }) })).id
+        // the server files it under the Loans heading (codes are hidden from some members)
+        loanAcc = (await wwApi.createAccount({ name: form.name.trim(), under: 'loans', currency: form.currency })).id
       }
       if (!interestAcc) {
-        const parent = accs.find((a) => a.code === '5700')
-        interestAcc = (await wwApi.createAccount({ name: `${form.name.trim()} interest`, parent_account_id: parent?.id ?? null, ...(parent ? {} : { type: 'expense' }) })).id
+        interestAcc = (await wwApi.createAccount({ name: `${form.name.trim()} interest`, under: 'loan_interest' })).id
       }
       return wwApi.createLoan(loanBody(form, loanAcc, interestAcc))
     },
@@ -88,15 +88,15 @@ export function Loans() {
             <input aria-label="EMI" inputMode="decimal" value={form.emi} onChange={(e) => set({ emi: e.target.value })} placeholder="EMI (blank: worked out for you)" className={`${field} text-right`} />
             <select aria-label="Pay from" value={form.payAccountId} onChange={(e) => set({ payAccountId: e.target.value })} className={`${field} bg-white`}>
               <option value="">Paid from…</option>
-              {payFrom.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+              {payFrom.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
             </select>
             <select aria-label="Loan account" value={form.loanAccountId} onChange={(e) => set({ loanAccountId: e.target.value })} className={`${field} bg-white`}>
               <option value="">Loan account: create one for me</option>
-              {liabilities.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+              {liabilities.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
             </select>
             <select aria-label="Interest account" value={form.interestAccountId} onChange={(e) => set({ interestAccountId: e.target.value })} className={`${field} bg-white`}>
               <option value="">Interest account: create one for me</option>
-              {interests.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+              {interests.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
             </select>
             <label className="flex items-center gap-2 text-sm sm:col-span-2">Money received on
               <input aria-label="Money received on" type="date" value={form.disbursedOn} onChange={(e) => set({ disbursedOn: e.target.value })} className={field} />

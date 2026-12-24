@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type RuleAction, type RuleCondition } from '@/lib/api'
+import { accountLabel } from '@/lib/accounts'
 
 const CONDITION_FIELDS = ['payee_name', 'account_id', 'category_account_id', 'date', 'amount', 'notes', 'cleared']
 const ACTION_FIELDS = ['category_account_id', 'payee_name', 'notes', 'cleared', 'account_id', 'date', 'amount']
@@ -90,7 +91,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
               >
                 <option value="">Select account…</option>
                 {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>{acc.code} — {acc.name}</option>
+                  <option key={acc.id} value={acc.id}>{accountLabel(acc)}</option>
                 ))}
               </select>
             ) : (

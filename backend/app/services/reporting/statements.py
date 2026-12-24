@@ -51,7 +51,7 @@ def _tree_lines(
     lines = []
     for row in build_tree(
         accounts, own, columns=n_cols * n_subs, depth=rc.params.depth,
-        show_zero=rc.params.show_zero,
+        show_zero=rc.params.show_zero, by_name=not rc.ctx.sees_all_projects,
     ):
         values = [row.values[c * n_subs:(c + 1) * n_subs] for c in range(n_cols)]
         lines.append(
@@ -150,7 +150,7 @@ async def trial_balance(rc: ReportContext) -> ReportResponse:
         collapsed_here = rc.params.depth is not None and level(account) == rc.params.depth
         lines.append(
             Line(
-                key=f"account:{account.id}", label=f"{account.code} {account.name}", kind="account",
+                key=f"account:{account.id}", label=" ".join(filter(None, (rc.ctx.shown_code(account.code), account.name))), kind="account",
                 section="accounts", account_id=account.id, values=values,
                 drill=_account_drill("movement", since=False)(account.id, collapsed_here),
             )

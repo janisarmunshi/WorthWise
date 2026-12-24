@@ -481,10 +481,12 @@ async def test_project_nominee_cannot_write(env, mails):
     assert r.status_code == 403
 
 
-async def _balances(client, headers):
+async def _balances(client, headers, own):
+    """Balances by code; codes come from the owner's list (project nominees see none)."""
     r = await client.get(f"{API}/accounts", headers=headers)
     assert r.status_code == 200, r.text
-    return {a["code"]: float(a["current_balance"]) for a in r.json()}
+    codes = {a["id"]: a["code"] for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    return {codes[a["id"]]: float(a["current_balance"]) for a in r.json()}
 
 
 async def test_project_nominee_balances_count_only_their_projects(env, mails):
@@ -492,8 +494,8 @@ async def test_project_nominee_balances_count_only_their_projects(env, mails):
     w = await _project_world(client)
     view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails, all_projects=False, project_ids=[w["India"]["project"]])
     # entries: Home 40, India 40, UAE 70 on food
-    assert (await _balances(client, view))["5300"] == 40
-    assert (await _balances(client, w["own"]))["5300"] == 150
+    assert (await _balances(client, view, w["own"]))["5300"] == 40
+    assert (await _balances(client, w["own"], w["own"]))["5300"] == 150
 
 
 async def test_project_nominee_reads_full_amounts_in_their_projects(env, mails):
@@ -509,7 +511,7 @@ async def test_project_nominee_reads_full_amounts_in_their_projects(env, mails):
     assert read.status_code == 200, read.text
     assert {float(ln["amount"]) for ln in read.json()["lines"]} == {1234.56}
     assert {float(ln["shadow_amount"]) for ln in read.json()["lines"]} == {634.56}
-    assert (await _balances(client, view))["5400"] == 1234.56
+    assert (await _balances(client, view, w["own"]))["5400"] == 1234.56
 
 
 async def test_project_nominee_reads_documents_only_in_their_projects(env, mails, monkeypatch, tmp_path):
