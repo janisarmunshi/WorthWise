@@ -51,7 +51,7 @@ def _tree_lines(
     lines = []
     for row in build_tree(
         accounts, own, columns=n_cols * n_subs, depth=rc.params.depth,
-        show_zero=rc.params.show_zero,
+        show_zero=rc.params.show_zero, by_name=not rc.ctx.sees_all_projects,
     ):
         values = [row.values[c * n_subs:(c + 1) * n_subs] for c in range(n_cols)]
         lines.append(

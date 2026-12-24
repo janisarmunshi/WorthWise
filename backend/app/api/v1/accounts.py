@@ -203,6 +203,9 @@ async def list_accounts(
     result = await ctx.db.execute(stmt)
     hidden = await hidden_account_ids(ctx)
     accounts = [a for a in result.scalars().all() if a.id not in hidden]
+    if not ctx.sees_all_projects:
+        # they see no codes, and code order would give hidden accounts away
+        accounts.sort(key=lambda a: (a.name.casefold(), a.code))
 
     balances = await _visible_balances(ctx, accounts)
     openings = await _opening_amounts(ctx, accounts)
@@ -378,6 +381,9 @@ async def apply_chart_template(
     ctx: RequestContext = Depends(require_permission("project.manage")),
 ) -> dict[str, int]:
     """Add a template's accounts to the chart (by code; what exists is left alone)."""
+    if not ctx.sees_all_projects:
+        # the created/skipped counts would show which template codes are taken
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="adding a chart template needs access to every project")
     wanted = COA_ADDONS.get(body.template, [])
     existing = {
         a.code: a

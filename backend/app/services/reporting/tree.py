@@ -36,9 +36,11 @@ def build_tree(
     columns: int,
     depth: int | None = None,
     show_zero: bool = False,
+    by_name: bool = False,
 ) -> list[TreeRow]:
-    """Rows in chart (code) order. ``own`` holds each account's directly posted values."""
-    accounts = sorted(accounts, key=lambda a: a.code)
+    """Rows in chart (code) order, or name order with ``by_name`` (for people who see no codes:
+    code order would give hidden accounts away). ``own`` holds each account's directly posted values."""
+    accounts = sorted(accounts, key=(lambda a: (a.name.casefold(), a.code)) if by_name else (lambda a: a.code))
     ids = {a.id for a in accounts}
     children: dict[uuid.UUID | None, list] = {}
     for a in accounts:

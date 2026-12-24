@@ -128,7 +128,7 @@ async def test_fixed_currency_account_refuses_other_currency(env):
     b = await book(client, own)
     await add_rate(client, own, "GHS", "USD", "0.1", "2026-01-01")
     fixed = await make_account(client, own, "GHS cash", "asset", currency="GHS")
-    expected = f"'{fixed['code']} GHS cash' holds only GHS; this entry is in USD"
+    expected = "'GHS cash' holds only GHS; this entry is in USD"
     r = await post_txn(client, own, b, "5", currency="USD", credit=fixed["id"])
     assert r.status_code == 422 and r.json()["detail"] == expected
     r = await post_txn(client, own, b, "5", currency="USD", credit=fixed["id"], status="draft")

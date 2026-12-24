@@ -170,3 +170,38 @@ async def test_under_and_a_parent_cannot_both_be_given(env):
     w = await _setup(client, sysdb)
     r = await client.post(f"{API}/accounts", headers=w["own"], json={"name": "x", "under": "loans", "parent_account_id": w["bank"]})
     assert r.status_code == 422, r.text
+
+
+async def test_a_currency_mismatch_names_the_account_without_its_code(env):
+    client, sysdb, _ = env
+    w = await _setup(client, sysdb)
+    groceries = await make_account(client, w["own"], "Groceries", "expense")
+    r = await client.post(f"{API}/transactions", headers=w["helper"], json={
+        "date": "2026-06-01", "project_id": w["house"], "currency": "GBP", "description": "x",
+        "lines": [{"account_id": groceries["id"], "direction": "debit", "amount": "1"},
+                  {"account_id": w["accra"], "direction": "credit", "amount": "1"}]})
+    assert r.status_code == 422, r.text
+    assert "House account" in r.text and not CODE.search(r.json()["detail"])
+
+
+async def test_a_limited_members_chart_is_in_name_order(env):
+    """Code order would give hidden accounts away (a full heading moves on to suffix codes)."""
+    client, sysdb, _ = env
+    w = await _setup(client, sysdb)
+    await make_account(client, w["own"], "Zebra crossing fees", "expense")
+    await make_account(client, w["own"], "Apples", "expense")
+    names = [a["name"] for a in await _accounts(client, w["helper"])]
+    assert names == sorted(names, key=str.casefold)
+    owner = [a["code"] for a in await _accounts(client, w["own"])]
+    assert owner == sorted(owner)
+
+
+async def test_apply_template_needs_every_project(env):
+    client, sysdb, _ = env
+    w = await world(client)
+    from tests.integration.helpers import auth, signed  # noqa: PLC0415
+    sub = f"t-{uuid.uuid4().hex[:8]}"
+    h = auth(signed(sub, org_id=w["org"], org_role="member", permissions=[*EDITOR_PERMS, "project.manage"]))
+    assert (await client.get(f"{API}/me", headers=h)).status_code == 200
+    r = await client.post(f"{API}/accounts/apply-template", json={"template": "family"}, headers=h)
+    assert r.status_code == 403, r.text
