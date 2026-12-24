@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 
-export interface Article {
+export interface ArticleMeta {
   /** Its address: /articles/<slug>/. Never change it once published. */
   slug: string
   /** For search results and link previews, WorthWise included; at most 70 characters. */
@@ -18,5 +18,8 @@ export interface Article {
   closing: string
   /** The public page the closing button opens. */
   next: { path: string; label: string }
+}
+
+export interface Article extends ArticleMeta {
   Body: ComponentType
 }
