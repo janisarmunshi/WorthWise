@@ -1,9 +1,22 @@
 import type { Article } from './types'
 import { FamilyBudget } from './FamilyBudget'
+import { NetWorthCurrencies } from './NetWorthCurrencies'
 import { SendingMoneyHome } from './SendingMoneyHome'
 
 /** Newest first. Each one also needs a preview picture: add it to scripts/og-cards.mjs. */
 export const ARTICLES: Article[] = [
+  {
+    slug: 'one-net-worth-four-currencies',
+    title: 'One net worth, four currencies: adding up £, $, GH₵ and ₦ | WorthWise',
+    description: "How to add up money in pounds, dollars, cedis and naira: keep each account in its own currency, convert at one day's rate, and see what the rates did.",
+    heading: 'One net worth, four currencies: adding up £, $, GH₵ and ₦',
+    summary: 'Keep each account in its own currency, count everything at one day\'s rate, and split each change into what you did and what the rates did.',
+    published: '2026-12-24',
+    minutes: 5,
+    closing: 'Every currency in its own column. One honest total.',
+    next: { path: '/?src=article-currencies', label: 'See how WorthWise works' },
+    Body: NetWorthCurrencies,
+  },
   {
     slug: 'share-a-family-budget-without-sharing-everything',
     title: 'Share a family budget, keep your own money private | WorthWise',
