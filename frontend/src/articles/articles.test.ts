@@ -10,6 +10,7 @@ import { ARTICLES, articleHref } from '.'
 import { ArticlePage, ArticlesIndex } from './ArticlePages'
 import { HOME, SHARES } from './FamilyBudget'
 import { LEFT, SENT, SPENT } from './SendingMoneyHome'
+import { OWE, OWN, RAVI } from './FamilyChecklist'
 import { ACCOUNTS, RATE_COST, SAVED_LATER, TOTAL, TOTAL_LATER, TRANSFER_COST } from './NetWorthCurrencies'
 
 describe('articles', () => {
@@ -47,5 +48,8 @@ describe('articles', () => {
     expect([TOTAL, TOTAL_LATER, RATE_COST, TRANSFER_COST]).toEqual([13000, 12900, 500, 25]) // also on the preview picture
     expect(TOTAL_LATER - TOTAL).toBe(SAVED_LATER - RATE_COST)
     expect(ACCOUNTS.map((a) => a.cur)).toEqual(['GBP', 'USD', 'GHS', 'NGN'])
+    // the checklist: what Ravi owns and owes, without the insurance cover
+    expect([OWN, OWE]).toEqual([7700000, 2000000]) // also on the preview picture
+    expect(RAVI.filter((r) => r.kind === 'owe').map((r) => r.what)).toEqual(['Home loan'])
   })
 })

@@ -1,10 +1,23 @@
 import type { Article } from './types'
 import { FamilyBudget } from './FamilyBudget'
+import { FamilyChecklist } from './FamilyChecklist'
 import { NetWorthCurrencies } from './NetWorthCurrencies'
 import { SendingMoneyHome } from './SendingMoneyHome'
 
 /** Newest first. Each one also needs a preview picture: add it to scripts/og-cards.mjs. */
 export const ARTICLES: Article[] = [
+  {
+    slug: 'what-your-family-should-know-about-your-money',
+    title: 'What your family should know about your money: a checklist | WorthWise',
+    description: 'A list of bank accounts and investments for your family: what to write down, an example to copy, and the mistakes that leave families searching for months.',
+    heading: 'What your family should know about your money, and a checklist to fill in',
+    summary: 'What you have, where it is, what you owe and who to call: a checklist, an example to copy, and the mistakes to avoid.',
+    published: '2026-12-24',
+    minutes: 5,
+    closing: 'Write the list. Tell one person where it is.',
+    next: { path: '/nominee/?src=article-checklist', label: 'See how nominee access works' },
+    Body: FamilyChecklist,
+  },
   {
     slug: 'one-net-worth-four-currencies',
     title: 'One net worth, four currencies: adding up £, $, GH₵ and ₦ | WorthWise',

@@ -38,6 +38,10 @@ const cards = {
     headline: 'Building a house in Ghana from abroad: keep track of every cedi.', title: 'The house, March',
     rows: [['Sent', '£4,500'], ['Arrived', 'GH₵87,800'], ['Spent', 'GH₵78,000']], total: ['Should be left', 'GH₵9,800'],
   },
+  'what-your-family-should-know-about-your-money': {
+    headline: 'What your family should know about your money.', title: 'Ravi\'s list',
+    rows: [['Flat in Pune', '₹60,00,000'], ['Bank and deposits', '₹8,00,000'], ['Mutual funds', '₹8,00,000'], ['Home loan', 'owes ₹20,00,000']], total: ['Who to call', 'on the list'],
+  },
   'one-net-worth-four-currencies': {
     headline: 'One net worth, four currencies.', title: 'Kofi and Ngozi, in pounds',
     rows: [['£6,000', '£6,000'], ['$2,500', '£2,000'], ['GH₵60,000', '£3,000'], ['₦4,000,000', '£2,000']], total: ['Net worth', '£13,000'],
