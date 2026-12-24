@@ -10,6 +10,7 @@ import { ARTICLES, articleHref } from '.'
 import { ArticlePage, ArticlesIndex } from './ArticlePages'
 import { HOME, SHARES } from './FamilyBudget'
 import { LEFT, SENT, SPENT } from './SendingMoneyHome'
+import { DEPOSITS, PUT_IN } from './DepositDates'
 import { OWE, OWN, RAVI } from './FamilyChecklist'
 import { ACCOUNTS, RATE_COST, SAVED_LATER, TOTAL, TOTAL_LATER, TRANSFER_COST } from './NetWorthCurrencies'
 
@@ -51,5 +52,9 @@ describe('articles', () => {
     // the checklist: what Ravi owns and owes, without the insurance cover
     expect([OWN, OWE]).toEqual([7700000, 2000000]) // also on the preview picture
     expect(RAVI.filter((r) => r.kind === 'owe').map((r) => r.what)).toEqual(['Home loan'])
+    // the deposits: soonest first, and the total put in
+    const dates = DEPOSITS.map((d) => d.matures)
+    expect([...dates].sort()).toEqual(dates)
+    expect(PUT_IN).toBe(1240000)
   })
 })

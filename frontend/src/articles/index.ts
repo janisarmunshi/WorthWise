@@ -1,4 +1,5 @@
 import type { Article } from './types'
+import { DepositDates } from './DepositDates'
 import { FamilyBudget } from './FamilyBudget'
 import { FamilyChecklist } from './FamilyChecklist'
 import { NetWorthCurrencies } from './NetWorthCurrencies'
@@ -6,6 +7,18 @@ import { SendingMoneyHome } from './SendingMoneyHome'
 
 /** Newest first. Each one also needs a preview picture: add it to scripts/og-cards.mjs. */
 export const ARTICLES: Article[] = [
+  {
+    slug: 'fd-and-rd-maturity-dates',
+    title: 'Track FD and RD maturity dates: never miss one | WorthWise',
+    description: 'A simple way to track FD and RD maturity dates: one list in date order, a plan for each deposit, and two reminders. With an example to copy.',
+    heading: 'FD and RD maturity dates: a simple way never to miss one',
+    summary: 'One list sorted by maturity date, a plan for each deposit, and two reminders: a month before to decide, and on the day to check.',
+    published: '2026-12-24',
+    minutes: 5,
+    closing: 'One list, soonest first. Two dates for each deposit.',
+    next: { path: '/india/?src=article-deposits', label: 'See WorthWise for Indian families' },
+    Body: DepositDates,
+  },
   {
     slug: 'what-your-family-should-know-about-your-money',
     title: 'What your family should know about your money: a checklist | WorthWise',
