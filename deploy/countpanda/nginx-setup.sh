@@ -3,13 +3,15 @@
 #   sudo bash nginx-setup.sh prepare    # 1. backs up nginx, gets certificates, serves countpanda.com,
 #                                       #    www.countpanda.com and auth.marketyantra.com (old addresses untouched)
 #   sudo bash nginx-setup.sh forward    # 2. after the switch: old addresses forward (308) to the new ones
-#   sudo bash nginx-setup.sh rollback   # puts back the nginx settings saved by "prepare"
+#   sudo bash nginx-setup.sh rollback-forward  # undoes step 2 only; the new addresses keep working
+#   sudo bash nginx-setup.sh rollback   # puts back ALL nginx settings saved by "prepare" (new addresses stop)
 # Every step runs "nginx -t" before reloading; on a failed test nothing is reloaded.
 set -euo pipefail
 
-AVAIL=/etc/nginx/sites-available
-ENABLED=/etc/nginx/sites-enabled
-BACKUP=/etc/nginx/backup-countpanda.tgz
+NGINX_ETC=${NGINX_ETC:-/etc/nginx}   # overridable only so the test can use a scratch folder
+AVAIL=$NGINX_ETC/sites-available
+ENABLED=$NGINX_ETC/sites-enabled
+BACKUP=$(dirname "$NGINX_ETC")/nginx-backup-countpanda.tgz   # beside the folder, not inside it
 WEBROOT=/var/www/html   # where the current sites already answer certificate checks
 
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
@@ -147,16 +149,16 @@ EOF
 
 case "${1:-}" in
   prepare)
-    [ -f "$BACKUP" ] || { tar --exclude=nginx/backup-countpanda.tgz -czf "$BACKUP" -C /etc nginx; echo "saved nginx settings to $BACKUP"; }
+    [ -f "$BACKUP" ] || { tar -czf "$BACKUP" -C "$(dirname "$NGINX_ETC")" "$(basename "$NGINX_ETC")"; echo "saved nginx settings to $BACKUP"; }
     # 1. port 80 only, so the certificate checks can reach this server
     { acme_only "countpanda.com www.countpanda.com"; } > "$AVAIL/countpanda-com"
     { acme_only "auth.marketyantra.com"; } > "$AVAIL/auth-marketyantra-com"
     ln -sf "$AVAIL/countpanda-com" "$ENABLED/countpanda-com"
     ln -sf "$AVAIL/auth-marketyantra-com" "$ENABLED/auth-marketyantra-com"
     reload
-    # 2. certificates (the server's existing Let's Encrypt account is reused; renewals run on the certbot timer)
-    certbot certonly --webroot -w "$WEBROOT" --cert-name countpanda.com -d countpanda.com -d www.countpanda.com --non-interactive --keep-until-expiring
-    certbot certonly --webroot -w "$WEBROOT" --cert-name auth.marketyantra.com -d auth.marketyantra.com --non-interactive --keep-until-expiring
+    # 2. certificates (existing Let's Encrypt account; the certbot timer renews them and the hook reloads nginx)
+    certbot certonly --webroot -w "$WEBROOT" --cert-name countpanda.com -d countpanda.com -d www.countpanda.com --non-interactive --keep-until-expiring --deploy-hook "systemctl reload nginx"
+    certbot certonly --webroot -w "$WEBROOT" --cert-name auth.marketyantra.com -d auth.marketyantra.com --non-interactive --keep-until-expiring --deploy-hook "systemctl reload nginx"
     # 3. the real sites
     countpanda_site > "$AVAIL/countpanda-com"
     auth_site > "$AVAIL/auth-marketyantra-com"
@@ -165,24 +167,35 @@ case "${1:-}" in
     ;;
   forward)
     [ -f "$BACKUP" ] || { echo "run prepare first (no backup found)"; exit 1; }
-    cp "$AVAIL/worthwise-marketmantra-tech" "$AVAIL/.worthwise-marketmantra-tech.before-forward"
-    cp "$AVAIL/auth-marketmantra-tech" "$AVAIL/.auth-marketmantra-tech.before-forward"
+    for f in worthwise-marketmantra-tech auth-marketmantra-tech; do
+      [ -f "$AVAIL/.$f.before-forward" ] || cp "$AVAIL/$f" "$AVAIL/.$f.before-forward"   # first run only: the original site
+      cp "$AVAIL/$f" "$AVAIL/.$f.this-run"
+    done
     forward_site worthwise.marketmantra.tech countpanda.com worthwise.marketmantra.tech > "$AVAIL/worthwise-marketmantra-tech"
     forward_site auth.marketmantra.tech auth.marketyantra.com auth.marketmantra.tech > "$AVAIL/auth-marketmantra-tech"
     if ! reload; then
-      mv "$AVAIL/.worthwise-marketmantra-tech.before-forward" "$AVAIL/worthwise-marketmantra-tech"
-      mv "$AVAIL/.auth-marketmantra-tech.before-forward" "$AVAIL/auth-marketmantra-tech"
-      echo "nginx test failed: old sites put back, nothing reloaded"; exit 1
+      for f in worthwise-marketmantra-tech auth-marketmantra-tech; do mv "$AVAIL/.$f.this-run" "$AVAIL/$f"; done
+      echo "nginx test failed: sites put back as they were, nothing reloaded"; exit 1
     fi
+    rm -f "$AVAIL/.worthwise-marketmantra-tech.this-run" "$AVAIL/.auth-marketmantra-tech.this-run"
     echo "done: old addresses forward to the new ones"
+    ;;
+  rollback-forward)
+    # undo "forward" only: the old addresses serve the site again, the new addresses stay as they are
+    for f in worthwise-marketmantra-tech auth-marketmantra-tech; do
+      [ -f "$AVAIL/.$f.before-forward" ] || { echo "nothing to undo: no saved copy of $f"; exit 1; }
+    done
+    for f in worthwise-marketmantra-tech auth-marketmantra-tech; do cp "$AVAIL/.$f.before-forward" "$AVAIL/$f"; done
+    reload
+    echo "done: old addresses serve the site again; countpanda.com and auth.marketyantra.com unchanged"
     ;;
   rollback)
     [ -f "$BACKUP" ] || { echo "no backup at $BACKUP"; exit 1; }
     rm -f "$ENABLED/countpanda-com" "$ENABLED/auth-marketyantra-com"
-    tar -xzf "$BACKUP" -C /etc
+    tar -xzf "$BACKUP" -C "$(dirname "$NGINX_ETC")"
     reload
     echo "nginx settings restored from $BACKUP (certificates are kept; harmless)"
     ;;
   *)
-    echo "usage: sudo bash $0 prepare|forward|rollback"; exit 1 ;;
+    echo "usage: sudo bash $0 prepare|forward|rollback-forward|rollback"; exit 1 ;;
 esac

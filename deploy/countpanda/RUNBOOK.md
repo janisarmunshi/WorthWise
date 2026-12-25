@@ -23,16 +23,27 @@ sudo cp /opt/worthwise/backend/.env       /root/env-backups/worthwise.env.202612
 sudo cp /opt/authyantra/auth-service/.env /root/env-backups/authyantra.env.20261225
 ```
 
-`prepare` saves `/etc/nginx` to `/etc/nginx/backup-countpanda.tgz`, gets certificates for
+`prepare` saves `/etc/nginx` to `/etc/nginx-backup-countpanda.tgz`, gets certificates for
 the three new names, and serves them. Check: `https://countpanda.com` shows the current site and `https://auth.marketyantra.com/health` answers.
 
 ## 2. Claude: backups
 
-Into `/opt/worthwise/backup-20261225-countpanda/` and `/opt/authyantra/backup-20261225-countpanda/`
-(never a copy of `.env`):
-- `pg_dump` of `worthwise` and `authyantra_prod`
-- WorthWise backend code tgz and `web.tgz` of `/var/www/worthwise`
-- authYantra `static.tgz` and the `scripts/` folder
+Exactly these commands; every code archive leaves out `.env` and its `.env.*` copies, so no
+backup folder ever holds a secret:
+
+```bash
+W=/opt/worthwise/backup-20261225-countpanda; A=/opt/authyantra/backup-20261225-countpanda
+mkdir -p "$W" "$A"
+sudo -n -u postgres pg_dump -Fc worthwise       > "$W/worthwise.dump"
+sudo -n -u postgres pg_dump -Fc authyantra_prod > "$A/authyantra_prod.dump"
+tar -czf "$W/backend-code.tgz" --exclude='.env' --exclude='.env.*' --exclude=venv --exclude=__pycache__ -C /opt/worthwise backend
+tar -czf "$W/web.tgz" -C /var/www worthwise
+tar -czf "$A/code.tgz" --exclude='.env' --exclude='.env.*' --exclude=venv --exclude=__pycache__ --exclude=static -C /opt/authyantra auth-service
+tar -czf "$A/static.tgz" -C /opt/authyantra/auth-service static
+for f in "$W"/*.tgz "$A"/*.tgz; do tar -tzf "$f" | grep -E '(^|/)\.env' && echo "STOP: $f holds a settings file"; done
+```
+
+The last line must print nothing.
 
 ## 3. Claude: authYantra client record (dry run, then apply)
 
@@ -104,6 +115,8 @@ The old certificates stay and keep renewing, so the forwarding keeps working ove
 
 - Search Console: add and verify `https://countpanda.com`, then use **Change of Address**
   from the old property to the new one.
+- Google sign-in is not switched on today (no `GOOGLE_*` settings on the server). If it is ever
+  turned on, add `https://auth.marketyantra.com` as the return address in Google Cloud first.
 - Microsoft sign-in (only if an organisation uses it): add the new return address in the
   Azure app registration.
 - marketmantra.tech → countpanda.com forwarding is the owner's own change (not in this script).
@@ -113,7 +126,8 @@ The old certificates stay and keep renewing, so the forwarding keeps working ove
 
 | Step | Undo |
 |---|---|
-| 1 / 6 nginx | `sudo bash nginx-setup.sh rollback` (restores `/etc/nginx` from the tgz) |
+| 6 forwarding | `sudo bash nginx-setup.sh rollback-forward` (old addresses serve the site again; new ones keep working) |
+| 1 nginx, before step 4 only | `sudo bash nginx-setup.sh rollback` (restores all of `/etc/nginx`; the new addresses stop, so never after the switch) |
 | 3 client record | the old callback was kept; rename back in the console if wanted |
 | 4a authYantra | owner copies `/root/env-backups/authyantra.env.20261225` back, restore `static.tgz`, restart |
 | 4b–4c WorthWise | owner copies `/root/env-backups/worthwise.env.20261225` back, restore backend tgz and `web.tgz`, stop/start |
