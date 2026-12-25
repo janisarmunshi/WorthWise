@@ -420,3 +420,67 @@ async def test_todo_for_someone_who_lost_access_goes_to_everyone(env, mails):
     await run_reminders(MORNING)
     assert "Renew the FD" in _body(mails, subs["own"]) and "Renew the FD" in _body(mails, subs["adm"])
     assert "Renew the FD" not in _body(mails, subs["mem"])
+
+
+async def _member_on_home(client, org, own, home, role, perms):
+    sub = f"{role[:3]}-{uuid.uuid4().hex[:6]}"
+    h = auth(signed(sub, org_id=org, org_role=role, permissions=perms))
+    await client.get(f"{API}/me", headers=h)
+    r = await client.patch(f"{API}/members/{sub}/access", headers=own,
+                           json={"project_access": [{"project_id": home, "access_level": "viewer"}]})
+    assert r.status_code == 200, r.text
+    await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=h)
+    return sub
+
+
+async def _lent_world(client):
+    org, _sub, own, home, _shop = await _org_with_bill(client)
+    cash = await _cash(client, own)
+    await _lend(client, own, home, cash, person="Homer", due_on=(MORNING.date() + timedelta(days=1)).isoformat())
+    return org, own, home
+
+
+async def test_a_role_narrowed_in_authyantra_drops_money_lent_lines(env, mails):
+    """The org took "enter transactions" away from its Member role: the app hides money lent, so must the email."""
+    client, _, _ = env
+    org, own, home = await _lent_world(client)
+    sub = await _member_on_home(client, org, own, home, "member", ["report.view"])
+    await run_reminders(MORNING)
+    body = _mine(mails, sub)[0][2]
+    assert "Rent" in body and "Money lent" not in body
+
+
+async def test_a_grant_wider_than_the_role_is_capped_by_it(env, mails):
+    client, _, _ = env
+    org, own, home = await _lent_world(client)
+    sub = await _member_on_home(client, org, own, home, "viewer", ["report.view", "transaction.create"])
+    await run_reminders(MORNING)
+    assert "Money lent" not in _mine(mails, sub)[0][2]
+
+
+async def test_a_member_with_nothing_saved_falls_back_to_the_role(env, mails):
+    client, sysdb, _ = env
+    org, own, home = await _lent_world(client)
+    sub = await _member_on_home(client, org, own, home, "member", ["report.view"])
+    async with sysdb() as s:
+        await s.execute(text(
+            "UPDATE household_member SET token_permissions = NULL "
+            "WHERE user_id = (SELECT id FROM app_user WHERE auth_subject = :s)"), {"s": sub})
+        await s.commit()
+    await run_reminders(MORNING)
+    assert "Money lent to Homer" in _mine(mails, sub)[0][2]
+
+
+async def test_permissions_are_saved_on_each_visit_when_they_change(env, mails):
+    client, sysdb, _ = env
+    org, own, home = await _lent_world(client)
+    sub = await _member_on_home(client, org, own, home, "member", ["report.view"])
+    h = auth(signed(sub, org_id=org, org_role="member", permissions=["transaction.create", "report.view"]))
+    assert (await client.get(f"{API}/me", headers=h)).status_code == 200
+    async with sysdb() as s:
+        saved = (await s.execute(text(
+            "SELECT token_permissions FROM household_member "
+            "WHERE user_id = (SELECT id FROM app_user WHERE auth_subject = :s)"), {"s": sub})).scalar_one()
+    assert sorted(saved) == ["report.view", "transaction.create"]
+    await run_reminders(MORNING)
+    assert "Money lent to Homer" in _mine(mails, sub)[0][2]
