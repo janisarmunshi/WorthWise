@@ -6,9 +6,9 @@ export function Mark({ className = 'h-7 w-7', tone = 'ink' }: { className?: stri
   const ink = tone === 'paper' ? '#F4FBF6' : '#1A1A1A'
   const face = tone === 'paper' ? '#1A1A1A' : '#FFFFFF'
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true" focusable="false">
-      <circle cx="7" cy="8" r="5" fill={ink} />
-      <circle cx="25" cy="8" r="5" fill={ink} />
+    <svg viewBox="0 0 32 32" className={`cp-mark ${className}`} aria-hidden="true" focusable="false">
+      <circle className="cp-ear" cx="7" cy="8" r="5" fill={ink} />
+      <circle className="cp-ear" cx="25" cy="8" r="5" fill={ink} />
       <circle cx="16" cy="18" r="12.5" fill={face} stroke={ink} strokeWidth="2" />
       <ellipse cx="11.2" cy="16.6" rx="3.5" ry="4.4" transform="rotate(-18 11.2 16.6)" fill={ink} />
       <ellipse cx="20.8" cy="16.6" rx="3.5" ry="4.4" transform="rotate(18 20.8 16.6)" fill={ink} />

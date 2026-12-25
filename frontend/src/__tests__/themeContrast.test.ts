@@ -8,9 +8,8 @@ const light = readVars(css, ':root')
 const dark = readVars(css, '.dark')
 const WHITE: Rgb = [255, 255, 255]
 const TEXT = ['slate-400', 'slate-500', 'slate-600', 'slate-700', 'slate-800', 'slate-900', 'emerald-700', 'rose-700', 'red-700', 'amber-800']
-const near = (a: Rgb, b: Rgb, d: number) => a.every((v, i) => Math.abs(v - b[i]) <= d)
 
-describe('passbook colour tokens', () => {
+describe('Bamboo pop colour tokens', () => {
   it('keeps every light text shade at 4.5:1 on page, card and input', () => {
     for (const t of TEXT) for (const bg of [light['slate-50'], WHITE, light['slate-100']]) {
       expect(contrast(light[t], bg), `${t} on ${bg}`).toBeGreaterThanOrEqual(4.5)
@@ -26,15 +25,14 @@ describe('passbook colour tokens', () => {
     expect(contrast(WHITE, dark['emerald-600'])).toBeGreaterThanOrEqual(4.5)
     expect(contrast(WHITE, light['rose-600'])).toBeGreaterThanOrEqual(4.5)
   })
-  it('is cocoa on paper, not slate', () => {
-    expect(near(light['slate-900'], [43, 29, 22], 12)).toBe(true)
-    const p = light['slate-50']
-    expect(p[0] >= 235 && p[0] > p[2]).toBe(true)
+  it('is panda ink on the Bamboo pop page', () => {
+    expect(light['slate-900']).toEqual([26, 26, 26])
+    expect(light['slate-50']).toEqual([244, 251, 246])
   })
-  it('has a brand ink that is no longer green', () => {
+  it('has a bamboo-green brand ink', () => {
     const h = hue(light['emerald-700'])
-    expect(h).toBeGreaterThanOrEqual(15)
-    expect(h).toBeLessThanOrEqual(45)
+    expect(h).toBeGreaterThanOrEqual(140)
+    expect(h).toBeLessThanOrEqual(165)
   })
 })
 
