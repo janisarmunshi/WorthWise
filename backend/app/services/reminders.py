@@ -58,9 +58,13 @@ TODO_OVERDUE_DAYS = 7  # an overdue to-do stays in the email this long after its
 def member_context(session, user: AppUser, member: HouseholdMember) -> RequestContext:
     """A stand-in for the member's request context, for the same visibility questions the API asks.
 
-    There is no token here, so the member's permissions are their org role's (the mapping authYantra
-    issues; an unknown role gets none). ``member.project_access`` must be loaded."""
+    There is no token here. The member's permissions are what authYantra last gave them (saved on
+    each visit), capped by their org role's usual list, so a role an organisation narrowed narrows
+    the email too; with nothing saved yet, the role's list. An unknown role gets none.
+    ``member.project_access`` must be loaded."""
     perms = frozenset(DEV_ROLE_PERMISSIONS.get(member.org_role or "", ()))
+    if member.token_permissions is not None:
+        perms &= frozenset(member.token_permissions)
     return RequestContext(db=session, user=user, member=member, household_id=member.household_id, permissions=perms)
 
 

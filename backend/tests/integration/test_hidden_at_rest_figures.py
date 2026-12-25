@@ -228,7 +228,8 @@ async def test_mixed_caller_gets_hidden_only_where_allowed(env):
     assert [(D(e["debit"]), D(e["credit"])) for e in ledger["entries"]] == [
         (D(100), D(0)), (D(50), D(0)), (D(150), D(0)), (D(0), D(10)), (D(0), D(5))]
     assert [e["restricted"] for e in ledger["entries"]] == [False, False, True, False, True]
-    assert "200" not in str(ledger["entries"])
+    # no money figure shows the full 200 (ids and dates are left out: a random id can contain "200")
+    assert all(D(v or 0) != D(200) for e in ledger["entries"] for k, v in e.items() if k in ("debit", "credit", "balance", "amount"))
 
 
 async def test_ledger_running_balance_across_pages(env):

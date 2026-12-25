@@ -380,7 +380,7 @@ async def get_context(
                 await _write_act_as_audit(request, claims, household_id, user_id, target_org)
             else:
                 assert claims.org_role is not None
-                member = await _upsert_member(session, household_id, user_id, claims.org_role)
+                member = await _upsert_member(session, household_id, user_id, claims.org_role, claims.permissions)
 
             yield RequestContext(
                 db=session,
@@ -638,6 +638,7 @@ async def _upsert_member(
     household_id: uuid.UUID,
     user_id: uuid.UUID,
     org_role: str,
+    permissions: Iterable[str] = (),
 ) -> HouseholdMember:
     """Make the caller an active member with the token's org role (the token is authoritative).
 
@@ -665,6 +666,11 @@ async def _upsert_member(
         assert member is not None
         if not is_owner:
             member = await _apply_invite_access(session, household_id, user_id, member)
+    granted = sorted(set(permissions))
+    if member.token_permissions is None or sorted(member.token_permissions) != granted:
+        # kept for work done without a token (the morning email); written only when it changes
+        member.token_permissions = granted
+        await session.flush()
     if (
         member.org_role != org_role
         or member.status != MemberStatus.active
