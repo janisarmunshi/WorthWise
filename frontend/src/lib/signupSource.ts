@@ -46,3 +46,34 @@ export function takeReferrer(store: Pick<Storage, 'getItem' | 'removeItem'> = lo
     return s
   } catch { return null }
 }
+
+const PAGE_KEY = 'ww-signup-page'
+
+/** The public page a visitor first landed on, kept apart from campaign links (first page wins). */
+export function capturePageSource(page: string, store: Pick<Storage, 'getItem' | 'setItem'> = localStorage): void {
+  try {
+    if (VALID.test(page) && !store.getItem(PAGE_KEY)) store.setItem(PAGE_KEY, page.toLowerCase())
+  } catch { /* storage may be unavailable */ }
+}
+
+export function takePageSource(store: Pick<Storage, 'getItem' | 'removeItem'> = localStorage): string | null {
+  try {
+    const s = store.getItem(PAGE_KEY)
+    if (s) store.removeItem(PAGE_KEY)
+    return s
+  } catch { return null }
+}
+
+interface CreditApi { recordReferrer: (code: string) => Promise<unknown>; recordSignupSource: (source: string) => Promise<unknown> }
+
+/** The server keeps the first source it hears, so the order decides the credit: a campaign link, then a
+ * referral (recorded as "referral"), then the page they landed on. The referrer is always credited. */
+export async function sendSignupCredit(
+  { referrer, source, page }: { referrer: string | null; source: string | null; page: string | null },
+  api: CreditApi,
+): Promise<void> {
+  const quiet = (p: Promise<unknown>) => p.catch(() => undefined)
+  if (source) await quiet(api.recordSignupSource(source))
+  if (referrer) await quiet(api.recordReferrer(referrer))
+  if (!source && page) await quiet(api.recordSignupSource(page))
+}

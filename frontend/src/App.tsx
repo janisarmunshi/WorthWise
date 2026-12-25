@@ -9,7 +9,7 @@ import { nextMode, useApplyTheme, useTheme } from '@/lib/theme'
 import { CallbackError, handleCallback, refreshAccessToken, tokenStore } from '@/lib/auth'
 import { startsReady } from '@/lib/boot'
 import { wantsAutoSignIn } from '@/lib/profile'
-import { captureReferrer, captureSource, takeReferrer, takeSource } from '@/lib/signupSource'
+import { capturePageSource, captureReferrer, captureSource, sendSignupCredit, takePageSource, takeReferrer, takeSource } from '@/lib/signupSource'
 import { hasNomineeToken, isNomineeAddress, keepNomineeToken, takeNomineeToken } from '@/lib/nominee'
 import { NomineeWelcome, NomineeBanner } from '@/components/NomineeBanner'
 import { goToTab } from '@/lib/nav'
@@ -113,11 +113,10 @@ export default function App() {
     captureReferrer(window.location.search)
     // no tagged link: credit the audience page they arrived on, so each page's sign-ups can be compared
     const { audience, source } = resolvePublicPath(window.location.pathname)
-    if (audience !== 'home') captureSource(`?src=${source}`)
+    if (audience !== 'home') capturePageSource(source)
   }, [])
   useEffect(() => {
     if (!claims || !orgId) return
-    // the referrer first: with no campaign source, a referred sign-up is counted as "referral"
     const nomineeToken = takeNomineeToken()
     if (nomineeToken) {
       void wwApi.acceptNomination(nomineeToken)
@@ -125,12 +124,8 @@ export default function App() {
         .catch(() => { try { sessionStorage.setItem('ww-flash', 'That nominee link is not valid any more. Ask the owner to send a new one.') } catch { /* fine */ } })
         .finally(() => goToTab('profile'))
     }
-    const referrer = takeReferrer()
-    const source = takeSource()
-    void (async () => {
-      if (referrer) await wwApi.recordReferrer(referrer).catch(() => undefined)
-      if (source) await wwApi.recordSignupSource(source).catch(() => undefined)
-    })()
+    // a campaign link wins, then a referral, then the page they landed on
+    void sendSignupCredit({ referrer: takeReferrer(), source: takeSource(), page: takePageSource() }, wwApi)
   }, [claims, orgId])
 
   useEffect(() => {

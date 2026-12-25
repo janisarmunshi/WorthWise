@@ -15,6 +15,10 @@ describe('install prompt', () => {
     expect(isIosSafari(MAC_SAFARI)).toBe(false)
     expect(isIosSafari(ANDROID_CHROME)).toBe(false)
   })
+  it('knows an iPad, whose Safari says it is a Mac but has a touch screen', () => {
+    expect(isIosSafari(MAC_SAFARI, 5)).toBe(true)
+    expect(isIosSafari(MAC_SAFARI, 0)).toBe(false)
+  })
   it('remembers that the iPhone hint was closed', () => {
     const s = mem()
     expect(iosHintDismissed(s)).toBe(false)
