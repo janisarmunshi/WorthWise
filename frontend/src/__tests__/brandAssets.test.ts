@@ -5,18 +5,21 @@ import { describe, expect, it } from 'vitest'
 const root = resolve(__dirname, '../..')
 const read = (p: string) => readFileSync(resolve(root, p), 'utf8')
 
-describe('passbook brand assets', () => {
-  it('colours the manifest and the browser bar cocoa', () => {
+describe('CountPanda brand assets', () => {
+  it('colours the manifest and the browser bar bamboo', () => {
     const manifest = JSON.parse(read('public/site.webmanifest'))
-    expect(manifest.theme_color).toBe('#2B1D16')
-    expect(manifest.background_color).toBe('#2B1D16')
-    expect(read('index.html')).toContain('name="theme-color" content="#2B1D16"')
+    expect(manifest.name).toBe('CountPanda')
+    expect(manifest.short_name).toBe('CountPanda')
+    expect(manifest.theme_color).toBe('#19B36B')
+    expect(manifest.background_color).toBe('#F4FBF6')
+    expect(read('index.html')).toContain('name="theme-color" content="#19B36B"')
   })
-  it('draws the mark in cocoa and gold, with nothing of the old teal', () => {
+  it('draws the panda mark in ink and bamboo, with nothing of the passbook stamp', () => {
     const svg = read('public/favicon.svg')
-    expect(svg).toContain('#2B1D16')
-    expect(svg).toContain('#C9A227')
-    expect(svg).not.toContain('#0E3B39')
+    expect(svg).toContain('#1A1A1A')
+    expect(svg).toContain('#19B36B')
+    expect(svg).not.toContain('#2B1D16')
+    expect(svg).not.toContain('#C9A227')
   })
   it('ships every icon the manifest names', () => {
     const manifest = JSON.parse(read('public/site.webmanifest'))
@@ -25,5 +28,10 @@ describe('passbook brand assets', () => {
       expect(existsSync(file), icon.src).toBe(true)
       expect(statSync(file).size).toBeGreaterThan(200)
     }
+  })
+  it('loads no fonts from Google', () => {
+    const html = read('index.html')
+    expect(html).not.toContain('fonts.googleapis.com')
+    expect(html).not.toContain('fonts.gstatic.com')
   })
 })

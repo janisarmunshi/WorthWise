@@ -8,7 +8,8 @@
    become light text; the middle shades (400-600: buttons, icons) keep their colour.
    Text shades are chosen to reach WCAG AA contrast (4.5:1) on the page, card and input backgrounds. */
 :root {
-  --font-heading: 'Libre Caslon Text', Georgia, 'Times New Roman', serif;
+  --font-heading: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-body: 'Figtree Variable', system-ui, sans-serif;
   --c-slate-50: 247 242 234;
   --c-slate-100: 239 230 216;
   --c-slate-200: 224 212 194;
