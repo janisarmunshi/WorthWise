@@ -4,6 +4,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useOrgKey } from '@/lib/store'
 import { wwApi, type Account, type RuleAction, type RuleCondition } from '@/lib/api'
 import { accountLabel } from '@/lib/accounts'
+import { errorText } from '@/lib/errors'
 
 const CONDITION_FIELDS = ['payee_name', 'account_id', 'category_account_id', 'date', 'amount', 'notes', 'cleared']
 const ACTION_FIELDS = ['category_account_id', 'payee_name', 'notes', 'cleared', 'account_id', 'date', 'amount']
@@ -112,7 +113,7 @@ function NewRuleForm({ accounts, onDone }: { accounts: Account[]; onDone: () => 
         </button>
       </div>
 
-      {create.isError && <p className="text-xs text-rose-600">Failed to create rule.</p>}
+      {create.isError && <p className="text-xs text-rose-600">{errorText(create.error, 'Failed to create rule.')}</p>}
       <div className="flex gap-2 justify-end">
         <button onClick={onDone} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>
         <button

@@ -7,11 +7,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.enums import RuleStage
 from app.schemas.common import ORMModel
-from app.services.rules import ACTION_FIELDS, CONDITION_FIELDS, OPERATORS
+from app.services.rules import ACTION_FIELDS, CONDITION_FIELDS, OPERATORS, PATTERN_HELP, safe_pattern
 
 
 class ConditionInput(BaseModel):
@@ -32,6 +32,12 @@ class ConditionInput(BaseModel):
         if v not in OPERATORS:
             raise ValueError(f"unknown operator: {v!r}")
         return v
+
+    @model_validator(mode="after")
+    def _check_pattern(self) -> ConditionInput:
+        if self.op == "regex" and safe_pattern(self.value) is None:
+            raise ValueError(PATTERN_HELP)
+        return self
 
 
 class ActionInput(BaseModel):

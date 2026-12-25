@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from app.models.enums import RuleStage
@@ -19,6 +20,70 @@ from app.models.enums import RuleStage
 CONDITION_FIELDS = {"payee_name", "account_id", "category_account_id", "date", "amount", "notes", "cleared"}
 ACTION_FIELDS = {"category_account_id", "payee_name", "notes", "cleared", "account_id", "date", "amount"}
 OPERATORS = {"is", "is_not", "contains", "does_not_contain", "one_of", "not_one_of", "regex"}
+
+
+PATTERN_MAX = 200
+REPEATS_MAX = 2
+SUBJECT_MAX = 200
+PATTERN_HELP = (
+    "this pattern can't be used: keep it under 200 characters, with at most two repeats "
+    "(like + or *), no repeat inside another, and no choices (|) inside a repeat"
+)
+
+
+def _pattern_tree():
+    try:
+        from re import _parser as parser  # Python 3.11+
+    except ImportError:  # pragma: no cover
+        import sre_parse as parser  # type: ignore[no-redef]
+    return parser
+
+
+def _risky(items, inside_repeat: bool, count: list[int]) -> bool:
+    """Walks a parsed pattern looking for the shapes that make backtracking explode."""
+    for op, arg in items:
+        name = str(op)
+        if name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+            _lo, hi, sub = arg
+            if hi > 1:
+                if inside_repeat:
+                    return True
+                count[0] += 1
+                if count[0] > REPEATS_MAX:
+                    return True
+            if _risky(sub, inside_repeat or hi > 1, count):
+                return True
+        elif name in ("GROUPREF", "GROUPREF_EXISTS"):
+            return True
+        elif name == "BRANCH":
+            if inside_repeat:
+                return True
+            if any(_risky(b, inside_repeat, count) for b in arg[1]):
+                return True
+        elif name == "SUBPATTERN":
+            if _risky(arg[-1], inside_repeat, count):
+                return True
+        elif name in ("ASSERT", "ASSERT_NOT", "ATOMIC_GROUP"):
+            if _risky(arg[-1], inside_repeat, count):
+                return True
+    return False
+
+
+@lru_cache(maxsize=512)
+def _compile_safe(pattern: str) -> re.Pattern | None:
+    if len(pattern) > PATTERN_MAX:
+        return None
+    try:
+        compiled = re.compile(pattern)
+        tree = _pattern_tree().parse(pattern)
+    except (re.error, RecursionError, OverflowError):
+        return None
+    return None if _risky(list(tree), False, [0]) else compiled
+
+
+def safe_pattern(pattern: Any) -> re.Pattern | None:
+    """The compiled pattern when it is short, valid and cannot backtrack badly; None otherwise."""
+    return _compile_safe(pattern) if isinstance(pattern, str) else None
 
 
 class RuleError(ValueError):
@@ -85,7 +150,8 @@ def _values_match(actual: Any, cond: Condition) -> bool:
     if cond.op == "not_one_of":
         return actual not in (cond.value or [])
     if cond.op == "regex":
-        return isinstance(actual, str) and re.search(cond.value, actual) is not None
+        pattern = safe_pattern(cond.value)
+        return isinstance(actual, str) and pattern is not None and pattern.search(actual[:SUBJECT_MAX]) is not None
     raise RuleError(f"unhandled operator: {cond.op!r}")  # pragma: no cover — guarded by Condition.from_dict
 
 
