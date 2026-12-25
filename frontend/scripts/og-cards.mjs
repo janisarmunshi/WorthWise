@@ -1,5 +1,5 @@
 // Draws public/og/*.png, the 1200x630 pictures shown when a public page is shared. Run by hand after changing
-// a headline or the sample families: node scripts/og-cards.mjs (needs Microsoft Edge or Chrome, and the internet for fonts).
+// a headline or the sample families: node scripts/og-cards.mjs (needs Microsoft Edge or Chrome; fonts come from node_modules).
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -67,24 +67,31 @@ const cards = {
     rows: [['Daniel puts in', '£1,680'], ['Grace puts in', '£1,120'], ['Spent', '£2,820']], total: ['Everything else', 'stays private'],
   },
   'self-hosting': {
-    headline: 'WorthWise on your own server, kept up to date for you.', title: 'Your server',
+    headline: 'CountPanda on your own server, kept up to date for you.', title: 'Your server',
     rows: [['Your records', 'stay with you'], ['Features', 'every one'], ['Set-up', 'one-time fee']], total: ['Upgrades', 'no extra cost'],
   },
 }
 
 const row = ([a, b], cls = '') => `<div class="row ${cls}"><span>${a}</span><b>${b}</b></div>`
+const fontUrl = (pkg, file) => pathToFileURL(join(root, 'node_modules', '@fontsource-variable', pkg, 'files', file)).href
+const PANDA = '<svg viewBox="0 0 32 32"><circle cx="7" cy="8" r="5" fill="#1A1A1A"/><circle cx="25" cy="8" r="5" fill="#1A1A1A"/><circle cx="16" cy="18" r="12.5" fill="#fff" stroke="#1A1A1A" stroke-width="2"/><ellipse cx="11.2" cy="16.6" rx="3.5" ry="4.4" transform="rotate(-18 11.2 16.6)" fill="#1A1A1A"/><ellipse cx="20.8" cy="16.6" rx="3.5" ry="4.4" transform="rotate(18 20.8 16.6)" fill="#1A1A1A"/><ellipse cx="11.4" cy="16.4" rx="1.3" ry="1.9" fill="none" stroke="#fff" stroke-width="1.1"/><ellipse cx="20.6" cy="16.4" rx="1.3" ry="1.9" fill="none" stroke="#fff" stroke-width="1.1"/><ellipse cx="16" cy="23.4" rx="2.3" ry="1.6" fill="#19B36B"/></svg>'
 const html = (c) => `<!doctype html><meta charset="utf-8">
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Libre+Caslon+Text:wght@700&family=IBM+Plex+Sans:wght@400;600&display=block" rel="stylesheet">
 <style>
-*{box-sizing:border-box;margin:0}body{width:1200px;height:630px;overflow:hidden;background:#2B1D16;color:#EFE6D8;font-family:'IBM Plex Sans',sans-serif;display:grid;grid-template-columns:590px 470px;gap:40px;padding:0 50px;align-items:center}
-.brand{display:flex;align-items:center;gap:14px;font:700 34px 'Libre Caslon Text',serif}.brand svg{width:54px;height:54px}
-h1{font:400 66px/1.06 'Libre Caslon Display',serif;letter-spacing:-.01em;margin:38px 0 32px;text-wrap:balance}p{font-size:25px;color:#CDBFAA}
-.book{background:#F7F2EA;color:#2B1D16;padding:28px 30px 24px;box-shadow:10px 10px 0 #C9A227}.book h2{font:400 32px 'Libre Caslon Display',serif;padding-bottom:12px;border-bottom:2px solid #2B1D16}
-.row{display:flex;justify-content:space-between;gap:16px;font-size:23px;padding:13px 0;border-bottom:1px dashed #B8A88E;white-space:nowrap}.row b{font-weight:600;font-variant-numeric:tabular-nums}
-.total{border:0;font-size:29px;padding:18px 0 0}.total b{color:#8A6A12}
+@font-face{font-family:Bricolage;src:url(${fontUrl('bricolage-grotesque', 'bricolage-grotesque-latin-wght-normal.woff2')}) format('woff2');font-weight:200 800}
+@font-face{font-family:Figtree;src:url(${fontUrl('figtree', 'figtree-latin-wght-normal.woff2')}) format('woff2');font-weight:300 900}
+@font-face{font-family:Bricolage;src:url(${fontUrl('bricolage-grotesque', 'bricolage-grotesque-latin-ext-wght-normal.woff2')}) format('woff2');font-weight:200 800;unicode-range:U+0100-02BA,U+20A0-20C0}
+@font-face{font-family:Figtree;src:url(${fontUrl('figtree', 'figtree-latin-ext-wght-normal.woff2')}) format('woff2');font-weight:300 900;unicode-range:U+0100-02BA,U+20A0-20C0}
+*{box-sizing:border-box;margin:0}body{position:relative;width:1200px;height:630px;overflow:hidden;background:#F4FBF6;color:#1A1A1A;font-family:Figtree,sans-serif;display:grid;grid-template-columns:590px 470px;gap:40px;padding:0 50px;align-items:center}
+.blob{position:absolute;border-radius:50%}.b1{width:420px;height:420px;right:-120px;top:-140px;background:rgba(255,182,39,.28)}.b2{width:260px;height:260px;left:470px;bottom:-130px;background:rgba(255,107,94,.16)}
+.brand{display:flex;align-items:center;gap:14px;font:800 36px Bricolage,sans-serif;letter-spacing:-.02em}.brand svg{width:56px;height:56px}
+h1{font:800 64px/1.04 Bricolage,sans-serif;letter-spacing:-.03em;margin:36px 0 30px;text-wrap:balance}p{font-size:25px;color:#4A5550}
+.book{position:relative;background:#fff;border:3px solid #1A1A1A;border-radius:28px;padding:28px 30px 24px;box-shadow:0 14px 0 -3px #FFB627,0 14px 0 0 #1A1A1A}.book h2{font:800 30px Bricolage,sans-serif;letter-spacing:-.02em;padding-bottom:12px;border-bottom:2px solid #1A1A1A}
+.row{display:flex;justify-content:space-between;gap:16px;font-size:23px;padding:13px 0;border-bottom:1px solid #D5E5DB;white-space:nowrap}.row b{font-weight:600;font-variant-numeric:tabular-nums}
+.total{border:0;font-size:29px;padding:18px 0 0}.total b{font-family:Bricolage,sans-serif;font-weight:800;color:#0E8250}
 </style>
-<div><div class="brand"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13.4" fill="none" stroke="#C9A227" stroke-width="1.3"/><circle cx="16" cy="16" r="11.3" fill="none" stroke="#C9A227" stroke-width=".6"/><path d="M10.2 11.6 12.9 20.6 16 13.9 19.1 20.6 21.8 11.6" fill="none" stroke="#EFE6D8" stroke-width="2.1" stroke-miterlimit="6"/><path d="M8.7 11.6H11.7M20.3 11.6H23.3" stroke="#EFE6D8" stroke-width="1.1"/></svg>WorthWise</div>
-<h1>${c.headline}</h1><p>worthwise.marketmantra.tech</p></div>
+<span class="blob b1"></span><span class="blob b2"></span>
+<div style="position:relative"><div class="brand">${PANDA}CountPanda</div>
+<h1>${c.headline}</h1><p>countpanda.com</p></div>
 <div class="book"><h2>${c.title}</h2>${c.rows.map((r) => row(r)).join('')}${row(c.total, 'total')}</div>`
 
 const out = join(root, 'public', 'og')

@@ -3,7 +3,7 @@ import type { ComponentType } from 'react'
 export interface ArticleMeta {
   /** Its address: /articles/<slug>/. Never change it once published. */
   slug: string
-  /** For search results and link previews, WorthWise included; at most 70 characters. */
+  /** For search results and link previews, CountPanda included; at most 70 characters. */
   title: string
   /** At most 160 characters. */
   description: string

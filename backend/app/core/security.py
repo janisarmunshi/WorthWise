@@ -1,6 +1,6 @@
 """authYantra (OIDC) token verification.
 
-WorthWise is a stateless resource server: every API call carries a short-lived access token issued
+CountPanda is a stateless resource server: every API call carries a short-lived access token issued
 by authYantra. We verify the JWT signature against authYantra's published JWKS and check
 ``iss``/``aud``/``exp`` locally — no per-request call to the identity provider.
 
@@ -56,7 +56,7 @@ MAX_ORG_ROLE_LEN = 32
 
 @dataclass(frozen=True)
 class TokenClaims:
-    """The subset of OIDC claims WorthWise relies on."""
+    """The subset of OIDC claims CountPanda relies on."""
 
     subject: str  # authYantra ``sub`` - the stable identity key
     email: str | None

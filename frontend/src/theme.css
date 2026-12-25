@@ -1,64 +1,65 @@
-/* Colour themes: the Heirloom passbook palette (cocoa #2B1D16, paper #EFE6D8, gold #C9A227,
-   stamp red #B3261E). slate is the paper-to-cocoa neutral; emerald is the brand ink (cocoa-brown
-   buttons, gold accents); rose and red are stamp red. Amber and indigo keep their meaning; sky (notices, information)
-   is a muted ledger-ink blue so it sits with the warm paper and the black-and-violet dark theme.
-   Colour themes. Tailwind's slate and accent shades read these variables (see tailwind.config.js),
-   so a screen written with light-theme classes follows the theme without per-class dark: variants.
-   In the dark theme the pale tints (50-300) become deep tints and the dark text shades (700-900)
-   become light text; the middle shades (400-600: buttons, icons) keep their colour.
-   Text shades are chosen to reach WCAG AA contrast (4.5:1) on the page, card and input backgrounds. */
+/* Colour themes: the CountPanda Bamboo pop palette in light mode (page #F4FBF6, ink #1A1A1A, bamboo #19B36B,
+   mango #FFB627, coral #FF6B5E). slate is a cool green-grey neutral from the page to ink; emerald is bamboo (500 is
+   the bright fill, 600 #0E8250 the deep green that carries white text); amber is mango; rose and red run from coral
+   to a deep red that keeps losses and errors clear. Sky (notices) and indigo keep their meaning.
+   Tailwind's slate and accent shades read these variables (see tailwind.config.js), so a screen written with
+   light-theme classes follows the theme without per-class dark: variants. The dark theme (.dark) is black and violet:
+   its pale tints (50-300) become deep tints and the dark text shades (700-900) become light text; the middle shades
+   (400-600: buttons, icons) keep their colour. Text shades reach WCAG AA (4.5:1) on page, card and input backgrounds
+   (see src/__tests__/themeTokens.test.ts). */
 :root {
-  --font-heading: 'Libre Caslon Text', Georgia, 'Times New Roman', serif;
-  --c-slate-50: 247 242 234;
-  --c-slate-100: 239 230 216;
-  --c-slate-200: 224 212 194;
-  --c-slate-300: 201 186 166;
-  --c-slate-400: 112 95 82;
-  --c-slate-500: 100 82 70;
-  --c-slate-600: 86 68 56;
-  --c-slate-700: 66 50 40;
-  --c-slate-800: 52 37 29;
-  --c-slate-900: 43 29 22;
-  --c-emerald-50: 248 240 220;
-  --c-emerald-100: 241 228 194;
-  --c-emerald-200: 230 208 150;
-  --c-emerald-300: 214 184 104;
-  --c-emerald-400: 201 162 39;
-  --c-emerald-500: 150 112 30;
-  --c-emerald-600: 92 58 30;
-  --c-emerald-700: 70 44 24;
-  --c-emerald-800: 52 33 18;
-  --c-emerald-900: 36 23 13;
-  --c-amber-50: 255 251 235;
-  --c-amber-100: 254 243 199;
-  --c-amber-200: 253 230 138;
-  --c-amber-300: 252 211 77;
-  --c-amber-400: 251 191 36;
-  --c-amber-500: 245 158 11;
-  --c-amber-600: 217 119 6;
-  --c-amber-700: 180 83 9;
-  --c-amber-800: 146 64 14;
-  --c-amber-900: 120 53 15;
-  --c-rose-50: 251 236 233;
-  --c-rose-100: 247 216 211;
-  --c-rose-200: 240 186 178;
-  --c-rose-300: 226 140 128;
-  --c-rose-400: 205 80 66;
-  --c-rose-500: 190 52 40;
-  --c-rose-600: 179 38 30;
-  --c-rose-700: 150 30 24;
-  --c-rose-800: 122 26 20;
-  --c-rose-900: 98 22 17;
-  --c-red-50: 251 236 233;
-  --c-red-100: 247 216 211;
-  --c-red-200: 240 186 178;
-  --c-red-300: 226 140 128;
-  --c-red-400: 205 80 66;
-  --c-red-500: 190 52 40;
-  --c-red-600: 179 38 30;
-  --c-red-700: 150 30 24;
-  --c-red-800: 122 26 20;
-  --c-red-900: 98 22 17;
+  --font-heading: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-body: 'Figtree Variable', system-ui, sans-serif;
+  --c-slate-50: 244 251 246;
+  --c-slate-100: 230 243 235;
+  --c-slate-200: 211 228 218;
+  --c-slate-300: 181 201 190;
+  --c-slate-400: 96 111 104;
+  --c-slate-500: 82 96 89;
+  --c-slate-600: 70 84 77;
+  --c-slate-700: 52 63 58;
+  --c-slate-800: 38 46 42;
+  --c-slate-900: 26 26 26;
+  --c-emerald-50: 236 250 242;
+  --c-emerald-100: 221 245 232;
+  --c-emerald-200: 182 232 205;
+  --c-emerald-300: 120 211 163;
+  --c-emerald-400: 64 196 130;
+  --c-emerald-500: 25 179 107;
+  --c-emerald-600: 14 130 80;
+  --c-emerald-700: 11 110 67;
+  --c-emerald-800: 9 84 52;
+  --c-emerald-900: 6 58 36;
+  --c-amber-50: 255 248 230;
+  --c-amber-100: 255 240 204;
+  --c-amber-200: 255 224 153;
+  --c-amber-300: 255 205 92;
+  --c-amber-400: 255 182 39;
+  --c-amber-500: 240 158 10;
+  --c-amber-600: 196 112 0;
+  --c-amber-700: 150 85 0;
+  --c-amber-800: 122 70 0;
+  --c-amber-900: 98 56 0;
+  --c-rose-50: 255 241 239;
+  --c-rose-100: 255 225 222;
+  --c-rose-200: 255 196 190;
+  --c-rose-300: 255 150 140;
+  --c-rose-400: 255 107 94;
+  --c-rose-500: 226 72 58;
+  --c-rose-600: 192 57 43;
+  --c-rose-700: 160 44 32;
+  --c-rose-800: 128 34 25;
+  --c-rose-900: 100 27 20;
+  --c-red-50: 255 241 239;
+  --c-red-100: 255 225 222;
+  --c-red-200: 255 196 190;
+  --c-red-300: 255 150 140;
+  --c-red-400: 255 107 94;
+  --c-red-500: 226 72 58;
+  --c-red-600: 192 57 43;
+  --c-red-700: 160 44 32;
+  --c-red-800: 128 34 25;
+  --c-red-900: 100 27 20;
   --c-sky-50: 236 241 243;
   --c-sky-100: 222 232 236;
   --c-sky-200: 196 212 220;
@@ -79,8 +80,8 @@
   --c-indigo-700: 67 56 202;
   --c-indigo-800: 55 48 163;
   --c-indigo-900: 49 46 129;
-  --c-card: 255 253 249;
-  --c-gain: 70 44 24;
+  --c-card: 255 255 255;
+  --c-gain: 11 110 67;
 }
 
 .dark {
@@ -171,6 +172,8 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .dark :is(button, a):not(.landing *):is(.bg-emerald-600, .bg-emerald-700, .bg-rose-600, .bg-slate-800, .border) { border-radius: 9999px; }
 .dark :not(.landing *).rounded:is(.text-xs) { border-radius: 9999px; }
 
+/* the panda mark keeps its ears visible on the black app background */
+.dark :not(.landing *).cp-mark .cp-ear { stroke: #F4FBF6; stroke-width: 1.2; }
 /* white is also the text colour on buttons, so only the background is themed */
 .dark .bg-white { background-color: rgb(var(--c-card)); }
 .dark .shadow-lg, .dark .shadow-xl { --tw-shadow-color: rgb(0 0 0 / 0.5); }
@@ -193,33 +196,36 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .text-white.hover\:bg-amber-700:hover { background-color: rgb(146 64 14); }
 
 
-/* public landing page: its own type and a visible keyboard focus on its two backgrounds */
-.landing { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
-.landing-display { font-family: 'Libre Caslon Display', 'Libre Caslon Text', Georgia, serif; font-weight: 400; letter-spacing: -0.01em; }
+/* public landing page (Bamboo pop): Figtree text, Bricolage headings, a visible keyboard focus on light and ink backgrounds */
+.landing { font-family: var(--font-body); }
+.landing-display { font-family: var(--font-heading); font-weight: 800; letter-spacing: -0.025em; }
 .landing-figure { font-variant-numeric: tabular-nums; font-weight: 600; }
-/* the passbook page: paper with a gold offset edge, dashed ruled lines, and a rubber stamp */
-.landing-passbook { box-shadow: 6px 6px 0 #C9A227; }
-.landing-passbook-row { border-bottom: 1px dashed #B8A88E; }
-.landing-stamp { display: inline-block; border: 2px solid #B3261E; color: #B3261E; transform: rotate(-4deg); padding: 3px 9px; font-size: 0.8rem; font-weight: 700; border-radius: 2px; }
-.landing-stamp-corner { position: absolute; top: 14px; right: 14px; transform: rotate(-3deg); font-size: 0.75rem; padding: 2px 8px; }
-.landing-focus:focus-visible { outline: 3px solid #8A6A12; outline-offset: 2px; }
-.landing-focus-light:focus-visible { outline: 3px solid #C9A227; outline-offset: 2px; }
+/* the family book: a white sticker-like card with an ink outline and a mango offset edge */
+.landing-book { background: #FFFFFF; border: 2px solid #1A1A1A; border-radius: 22px; box-shadow: 0 10px 0 -2px #FFB627, 0 10px 0 0 #1A1A1A; }
+.landing-book-row { border-bottom: 1px solid #D5E5DB; }
+.landing-chip { display: inline-block; border-radius: 9999px; padding: 2px 10px; font-size: 0.75rem; font-weight: 600; }
+.landing-stamp { display: inline-block; background: #FFE1DE; color: #A8301F; transform: rotate(-2deg); padding: 3px 11px; font-size: 0.8rem; font-weight: 700; border-radius: 9999px; }
+.landing-stamp-corner { position: absolute; top: 14px; right: 14px; transform: rotate(-3deg); font-size: 0.75rem; padding: 2px 9px; }
+/* soft mango and coral blobs behind a hero; decoration only */
+.landing-blob { position: absolute; border-radius: 9999px; pointer-events: none; filter: blur(2px); }
+.landing-focus:focus-visible { outline: 3px solid #0E8250; outline-offset: 2px; }
+.landing-focus-light:focus-visible { outline: 3px solid #FFB627; outline-offset: 2px; }
 .landing-total { font-variant-numeric: tabular-nums; animation: landing-total-in 260ms ease-out; }
 @keyframes landing-total-in { from { opacity: 0.2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .landing-total { animation: none; } }
 /* the landing page stays light under the app's dark theme: undo the global dark overrides it would catch */
 .dark .landing { color-scheme: light; }
 .dark .landing .bg-white { background-color: #fff; }
-.dark .landing input, .dark .landing select, .dark .landing textarea { background-color: transparent; color: #2B1D16; }
-.dark .landing input::placeholder, .dark .landing textarea::placeholder { color: #5E4A3C; }
-.dark .landing ::selection { background: rgb(201 162 39 / 0.5); }
+.dark .landing input, .dark .landing select, .dark .landing textarea { background-color: transparent; color: #1A1A1A; }
+.dark .landing input::placeholder, .dark .landing textarea::placeholder { color: #4A5550; }
+.dark .landing ::selection { background: rgb(255 182 39 / 0.5); }
 /* controls on the cocoa hero keep their cocoa background and paper text in the dark theme too */
-.dark .landing .landing-on-cocoa { background-color: #2B1D16; color: #EFE6D8; }
+.dark .landing .landing-on-cocoa { background-color: #1A1A1A; color: #F4FBF6; }
 /* the promises as a ledger: hairline between lines, a double rule under the last, like a closed account */
-.landing-ledger { border-top: 1px solid rgb(43 29 22 / 0.15); border-bottom: 3px double #8A6A12; }
-.landing-ledger > div + div { border-top: 1px solid rgb(43 29 22 / 0.15); }
+.landing-ledger { border-top: 1px solid rgb(26 26 26 / 0.15); border-bottom: 3px double #0E8250; }
+.landing-ledger > div + div { border-top: 1px solid rgb(26 26 26 / 0.15); }
 /* the steps as one numbered line: down the left on a phone, across the top from md up */
-.landing-step::before { content: ''; position: absolute; background: rgb(138 106 18 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
+.landing-step::before { content: ''; position: absolute; background: rgb(14 130 80 / 0.45); left: 19px; top: 40px; bottom: -2rem; width: 2px; }
 .landing-step:last-child::before { display: none; }
 @media (min-width: 768px) {
   .landing-step::before { left: 40px; right: -2.5rem; top: 19px; bottom: auto; width: auto; height: 2px; }
@@ -233,15 +239,15 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .article-body ul { list-style: disc; padding-left: 1.3em; }
 .article-body ol { list-style: decimal; padding-left: 1.5em; }
 .article-body li + li { margin-top: 0.6em; }
-.article-body a { text-decoration: underline; text-decoration-color: #8A6A12; text-decoration-thickness: 2px; text-underline-offset: 3px; border-radius: 2px; }
-.article-body a:focus-visible { outline: 3px solid #8A6A12; outline-offset: 2px; }
-.article-body table { width: 100%; background: #F7F2EA; border-collapse: collapse; font-size: 1rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.article-body a { text-decoration: underline; text-decoration-color: #0E8250; text-decoration-thickness: 2px; text-underline-offset: 3px; border-radius: 2px; }
+.article-body a:focus-visible { outline: 3px solid #0E8250; outline-offset: 2px; }
+.article-body table { width: 100%; background: #FFFFFF; border-collapse: collapse; font-size: 1rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .article-body caption { text-align: left; font-weight: 600; padding-bottom: 0.6em; }
-.article-body :is(th, td) { padding: 0.65em 0.9em; text-align: right; border-bottom: 1px dashed #B8A88E; }
+.article-body :is(th, td) { padding: 0.65em 0.9em; text-align: right; border-bottom: 1px dashed #B7D3C2; }
 .article-body :is(th, td):first-child { text-align: left; }
 .article-body :is(th, td).text-cell { text-align: left; } /* a column of words, not figures */
-.article-body th { font-weight: 600; border-bottom: 2px solid #2B1D16; }
+.article-body th { font-weight: 600; border-bottom: 2px solid #1A1A1A; }
 .article-body tfoot td { font-weight: 700; border-bottom: 0; }
-.article-body tfoot tr:first-child td { border-top: 2px solid #2B1D16; }
-.article-body blockquote { background: #F7F2EA; padding: 1.1em 1.3em; }
-.article-body .article-note { font-size: 0.95rem; color: #5E4A3C; }
+.article-body tfoot tr:first-child td { border-top: 2px solid #1A1A1A; }
+.article-body blockquote { background: #FFFFFF; padding: 1.1em 1.3em; }
+.article-body .article-note { font-size: 0.95rem; color: #4A5550; }

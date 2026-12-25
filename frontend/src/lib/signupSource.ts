@@ -1,6 +1,6 @@
 /**
  * Where a visitor came from (the ?src= or utm_source of the link they first opened), kept in this
- * browser until they sign up, then sent to WorthWise once. First-party only: no ad network sees it.
+ * browser until they sign up, then sent to CountPanda once. First-party only: no ad network sees it.
  */
 const KEY = 'ww-signup-source'
 const VALID = /^[A-Za-z0-9_.-]{1,60}$/

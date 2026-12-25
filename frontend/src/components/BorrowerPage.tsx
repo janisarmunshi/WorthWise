@@ -49,7 +49,7 @@ export function BorrowerPage() {
               {view.due_on ? <>, due {fullDate(view.due_on)}</> : null}.
             </p>
             {view.stopped ? (
-              <p role="status" className="text-sm text-slate-700">Reminders stopped. {view.lender} will see this in WorthWise.</p>
+              <p role="status" className="text-sm text-slate-700">Reminders stopped. {view.lender} will see this in CountPanda.</p>
             ) : actions.stop ? (
               <div className="space-y-2">
                 <button type="button" disabled={busy} onClick={() => act(stopReminders)}
@@ -60,7 +60,7 @@ export function BorrowerPage() {
                 )}
               </div>
             ) : null}
-            <p className="text-xs text-slate-600">These reminders were sent by WorthWise for {view.lender}.</p>
+            <p className="text-xs text-slate-600">These reminders were sent by CountPanda for {view.lender}.</p>
           </div>
         )}
       </main>

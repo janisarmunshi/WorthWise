@@ -1,4 +1,4 @@
-"""Budget API scaffold for WorthWise project and household budget envelopes."""
+"""Budget API scaffold for CountPanda project and household budget envelopes."""
 
 from __future__ import annotations
 

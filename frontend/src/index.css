@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root { color-scheme: light; }
-body { @apply bg-slate-50 text-slate-800; }
+body { @apply bg-slate-50 text-slate-800; font-family: var(--font-body); }
 
 /* Touch targets: on touch screens, controls get a 44px tap area; mouse layouts stay compact. */
 @layer base {

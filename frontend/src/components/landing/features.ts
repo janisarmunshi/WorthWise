@@ -114,7 +114,7 @@ export const FEATURES: Feature[] = [
   f('dashboard', 'experience', B, 'Dashboard', 'Your money at a glance when you open the app.'),
   f('first-setup', 'experience', B, 'Guided first setup', 'A short guided setup gets you started.'),
   f('mobile-web', 'experience', B, 'Works on your phone', 'Use it in your phone\u2019s browser.'),
-  f('install', 'experience', B, 'Install on your phone', 'Add WorthWise to your home screen like an app.'),
+  f('install', 'experience', B, 'Install on your phone', 'Add CountPanda to your home screen like an app.'),
   f('dark-mode', 'experience', B, 'Dark mode', 'A darker look for the evening.'),
   f('global-search', 'experience', P, 'Search across the whole app', 'One search box for everything in the app.'),
   f('screen-help', 'experience', P, 'Help on every screen', 'Help would be there on whichever screen you are on.'),

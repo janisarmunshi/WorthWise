@@ -86,7 +86,7 @@ async def restore_backup(file: UploadFile = File(...), ctx: RequestContext = Dep
     try:
         data = json.loads(raw)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="this is not a WorthWise backup file") from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="this is not a CountPanda backup file") from exc
     try:
         counts = await restore(ctx, data)
     except RestoreError as exc:

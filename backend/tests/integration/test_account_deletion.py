@@ -1,4 +1,4 @@
-"""Deleting your own account from WorthWise, and what the erase signals from authYantra do here.
+"""Deleting your own account from CountPanda, and what the erase signals from authYantra do here.
 
 authYantra is a MockTransport. Opt-in via ``WW_TEST_DATABASE_URL`` (see conftest).
 """

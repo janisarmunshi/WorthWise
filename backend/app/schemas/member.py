@@ -1,4 +1,4 @@
-"""Members page DTOs: the authYantra roster merged with WorthWise's per-member grants."""
+"""Members page DTOs: the authYantra roster merged with CountPanda's per-member grants."""
 
 from __future__ import annotations
 
@@ -16,14 +16,14 @@ class ProjectAccessRead(BaseModel):
 
 
 class MemberRead(BaseModel):
-    """One roster entry. Identity/role come from authYantra; grants are WorthWise-local."""
+    """One roster entry. Identity/role come from authYantra; grants are CountPanda-local."""
 
     sub: str
     email: str | None
     display_name: str | None
     org_role: str | None
     is_active: bool
-    # False until the member's first WorthWise request creates their local membership row.
+    # False until the member's first CountPanda request creates their local membership row.
     has_signed_in: bool
     can_view_shadow: bool
     project_access: list[ProjectAccessRead]
@@ -45,7 +45,7 @@ class MemberAccessUpdate(BaseModel):
 
 
 class MemberInvite(BaseModel):
-    """Invite someone from WorthWise: authYantra sends the email; the access applies on their first visit."""
+    """Invite someone from CountPanda: authYantra sends the email; the access applies on their first visit."""
 
     email: str = Field(min_length=3, max_length=320)
     role: str = Field(min_length=1, max_length=50)

@@ -14,7 +14,7 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """A WorthWise user. Authentication lives entirely in authYantra; we key on ``auth_subject``."""
+    """A CountPanda user. Authentication lives entirely in authYantra; we key on ``auth_subject``."""
 
     __tablename__ = "app_user"
 
@@ -45,7 +45,7 @@ class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     enter_as_tab: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # where they came from when they signed up (the ?src= of the link), first-party only
     signup_source: Mapped[str | None] = mapped_column(String(60), nullable=True)
-    # last time they used WorthWise (stamped at most hourly); nominee inactivity is measured from it
+    # last time they used CountPanda (stamped at most hourly); nominee inactivity is measured from it
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # their personal invite code (?ref=), made on first use, and who referred them
     referral_code: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)

@@ -1,4 +1,4 @@
-"""WorthWise FastAPI application entrypoint."""
+"""CountPanda FastAPI application entrypoint."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def create_app() -> FastAPI:
         raise RuntimeError("WW_DEV_AUTH_BYPASS must be false in production")
 
     app = FastAPI(
-        title="WorthWise API",
+        title="CountPanda API",
         version="0.1.0",
         description="Multi-project personal finance management. Identity delegated to authYantra.",
         default_response_class=ORJSONResponse,

@@ -95,9 +95,9 @@ export function FamilyBusinessBooks() {
         brother-in-law starts helping at the counter.
       </p>
 
-      <h2>How to do this in WorthWise</h2>
+      <h2>How to do this in CountPanda</h2>
       <p>
-        A ruled book for each part of the business, kept in the right drawer, does the job. We make WorthWise, which is
+        A ruled book for each part of the business, kept in the right drawer, does the job. We make CountPanda, which is
         free, and there it works like this:
       </p>
       <ul>
@@ -111,7 +111,7 @@ export function FamilyBusinessBooks() {
         <li>The activity log shows who entered, corrected or voided what, and when.</li>
       </ul>
       <p>
-        WorthWise is bookkeeping, not a shop system. It does not make invoices, track stock or run payroll, and it does not
+        CountPanda is bookkeeping, not a shop system. It does not make invoices, track stock or run payroll, and it does not
         file taxes. It does not connect to banks or mobile money: you type entries in, or import a statement file.
       </p>
 

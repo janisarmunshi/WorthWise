@@ -249,7 +249,7 @@ def next_stage_on(due_on: date, today: date, sent: set[Stage]) -> date | None:
 
 def auto_footer(ln: Lending, lender_name: str) -> str:
     link = borrower_link(ln.id, ln.borrower_link_version or 0)
-    return f"\n--\nStop these reminders: {link}\nSent by WorthWise for {lender_name}"
+    return f"\n--\nStop these reminders: {link}\nSent by CountPanda for {lender_name}"
 
 
 @dataclass
@@ -486,7 +486,7 @@ async def run_lending_reminders(now: datetime | None = None) -> int:
                     await whatsapp.send_template(d.to, [d.person, fmt_money(d.owed, d.currency), fmt_date(d.due_on), d.lender.name])
                 else:
                     msg = render(d.person, d.owed, d.currency, d.due_on, d.today, d.lender.name, d.interest_rate, footer=d.footer)
-                    await mailer.deliver(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via WorthWise")
+                    await mailer.deliver(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via CountPanda")
             except Exception as exc:  # noqa: BLE001 - rendering, building or sending failed; recorded, retried today only
                 log.warning("borrower %s reminder for lending %s failed: %s", d.channel, d.lending_id, exc)
                 await _mark_failed(d, row_id, exc)

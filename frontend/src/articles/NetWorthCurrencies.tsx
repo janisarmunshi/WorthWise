@@ -108,9 +108,9 @@ export function NetWorthCurrencies() {
         write down only the pounds, that cost disappears, and the house account will never match the bank.
       </p>
 
-      <h2>How to do this in WorthWise</h2>
+      <h2>How to do this in CountPanda</h2>
       <p>
-        A spreadsheet with a rates column does all of this, if you update the rates every time. We make WorthWise, a
+        A spreadsheet with a rates column does all of this, if you update the rates every time. We make CountPanda, a
         free multi-currency net worth tracker for families, and there it works like this:
       </p>
       <ul>
@@ -133,7 +133,7 @@ export function NetWorthCurrencies() {
         </li>
       </ul>
       <p>
-        WorthWise does not connect to banks or mobile money, and it does not move money. You type entries in, or import
+        CountPanda does not connect to banks or mobile money, and it does not move money. You type entries in, or import
         a statement file.
       </p>
 

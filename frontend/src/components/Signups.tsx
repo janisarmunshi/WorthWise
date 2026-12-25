@@ -4,7 +4,7 @@ import { wwApi, type SignupRow } from '@/lib/api'
 
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–')
 
-/** Sign-up numbers for the product team: counted in WorthWise's own database, never sent anywhere. */
+/** Sign-up numbers for the product team: counted in CountPanda's own database, never sent anywhere. */
 export function Signups() {
   const [days, setDays] = useState(30)
   const q = useQuery({ queryKey: ['admin-signups', days], queryFn: () => wwApi.signupReport(days) })
@@ -16,7 +16,7 @@ export function Signups() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold">Sign-ups</h2>
-          <p className="text-xs text-slate-500">Counted in WorthWise&apos;s own database since {q.data.since}. Only platform admins see this.</p>
+          <p className="text-xs text-slate-500">Counted in CountPanda&apos;s own database since {q.data.since}. Only platform admins see this.</p>
         </div>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period"
           className="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
@@ -31,7 +31,7 @@ export function Signups() {
       <Table title="By source" first="Source (?src= of the link)" rows={q.data.by_source} />
       <Table title="By day" first="Day" rows={q.data.by_day} />
       <p className="text-xs text-slate-500">
-        Tag campaign links with a source, for example worthwise.marketmantra.tech/?src=instagram-reel1. People who
+        Tag campaign links with a source, for example countpanda.com/?src=instagram-reel1. People who
         arrive without one are counted as direct.
       </p>
     </div>

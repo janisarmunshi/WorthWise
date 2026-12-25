@@ -3,7 +3,7 @@ import { ARTICLES, articleHref } from '@/articles'
 import type { Article } from '@/articles/types'
 import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
 
-export const SITE = 'https://worthwise.marketmantra.tech'
+export const SITE = 'https://countpanda.com'
 
 const PAGES = Object.keys(AUDIENCES) as Audience[]
 const LANGUAGES: [string, Audience][] = [['x-default', 'home'], ['en-GH', 'ghana'], ['en-NG', 'nigeria'], ['en-IN', 'india']]
@@ -13,10 +13,10 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 const structuredData = () => ({
   '@context': 'https://schema.org',
   '@graph': [
-    { '@type': 'Organization', '@id': `${SITE}/#maker`, name: 'MarketMantra', brand: { '@type': 'Brand', name: 'WorthWise' } },
-    { '@type': 'WebSite', '@id': `${SITE}/#site`, name: 'WorthWise', url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': `${SITE}/#maker` } },
+    { '@type': 'Organization', '@id': `${SITE}/#maker`, name: 'MarketMantra', brand: { '@type': 'Brand', name: 'CountPanda' } },
+    { '@type': 'WebSite', '@id': `${SITE}/#site`, name: 'CountPanda', url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': `${SITE}/#maker` } },
     {
-      '@type': 'WebApplication', name: 'WorthWise', url: `${SITE}/`, description: AUDIENCES.home.description,
+      '@type': 'WebApplication', name: 'CountPanda', url: `${SITE}/`, description: AUDIENCES.home.description,
       applicationCategory: 'FinanceApplication', operatingSystem: 'Any', browserRequirements: 'Requires JavaScript',
       isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, publisher: { '@id': `${SITE}/#maker` },
     },
@@ -34,7 +34,7 @@ function basicTags(page: { title: string; description: string; url: string; imag
     `<meta name="description" content="${description}" />`,
     `<link rel="canonical" href="${url}" />`,
     `<meta property="og:type" content="${page.type}" />`,
-    '<meta property="og:site_name" content="WorthWise" />',
+    '<meta property="og:site_name" content="CountPanda" />',
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
     `<meta property="og:url" content="${url}" />`,
@@ -70,7 +70,7 @@ export function articleHead(a: Article): string {
 }
 
 export const articlesHead = (): string => basicTags({
-  title: 'Articles on family money across countries | WorthWise',
+  title: 'Articles on family money across countries | CountPanda',
   description: 'Practical articles for families who earn in one country and build in another: sending money home, keeping records together, and sharing without arguments.',
   url: `${SITE}/articles/`, image: 'home', type: 'website',
 }).join('\n    ')

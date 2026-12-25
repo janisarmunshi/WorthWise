@@ -162,7 +162,7 @@ function LoanPanel({ id, canRecord, onChanged, onError }: { id: string; canRecor
             <option value="reduce_emi">keep the end date, lower the EMI</option>
           </select>
           <button type="button" className={primary} disabled={!amt || Number(amt) <= 0 || act.isPending} onClick={() => act.mutate(() => wwApi.prepayLoan(id, { amount: amt!, on, mode }))}>Prepay</button>
-          {next && <button type="button" className="text-xs text-slate-600 hover:text-slate-900" onClick={() => act.mutate(() => wwApi.skipLoanInstallment(id, next.id))} title="Already handled outside WorthWise">Skip next installment</button>}
+          {next && <button type="button" className="text-xs text-slate-600 hover:text-slate-900" onClick={() => act.mutate(() => wwApi.skipLoanInstallment(id, next.id))} title="Already handled outside CountPanda">Skip next installment</button>}
         </div>
       )}
       <div className="max-h-80 overflow-y-auto border border-slate-100 rounded-lg">

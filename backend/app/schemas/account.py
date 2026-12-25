@@ -39,7 +39,7 @@ class AccountDetails(BaseModel):
             return None
         v = v.strip()
         if re.search(r"\d{5,}", v):
-            raise ValueError("keep only the last 4 digits, for example XXXX1234: WorthWise does not store full numbers")
+            raise ValueError("keep only the last 4 digits, for example XXXX1234: CountPanda does not store full numbers")
         return v
 
     @field_validator("ifsc")

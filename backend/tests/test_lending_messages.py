@@ -21,10 +21,10 @@ def test_render_due_soon():
 
 
 def test_render_overdue():
-    m = render("Ravi", D("2500.5"), "USD", date(2026, 12, 1), TODAY, "Asha", None, footer="Sent by WorthWise for Asha")
+    m = render("Ravi", D("2500.5"), "USD", date(2026, 12, 1), TODAY, "Asha", None, footer="Sent by CountPanda for Asha")
     lines = m.text.split("\n")
     assert lines[2] == "This is a friendly reminder that 2,500.50 USD was due on 1 Dec 2026 and is still outstanding."
-    assert lines[-2:] == ["Asha", "Sent by WorthWise for Asha"]
+    assert lines[-2:] == ["Asha", "Sent by CountPanda for Asha"]
 
 
 def test_render_without_due_date():
@@ -89,9 +89,9 @@ def test_mail_headers_carry_the_lender(monkeypatch):
     plain = _build("b@example.com", "Hi", "Body")
     assert plain["Reply-To"] is None
     assert plain["From"] == "mail@worthwise.test"
-    msg = _build("b@example.com", "Hi", "Body", reply_to="asha@example.com", from_name="Asha Rao via WorthWise")
+    msg = _build("b@example.com", "Hi", "Body", reply_to="asha@example.com", from_name="Asha Rao via CountPanda")
     assert msg["Reply-To"] == "asha@example.com"
-    assert msg["From"] == "Asha Rao via WorthWise <mail@worthwise.test>"
+    assert msg["From"] == "Asha Rao via CountPanda <mail@worthwise.test>"
     assert msg["To"] == "b@example.com" and msg["Subject"] == "Hi"
     assert msg.get_content().strip() == "Body"
 
@@ -113,7 +113,7 @@ async def test_deliver_raises_what_sending_raises(monkeypatch):
     monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
     monkeypatch.setattr(mailer, "_deliver", broken)
     with pytest.raises(OSError, match="connection refused"):
-        await mailer.deliver("b@example.com", "Hi", "Body", reply_to="a@example.com", from_name="A via WorthWise")
+        await mailer.deliver("b@example.com", "Hi", "Body", reply_to="a@example.com", from_name="A via CountPanda")
 
 
 async def test_deliver_without_a_server_only_logs(monkeypatch):

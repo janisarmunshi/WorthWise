@@ -101,9 +101,9 @@ export function NairaDollar() {
         never match its statement again.
       </p>
 
-      <h2>How to do this in WorthWise</h2>
+      <h2>How to do this in CountPanda</h2>
       <p>
-        A notebook with a rate column does all of this if you keep it up. We make WorthWise, which is free, and there it
+        A notebook with a rate column does all of this if you keep it up. We make CountPanda, which is free, and there it
         works like this:
       </p>
       <ul>
@@ -117,7 +117,7 @@ export function NairaDollar() {
         <li>The Currency gains report shows how much each dollar balance has gained or lost in naira because of the rate alone.</li>
       </ul>
       <p>
-        WorthWise does not connect to banks or mobile money, and it does not change money for you. You type entries in,
+        CountPanda does not connect to banks or mobile money, and it does not change money for you. You type entries in,
         or import a statement file. For more than two currencies, see{' '}
         <a href="/articles/one-net-worth-four-currencies/">One net worth, four currencies</a>.
       </p>

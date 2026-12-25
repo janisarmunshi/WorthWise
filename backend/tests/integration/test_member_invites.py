@@ -1,4 +1,4 @@
-"""Inviting from WorthWise with project access, and access set before someone's first visit.
+"""Inviting from CountPanda with project access, and access set before someone's first visit.
 
 authYantra is a MockTransport. Opt-in via ``WW_TEST_DATABASE_URL`` (see conftest).
 """
@@ -31,7 +31,7 @@ def _install(roster, invites):
             invites.append(body)
             return httpx.Response(200, json={"invited_email": body["email"], "invite_type": "signup"})
         if request.url.path.endswith("/role-catalogs"):
-            return httpx.Response(200, json=[{"app_id": "a", "app_name": "WorthWise", "roles": [
+            return httpx.Response(200, json=[{"app_id": "a", "app_name": "CountPanda", "roles": [
                 {"role": r, "builtin": True} for r in ("owner", "admin", "editor", "member", "viewer", "auditor")
             ] + [{"role": "accountant", "builtin": False}]}])
         return httpx.Response(200, json=roster)
@@ -62,7 +62,7 @@ async def test_invite_sends_through_authyantra_and_access_applies_on_first_visit
     assert r.status_code == 201, r.text
     assert invites == [{"email": "new@example.com", "role": "member"}]
 
-    # they register in authYantra and open WorthWise: the chosen access is already there
+    # they register in authYantra and open CountPanda: the chosen access is already there
     newcomer = signed("newsub", org_id=org, org_role="member", permissions=MEMBER)
     # the signed helper uses "<sub>@example.com" as the email
     roster.append({"user_id": "newsub", "email": "newsub@example.com", "role": "member", "is_active": True})

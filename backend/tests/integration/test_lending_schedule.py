@@ -91,10 +91,10 @@ async def test_each_stage_once_with_headers(env, mails, monkeypatch):
     assert len(mails) == 1
     m = mails[0]
     assert m["to"] == "ravi@example.com" and m["reply_to"] == owner_email
-    assert m["from_name"].endswith(" via WorthWise")
+    assert m["from_name"].endswith(" via CountPanda")
     link = lr.borrower_link(uuid.UUID(ln["id"]), 0)
-    assert f"\n--\nStop these reminders: {link}\nSent by WorthWise for " in m["body"]
-    assert m["body"].endswith(f"Sent by WorthWise for {m['from_name'].removesuffix(' via WorthWise')}")
+    assert f"\n--\nStop these reminders: {link}\nSent by CountPanda for " in m["body"]
+    assert m["body"].endswith(f"Sent by CountPanda for {m['from_name'].removesuffix(' via CountPanda')}")
     assert "is due on 20 Dec 2026" in m["body"]
 
     assert await lr.run_lending_reminders(at(before, 18)) == 0
@@ -327,7 +327,7 @@ async def test_whatsapp_when_on_and_agreed(env, mails, wa_calls, monkeypatch):
     to, params = wa_calls[0]
     assert to == "+442079460958"  # the sender strips the plus itself
     assert params[0] == "Ravi" and params[1] == "1,000.00 USD" and params[2] == "20 Dec 2026"
-    assert params[3] == mails[0]["from_name"].removesuffix(" via WorthWise") and len(params) == 4
+    assert params[3] == mails[0]["from_name"].removesuffix(" via CountPanda") and len(params) == 4
     assert _by_channel(await _rows(sys_sessions, ln["id"])) == [("email", "due", "sent"), ("whatsapp", "due", "sent")]
     assert await lr.run_lending_reminders(at(DUE, 18)) == 0  # once per stage and channel
     assert len(wa_calls) == 1 and len(mails) == 1
@@ -494,8 +494,8 @@ async def test_lender_who_left_is_replaced_by_the_first_owner(env, mails):
     first_name = (first.display_name or "").strip() or first.email
     assert await lr.run_lending_reminders(datetime(DUE.year, DUE.month, DUE.day, 10, tzinfo=UTC)) == 1  # first owner: UTC
     m = mails[0]
-    assert m["reply_to"] == first.email and m["from_name"] == f"{first_name} via WorthWise"
-    assert m["body"].endswith(f"Sent by WorthWise for {first_name}")
+    assert m["reply_to"] == first.email and m["from_name"] == f"{first_name} via CountPanda"
+    assert m["body"].endswith(f"Sent by CountPanda for {first_name}")
     got = (await client.get(f"{API}/borrower/{lr.borrower_token(uuid.UUID(ln['id']), 0)}")).json()
     assert got["lender"] == first_name
 
@@ -527,7 +527,7 @@ async def test_links_are_stripped_from_names(env, mails):
     m = mails[0]
     assert "evil" not in m["body"] and "evil" not in m["from_name"] and "evil" not in m["subject"]
     assert "\n" not in m["from_name"] and "\r" not in m["from_name"]
-    assert m["from_name"] == "Asha Bcc: someone via WorthWise"
+    assert m["from_name"] == "Asha Bcc: someone via CountPanda"
     assert m["body"].startswith("Hello Ravi now,")
 
 

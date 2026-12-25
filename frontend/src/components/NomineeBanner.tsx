@@ -40,7 +40,7 @@ export function NomineeWelcome() {
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8 space-y-4">
         <h1 className="text-xl font-bold">You have been named a nominee</h1>
         <p className="text-sm text-slate-600">
-          Someone has chosen you to be able to ask for read-only access to their WorthWise if something happens to them.
+          Someone has chosen you to be able to ask for read-only access to their CountPanda if something happens to them.
           Sign in, or create a free account with the email the invitation was sent to, to accept.
         </p>
         <div className="flex flex-wrap gap-2">

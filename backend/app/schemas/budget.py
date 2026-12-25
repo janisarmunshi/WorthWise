@@ -1,4 +1,4 @@
-"""Budget DTOs for WorthWise household/project budget envelopes."""
+"""Budget DTOs for CountPanda household/project budget envelopes."""
 
 from __future__ import annotations
 

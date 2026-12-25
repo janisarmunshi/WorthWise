@@ -1,4 +1,4 @@
-"""Instrument API scaffold for WorthWise nature-specific asset and service records."""
+"""Instrument API scaffold for CountPanda nature-specific asset and service records."""
 
 from __future__ import annotations
 

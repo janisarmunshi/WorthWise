@@ -28,14 +28,14 @@ export function GuidePanel({ guide, onClose, opener }: { guide: Guide; onClose: 
   }, [opener])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#2B1D16]/60 p-0 sm:items-center sm:p-6"
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A1A1A]/60 p-0 sm:items-center sm:p-6"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-[#F7F2EA] p-6 text-[#2B1D16] shadow-xl sm:rounded-2xl">
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-[#FFFFFF] p-6 text-[#1A1A1A] shadow-xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-4">
-          <h3 id="guide-title" className="landing-display text-2xl text-[#2B1D16]">{guide.title}</h3>
+          <h3 id="guide-title" className="landing-display text-2xl text-[#1A1A1A]">{guide.title}</h3>
           <button ref={closeRef} onClick={onClose} aria-label="Close"
-            className="landing-focus -mr-2 -mt-1 rounded-md px-3 py-1 text-2xl leading-none text-[#2B1D16] hover:bg-[#EFE6D8]">
+            className="landing-focus -mr-2 -mt-1 rounded-md px-3 py-1 text-2xl leading-none text-[#1A1A1A] hover:bg-[#F4FBF6]">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
@@ -43,12 +43,12 @@ export function GuidePanel({ guide, onClose, opener }: { guide: Guide; onClose: 
         <ol className="mt-4 space-y-2">
           {guide.steps.map((s, i) => (
             <li key={i} className="flex gap-3 leading-relaxed">
-              <span aria-hidden="true" className="landing-display mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2B1D16] text-sm text-[#EFE6D8]">{i + 1}</span>
+              <span aria-hidden="true" className="landing-display mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1A1A1A] text-sm text-[#F4FBF6]">{i + 1}</span>
               <span>{s}</span>
             </li>
           ))}
         </ol>
-        <p className="mt-5 rounded-lg bg-[#C9A227]/30 p-3 text-sm leading-relaxed text-[#2B1D16]"><strong>Good to know: </strong>{guide.tip}</p>
+        <p className="mt-5 rounded-lg bg-[#FFB627]/30 p-3 text-sm leading-relaxed text-[#1A1A1A]"><strong>Good to know: </strong>{guide.tip}</p>
       </div>
     </div>
   )

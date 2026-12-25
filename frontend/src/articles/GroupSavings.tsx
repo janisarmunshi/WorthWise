@@ -83,9 +83,9 @@ export function GroupSavings() {
         owed. Start the next round on a fresh page.
       </p>
 
-      <h2>Keeping the record in WorthWise</h2>
+      <h2>Keeping the record in CountPanda</h2>
       <p>
-        WorthWise has no special susu or ajo feature, and it does not collect or hold anyone&apos;s money. What it does well
+        CountPanda has no special susu or ajo feature, and it does not collect or hold anyone&apos;s money. What it does well
         is keep a shared record that everyone can see and nobody can quietly change. We make it, it is free, and a group can
         use it like this:
       </p>
@@ -94,7 +94,7 @@ export function GroupSavings() {
         <li>Record each payment in as an entry with the member&apos;s name, and each payout the same way.</li>
         <li>
           Invite each member by email with view-only access to that project, and one or two treasurers who can enter. Each
-          member needs their own free WorthWise sign-in. They see the group&apos;s project, not your other books.
+          member needs their own free CountPanda sign-in. They see the group&apos;s project, not your other books.
         </li>
         <li>Attach a photo of the mobile money message or the bank slip to the entry.</li>
         <li>

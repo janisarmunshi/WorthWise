@@ -180,7 +180,7 @@ describe('switchOrg ordering and robustness', () => {
     expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe(`Bearer ${tokenStore.getAccessToken()}`)
   })
 
-  it('listMyOrgs asks authYantra only for orgs connected to WorthWise', async () => {
+  it('listMyOrgs asks authYantra only for orgs connected to CountPanda', async () => {
     tokenStore.setAccessToken('acc')
     const fetchMock = vi.fn().mockResolvedValue(new Response('[]', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

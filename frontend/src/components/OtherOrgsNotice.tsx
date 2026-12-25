@@ -7,7 +7,7 @@ import { otherOrgs } from '@/lib/orgs'
 /**
  * Shown on a screen that only an empty organization produces (the set-up guide, "no projects yet").
  * Someone invited to another organization often lands here first, because the organization they
- * opened WorthWise in is the one made for them at their first sign-in.
+ * opened CountPanda in is the one made for them at their first sign-in.
  */
 export function OtherOrgsNotice() {
   const qc = useQueryClient()

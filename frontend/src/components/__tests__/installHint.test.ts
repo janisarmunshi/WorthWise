@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { hintLook } from '@/components/InstallButton'
 
 describe('iPhone install hint', () => {
-  it('uses fixed passbook colours on the public pages, never app tokens that the dark theme turns light', () => {
-    const look = Object.values(hintLook('cocoa')).join(' ')
+  it('uses fixed Bamboo pop colours on the public pages, never app tokens that the dark theme turns light', () => {
+    const look = Object.values(hintLook('public')).join(' ')
     expect(look).not.toMatch(/slate|emerald|bg-white/)
-    expect(look).toContain('bg-[#EFE6D8]')
-    expect(look).toContain('text-[#2B1D16]')
+    expect(look).toContain('bg-[#F4FBF6]')
+    expect(look).toContain('text-[#1A1A1A]')
   })
   it('follows the app theme inside the app', () => {
     expect(hintLook('app').box).toContain('bg-white')

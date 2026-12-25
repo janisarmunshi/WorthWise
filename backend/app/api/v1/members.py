@@ -1,6 +1,6 @@
-"""Members page: the authYantra org roster plus WorthWise's per-member project/shadow grants.
+"""Members page: the authYantra org roster plus CountPanda's per-member project/shadow grants.
 
-Org membership and roles are owned by authYantra (managed via ``manage_url``). WorthWise stores only
+Org membership and roles are owned by authYantra (managed via ``manage_url``). CountPanda stores only
 which projects a member may access (``member_project_access``) and whether they see shadow amounts
 (``household_member.can_view_shadow`` plus a per-project override).
 """
@@ -124,7 +124,7 @@ async def _check_projects(ctx: RequestContext, grants: list[ProjectAccessInput])
 async def _save_pending(
     ctx: RequestContext, email: str, grants: list[ProjectAccessInput] | None, can_view_shadow: bool | None
 ) -> MemberInviteAccess:
-    """Merge access for someone who has not opened WorthWise yet into their stored row."""
+    """Merge access for someone who has not opened CountPanda yet into their stored row."""
     row = (
         await ctx.db.execute(
             select(MemberInviteAccess).where(
@@ -164,7 +164,7 @@ async def member_roles(
     ctx: RequestContext = Depends(require_permission("member.manage")),
     ay: AuthYantraClient = Depends(get_authyantra_client),
 ) -> list[RoleChoice]:
-    """Roles an invite can give: this org's WorthWise role catalog in authYantra (never owner)."""
+    """Roles an invite can give: this org's CountPanda role catalog in authYantra (never owner)."""
     try:
         catalogs = await role_catalogs(ay, ctx.org_id, bearer)
     except (AuthYantraError, AuthYantraRefused, AuthYantraUnavailable) as exc:
@@ -266,7 +266,7 @@ async def update_member_access(
         )
     found = await _local_members(ctx, sub)
     if not found:
-        # not opened WorthWise yet: keep the access for their first visit (authYantra says who they are)
+        # not opened CountPanda yet: keep the access for their first visit (authYantra says who they are)
         try:
             roster = await ay.list_org_members(ctx.org_id, bearer)
         except (AuthYantraError, AuthYantraUnavailable) as exc:

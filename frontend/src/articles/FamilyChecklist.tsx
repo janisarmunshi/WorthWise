@@ -91,9 +91,9 @@ export function FamilyChecklist() {
         <li><strong>Treating the list as a will.</strong> It shows what exists. Who inherits it is a separate question, decided by a will and the law where you live.</li>
       </ul>
 
-      <h2>How to do this in WorthWise</h2>
+      <h2>How to do this in CountPanda</h2>
       <p>
-        A notebook or a spreadsheet works, if someone knows where it is. We make WorthWise, which is free, and the list
+        A notebook or a spreadsheet works, if someone knows where it is. We make CountPanda, which is free, and the list
         can live there instead:
       </p>
       <ul>
@@ -108,7 +108,7 @@ export function FamilyChecklist() {
         <li>You can also let the request start by itself if you stop signing in for a time you choose. Signing in cancels it.</li>
       </ul>
       <p>
-        A WorthWise nominee is not a bank nomination and not a will. It hands over sight of your books, not the money
+        A CountPanda nominee is not a bank nomination and not a will. It hands over sight of your books, not the money
         in them. Keep the nominees at your banks, insurers and funds up to date as well.
       </p>
 

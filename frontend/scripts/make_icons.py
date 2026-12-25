@@ -1,4 +1,4 @@
-"""Renders the passbook mark into the site's icon set.
+"""Renders the CountPanda panda mark into the site's icon set.
 
 Run from frontend/:  uv run --with resvg-py --with pillow python scripts/make_icons.py
 favicon.svg is the round mark (transparent corners); icon-square.svg is the full-bleed
