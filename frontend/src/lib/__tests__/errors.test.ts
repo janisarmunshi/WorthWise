@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorText } from '@/lib/errors'
+import { LOCKED_ENTRY, errorText } from '@/lib/errors'
 
 const fail = (detail: unknown) => ({ response: { data: { detail } } })
 
@@ -21,5 +21,14 @@ describe('errorText', () => {
   it('falls back to JSON for a list without messages, and to the fallback otherwise', () => {
     expect(errorText(fail([{ code: 1 }]), 'x')).toBe('[{"code":1}]')
     expect(errorText(new Error('network'), 'That did not work.')).toBe('That did not work.')
+  })
+})
+
+describe('locked entries', () => {
+  it('explains the refusal and tells it apart from the lock date, without naming hidden amounts', () => {
+    const text = errorText({ response: { data: { detail: 'locked entries' } } }, 'x')
+    expect(text).toBe(LOCKED_ENTRY)
+    expect(text).toContain('not the books\' lock date')
+    expect(text.toLowerCase()).not.toMatch(/hidden|amount|secondary/)
   })
 })

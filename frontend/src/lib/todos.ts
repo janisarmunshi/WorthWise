@@ -120,3 +120,10 @@ export function askedToChoose(err: unknown): boolean {
   const r = (err as { response?: { status?: number; data?: { detail?: unknown } } })?.response
   return r?.status === 409 && r.data?.detail === 'choose whether to move or delete its to-dos'
 }
+
+/** The folder quick add saves to: the one picked, the page's, the default, else the first one, and
+ * only ever a folder the person can add to now (a remembered default may have lost that). */
+export function quickAddTarget(o: { chosen: string | null; page: string | null | undefined; defaultId: string | null | undefined; addable: string[] }): string {
+  const ok = (id: string | null | undefined): id is string => !!id && o.addable.includes(id)
+  return [o.chosen, o.page, o.defaultId].find(ok) ?? o.addable[0] ?? ''
+}

@@ -420,3 +420,20 @@ async def test_todo_for_someone_who_lost_access_goes_to_everyone(env, mails):
     await run_reminders(MORNING)
     assert "Renew the FD" in _body(mails, subs["own"]) and "Renew the FD" in _body(mails, subs["adm"])
     assert "Renew the FD" not in _body(mails, subs["mem"])
+
+
+async def test_a_deleted_projects_folder_is_emailed_to_its_maker_only(env, mails):
+    """A shared folder whose project was deleted counts as Only me: its maker still hears, labelled so."""
+    client, sysdb, _ = env
+    subs, h, _ids, home = await _todo_world(client)
+    fam = await _shared(client, h["mem"], home)
+    await _add(client, h["mem"], "Fix the gate", fam)
+    async with sysdb() as s:
+        await s.execute(text("UPDATE project SET deleted_at = now() WHERE id = :p"), {"p": home})
+        await s.commit()
+    await run_reminders(MORNING)
+    mine = _body(mails, subs["mem"])
+    assert "To-do: Fix the gate (Only me)" in mine
+    assert "Home" not in mine.split("Open WorthWise")[0]
+    for who in ("own", "adm"):
+        assert "Fix the gate" not in _body(mails, who)

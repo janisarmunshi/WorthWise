@@ -5,7 +5,7 @@ import { wwApi } from '@/lib/api'
 import { useOrgKey } from '@/lib/store'
 import { localToday } from '@/lib/dates'
 import { errorText } from '@/lib/errors'
-import { EMPTY_TITLE, chipRemoved, dueLabel, folderBadge, parseQuickAdd } from '@/lib/todos'
+import { EMPTY_TITLE, chipRemoved, dueLabel, folderBadge, parseQuickAdd, quickAddTarget } from '@/lib/todos'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
 
@@ -32,8 +32,8 @@ export function QuickAddLine({ folderId, autoFocus, onClose }: { folderId?: stri
   useEffect(() => { if (autoFocus) input.current?.focus() }, [autoFocus])
   useEffect(() => { setChosen(null) }, [folderId])
 
-  const pageFolder = folderId && addable.some((f) => f.id === folderId) ? folderId : null
-  const target = chosen ?? pageFolder ?? dflt.data?.folder_id ?? addable[0]?.id ?? ''
+  const target = quickAddTarget({ chosen, page: folderId, defaultId: dflt.data?.folder_id, addable: addable.map((f) => f.id) })
+  const loading = !folders.isSuccess
   const parsed = parseQuickAdd(text, today)
   const useDate = parsed.due_on !== null && !chipOff
   const title = useDate ? parsed.title : chipRemoved(text)
@@ -50,6 +50,7 @@ export function QuickAddLine({ folderId, autoFocus, onClose }: { folderId?: stri
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(null), 3000); return () => clearTimeout(id) }, [note])
 
   const submit = () => {
+    if (loading) return
     if (!title) { setNote(EMPTY_TITLE); return }
     add.mutate()
   }
@@ -78,10 +79,11 @@ export function QuickAddLine({ folderId, autoFocus, onClose }: { folderId?: stri
             <button type="button" className="icon-btn -my-1" aria-label="Remove the date" onClick={() => setChipOff(true)}><X className="h-3 w-3" /></button>
           </span>
         )}
-        <select value={target} onChange={(e) => setChosen(e.target.value)} aria-label="Folder" className={`${field} max-w-[12rem]`}>
+        <select value={target} onChange={(e) => setChosen(e.target.value)} aria-label="Folder" disabled={loading} className={`${field} max-w-[12rem]`}>
+          {loading && <option value="">Loading folders…</option>}
           {addable.map((f) => <option key={f.id} value={f.id}>{f.name} · {folderBadge(f)}</option>)}
         </select>
-        <button type="button" onClick={submit} disabled={add.isPending} className="px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg">Add</button>
+        <button type="button" onClick={submit} disabled={add.isPending || loading} className="px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg">Add</button>
       </div>
       <p className="text-xs text-slate-500 min-h-[1rem]" role="status">{note ?? ''}</p>
     </div>
