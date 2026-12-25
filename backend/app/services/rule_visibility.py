@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from app.services.account_visibility import hidden_account_ids, hidden_payee_names
+from app.services.rules import SUBJECT_MAX, safe_pattern
 
 if TYPE_CHECKING:
     from app.api.deps import RequestContext
@@ -37,11 +38,16 @@ def _ids(value: Any) -> set[uuid.UUID]:
 
 def _text_hits(op: str, value: Any, names: list[str]) -> bool:
     if op == "regex":
+        # A broken pattern matches nothing. A risky one is never run here: it counts as a hit,
+        # so the rule stays hidden rather than letting a member's pattern tie up the server.
         try:
-            pattern = re.compile(str(value), re.IGNORECASE)
+            re.compile(str(value))
         except re.error:
             return False
-        return any(pattern.search(n) for n in names)
+        if safe_pattern(value) is None:
+            return True
+        pattern = re.compile(str(value), re.IGNORECASE)
+        return any(pattern.search(n[:SUBJECT_MAX]) for n in names)
     for v in _values(value):
         if not isinstance(v, str) or not v.strip():
             continue
