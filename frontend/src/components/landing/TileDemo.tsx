@@ -8,7 +8,7 @@ const rupees = (n: number) => `₹${inr.format(n)}`
 const LOAN = { principal: 2350000, rate: 8.5, emi: 25000, prepay: 200000 }
 const BUDGET = 20000
 const BUDGET_WORDS = { under: 'Under budget', near: 'Near the limit', over: 'Over budget' }
-const BUDGET_COLOUR = { under: 'text-[#3F5A2A]', near: 'text-[#6B4F10]', over: 'text-[#B3261E]' }
+const BUDGET_COLOUR = { under: 'text-[#0B6E43]', near: 'text-[#7A4F00]', over: 'text-[#C0392B]' }
 const IMPORTS = {
   CSV: '12/03/2026,Grocer,-1240.00 parsed as 12 Mar, Grocer, ₹1,240',
   OFX: '<STMTTRN> 20260312 -1240.00 Grocer parsed as 12 Mar, Grocer, ₹1,240',
@@ -19,16 +19,16 @@ const SAMPLE_ENTRIES = [
   { what: 'Rent, advance top-up', amount: 7000 },
 ]
 
-const box = 'mt-3 rounded-lg bg-[#EFE6D8] p-3 text-sm'
+const box = 'mt-3 rounded-lg bg-[#F4FBF6] p-3 text-sm'
 const chip = (on: boolean) =>
-  `landing-focus rounded-full border border-[#2B1D16] px-3 py-1 text-xs ${on ? 'bg-[#2B1D16] text-[#EFE6D8]' : 'text-[#2B1D16] hover:bg-[#2B1D16]/10'}`
+  `landing-focus rounded-full border border-[#1A1A1A] px-3 py-1 text-xs ${on ? 'bg-[#1A1A1A] text-[#F4FBF6]' : 'text-[#1A1A1A] hover:bg-[#1A1A1A]/10'}`
 
 function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
-      className="landing-focus flex items-center gap-2 rounded text-left text-sm text-[#2B1D16]">
-      <span aria-hidden="true" className={`flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors motion-reduce:transition-none ${on ? 'bg-[#2B1D16]' : 'bg-[#2B1D16]/30'}`}>
-        <span className={`h-4 w-4 rounded-full bg-[#F7F2EA] transition-transform motion-reduce:transition-none ${on ? 'translate-x-4' : ''}`} />
+      className="landing-focus flex items-center gap-2 rounded text-left text-sm text-[#1A1A1A]">
+      <span aria-hidden="true" className={`flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors motion-reduce:transition-none ${on ? 'bg-[#1A1A1A]' : 'bg-[#1A1A1A]/30'}`}>
+        <span className={`h-4 w-4 rounded-full bg-[#FFFFFF] transition-transform motion-reduce:transition-none ${on ? 'translate-x-4' : ''}`} />
       </span>
       {label}
     </button>
@@ -69,9 +69,9 @@ function Budget() {
   const state = budgetState(spent, BUDGET)
   return (
     <div className={box}>
-      <label htmlFor="demo-budget" className="block text-xs font-semibold uppercase tracking-wide text-[#5E4A3C]">Spent this month</label>
+      <label htmlFor="demo-budget" className="block text-xs font-semibold uppercase tracking-wide text-[#4A5550]">Spent this month</label>
       <input id="demo-budget" type="range" min={0} max={25000} step={500} value={spent}
-        onChange={(e) => setSpent(Number(e.target.value))} className="landing-focus mt-1 w-full accent-[#2B1D16]" />
+        onChange={(e) => setSpent(Number(e.target.value))} className="landing-focus mt-1 w-full accent-[#1A1A1A]" />
       <Live>
         <p>{rupees(spent)} of {rupees(BUDGET)}: <span key={state} className={`landing-total font-semibold ${BUDGET_COLOUR[state]}`}>{BUDGET_WORDS[state]}</span></p>
       </Live>
@@ -86,12 +86,12 @@ function Investment() {
   const gain = `${sign}${rupees(Math.abs(g.amount))} (${sign}${Math.abs(g.pct).toFixed(0)}%)`
   return (
     <div className={box}>
-      <div className="flex justify-between text-xs font-semibold uppercase tracking-wide text-[#5E4A3C]">
+      <div className="flex justify-between text-xs font-semibold uppercase tracking-wide text-[#4A5550]">
         <label htmlFor="demo-price">Price now</label><span className="tabular-nums" aria-hidden="true">{rupees(now)}</span>
       </div>
       <input id="demo-price" type="range" min={80} max={160} step={1} value={now} aria-valuetext={rupees(now)}
-        onChange={(e) => setNow(Number(e.target.value))} className="landing-focus mt-1 w-full accent-[#2B1D16]" />
-      <p className="mt-1 text-xs text-[#5E4A3C]">100 units bought at ₹100</p>
+        onChange={(e) => setNow(Number(e.target.value))} className="landing-focus mt-1 w-full accent-[#1A1A1A]" />
+      <p className="mt-1 text-xs text-[#4A5550]">100 units bought at ₹100</p>
       <Live>
         <p key={Math.sign(g.amount)} className="landing-total">Gain: {gain}</p>
       </Live>
@@ -119,7 +119,7 @@ function Vault() {
     <div className={box}>
       <p>Card number: <span className="font-mono tabular-nums">{shown ? '4111 2222 3333 4444' : '•••• •••• •••• 4444'}</span></p>
       <button type="button" aria-pressed={shown} onClick={() => setShown(!shown)}
-        className="landing-focus mt-2 rounded border border-[#2B1D16] px-3 py-1 text-xs text-[#2B1D16] hover:bg-[#2B1D16]/10">{shown ? 'Hide' : 'Reveal'}</button>
+        className="landing-focus mt-2 rounded border border-[#1A1A1A] px-3 py-1 text-xs text-[#1A1A1A] hover:bg-[#1A1A1A]/10">{shown ? 'Hide' : 'Reveal'}</button>
       <Live>{shown && <p className="landing-total">Reveal logged: you, just now</p>}</Live>
     </div>
   )
@@ -132,7 +132,7 @@ function Drill() {
     <div className={box}>
       <p>Housing, March:{' '}
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-          className="landing-focus rounded font-semibold tabular-nums text-[#2B1D16] underline">{rupees(total)}</button>
+          className="landing-focus rounded font-semibold tabular-nums text-[#1A1A1A] underline">{rupees(total)}</button>
       </p>
       <Live>
         {open && (
@@ -150,8 +150,8 @@ function Drill() {
 function Reminder() {
   return (
     <div className={box}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-[#5E4A3C]">Sample email</p>
-      <p className="mt-1 font-medium text-[#2B1D16]">Subject: A gentle reminder from Asha</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#4A5550]">Sample email</p>
+      <p className="mt-1 font-medium text-[#1A1A1A]">Subject: A gentle reminder from Asha</p>
       <p className="mt-1">Hi Ravi, a small reminder that {rupees(15000)} from February is still open. Whenever you can. Thank you.</p>
     </div>
   )

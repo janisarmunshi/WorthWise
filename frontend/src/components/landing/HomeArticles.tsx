@@ -18,17 +18,17 @@ export function HomeArticles({ countryPath }: { countryPath: string }) {
     <section>
       <div className="mx-auto max-w-6xl px-5 pb-20 pt-2 md:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 className="landing-display max-w-2xl text-3xl text-[#2B1D16] md:text-4xl">Guides for keeping family money in order</h2>
-          <a href="/articles/" className="landing-focus rounded font-medium text-[#2B1D16] underline">All articles</a>
+          <h2 className="landing-display max-w-2xl text-3xl text-[#1A1A1A] md:text-4xl">Guides for keeping family money in order</h2>
+          <a href="/articles/" className="landing-focus rounded font-medium text-[#1A1A1A] underline">All articles</a>
         </div>
-        <ul className="mt-10 grid gap-x-10 border-b border-[#2B1D16]/15 md:grid-cols-3">
+        <ul className="mt-10 grid gap-x-10 border-b border-[#1A1A1A]/15 md:grid-cols-3">
           {picked.map((a) => (
-            <li key={a.slug} className="border-t border-[#2B1D16]/15 py-5">
-              <h3 className="text-lg font-semibold leading-snug text-[#2B1D16]">
+            <li key={a.slug} className="border-t border-[#1A1A1A]/15 py-5">
+              <h3 className="text-lg font-semibold leading-snug text-[#1A1A1A]">
                 <a href={articleHref(a.slug)} className="landing-focus rounded hover:underline">{a.heading}</a>
               </h3>
               <p className="mt-2 max-w-prose leading-relaxed">{a.summary}</p>
-              <p className="mt-2 text-sm text-[#5E4A3C]">{a.minutes} min read</p>
+              <p className="mt-2 text-sm text-[#4A5550]">{a.minutes} min read</p>
             </li>
           ))}
         </ul>
