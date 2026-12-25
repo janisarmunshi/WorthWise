@@ -92,7 +92,9 @@ async def _pref(ctx: RequestContext) -> TodoPref | None:
 
 
 async def default_folder(ctx: RequestContext) -> TodoFolder:
-    """The caller's default folder; when they can no longer add to it, their own Only me "My to-dos"."""
+    """The caller's default folder; while they can't add to it, their own Only me "My to-dos".
+
+    Their choice is kept, so the default comes back when their access does."""
     acc.refuse_nominee(ctx)
     acc.refuse_acting(ctx)
     live = await acc.live_project_ids(ctx.db, ctx.household_id)
@@ -125,12 +127,14 @@ async def default_folder(ctx: RequestContext) -> TodoFolder:
                 select(TodoFolder).where(TodoFolder.household_id == ctx.household_id, TodoFolder.created_by == ctx.user.id, TodoFolder.name == name)
             )
         ).scalar_one()
-    await ctx.db.execute(
-        pg_insert(TodoPref).values(id=uuid.uuid4(), household_id=ctx.household_id, user_id=ctx.user.id, folder_id=chosen.id)
-        .on_conflict_do_update(index_elements=["household_id", "user_id"], set_={"folder_id": chosen.id})
-    )
-    if pref is not None:
-        await ctx.db.refresh(pref)
+    if pref is None or pref.folder_id is None:
+        # no choice yet, or the chosen folder was deleted: this becomes the choice
+        await ctx.db.execute(
+            pg_insert(TodoPref).values(id=uuid.uuid4(), household_id=ctx.household_id, user_id=ctx.user.id, folder_id=chosen.id)
+            .on_conflict_do_update(index_elements=["household_id", "user_id"], set_={"folder_id": chosen.id})
+        )
+        if pref is not None:
+            await ctx.db.refresh(pref)
     return chosen
 
 
@@ -144,8 +148,8 @@ async def _folder_out(ctx: RequestContext, folders: list[TodoFolder], live: set[
             )
         ).all()
     )
-    pref = await _pref(ctx)
-    default_id = pref.folder_id if pref else None
+    # the default in use: the chosen one, or "My to-dos" while the chosen one can't take new to-dos
+    default_id = None if ctx.acting_as or ctx.nominee or ctx.member is None else (await default_folder(ctx)).id
     out = []
     for f in sorted(folders, key=lambda x: (x.created_by != ctx.user.id, x.name.lower())):
         shared = not acc.is_only_me(f, live)
@@ -239,8 +243,7 @@ async def delete_folder(
     ctx: RequestContext = Depends(get_context),
 ) -> Response:
     f = await acc.folder_for_manage(ctx, folder_id)
-    pref = await _pref(ctx)
-    if pref is not None and pref.folder_id == f.id:
+    if f.id == (await default_folder(ctx)).id:
         raise HTTPException(status.HTTP_409_CONFLICT, "this is your default folder; choose another default first")
     # anyone else whose default this was falls back to their own "My to-dos" (the link is cleared on delete)
     todos = (await ctx.db.execute(select(Todo).where(Todo.folder_id == f.id))).scalars().all()

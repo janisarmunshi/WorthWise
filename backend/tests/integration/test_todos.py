@@ -247,6 +247,21 @@ async def test_default_falls_back_when_access_drops(env):
     assert added["folder_id"] == d
 
 
+async def test_the_default_comes_back_when_access_returns(env):
+    client, _, _ = env
+    w = await _world(client)
+    fam = await _folder(client, w.ed, "Home jobs", w.home)
+    assert (await client.put(f"{API}/me/todo-default", json={"folder_id": fam}, headers=w.ed)).status_code == 200
+    await _grant(client, w, "ed", w.home, "viewer")
+    assert (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"] != fam
+    folders = (await client.get(f"{API}/todo-folders", headers=w.ed)).json()
+    assert [f["name"] for f in folders if f["is_default"]] == ["My to-dos"]
+    await _grant(client, w, "ed", w.home, "editor")
+    assert (await client.get(f"{API}/me/todo-default", headers=w.ed)).json()["folder_id"] == fam
+    folders = (await client.get(f"{API}/todo-folders", headers=w.ed)).json()
+    assert [f["id"] for f in folders if f["is_default"]] == [fam]
+
+
 async def test_delete_folder_asks_what_to_do_with_tasks(env):
     client, _, _ = env
     w = await _world(client)

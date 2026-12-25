@@ -484,3 +484,20 @@ async def test_permissions_are_saved_on_each_visit_when_they_change(env, mails):
     assert sorted(saved) == ["report.view", "transaction.create"]
     await run_reminders(MORNING)
     assert "Money lent to Homer" in _mine(mails, sub)[0][2]
+
+
+async def test_a_deleted_projects_folder_is_emailed_to_its_maker_only(env, mails):
+    """A shared folder whose project was deleted counts as Only me: its maker still hears, labelled so."""
+    client, sysdb, _ = env
+    subs, h, _ids, home = await _todo_world(client)
+    fam = await _shared(client, h["mem"], home)
+    await _add(client, h["mem"], "Fix the gate", fam)
+    async with sysdb() as s:
+        await s.execute(text("UPDATE project SET deleted_at = now() WHERE id = :p"), {"p": home})
+        await s.commit()
+    await run_reminders(MORNING)
+    mine = _body(mails, subs["mem"])
+    assert "To-do: Fix the gate (Only me)" in mine
+    assert "Home" not in mine.split("Open WorthWise")[0]
+    for who in ("own", "adm"):
+        assert "Fix the gate" not in _body(mails, who)

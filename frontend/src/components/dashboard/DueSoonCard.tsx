@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { wwApi } from '@/lib/api'
 import { useOrgKey } from '@/lib/store'
 import { goToTab } from '@/lib/nav'
-import { TodoRow } from '@/components/Todos'
+import { TodoRow } from '@/components/TodoRow'
 
 const DASH_LIMIT = 5
 

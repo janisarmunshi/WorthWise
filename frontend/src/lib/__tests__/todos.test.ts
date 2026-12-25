@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { askedToChoose, chipRemoved, dueLabel, folderBadge, parseQuickAdd, shareMessage, shareChoices, sortOpen } from '@/lib/todos'
+import { askedToChoose, chipRemoved, dueLabel, folderBadge, parseQuickAdd, shareMessage, shareChoices, sortOpen, quickAddTarget } from '@/lib/todos'
 import type { Todo, TodoFolder } from '@/lib/api'
 
 describe('parseQuickAdd', () => {
@@ -87,5 +87,19 @@ describe('askedToChoose', () => {
     expect(askedToChoose({ response: { status: 409, data: { detail: 'choose whether to move or delete its to-dos' } } })).toBe(true)
     expect(askedToChoose({ response: { status: 409, data: { detail: 'this is your default folder; choose another default first' } } })).toBe(false)
     expect(askedToChoose(new Error('network'))).toBe(false)
+  })
+})
+
+describe('quickAddTarget', () => {
+  const addable = ['a', 'b']
+  it('uses the choice, then the page folder, then the default, then the first', () => {
+    expect(quickAddTarget({ chosen: 'b', page: 'a', defaultId: 'a', addable })).toBe('b')
+    expect(quickAddTarget({ chosen: null, page: 'b', defaultId: 'a', addable })).toBe('b')
+    expect(quickAddTarget({ chosen: null, page: null, defaultId: 'b', addable })).toBe('b')
+    expect(quickAddTarget({ chosen: null, page: null, defaultId: undefined, addable })).toBe('a')
+  })
+  it('never aims at a folder you can no longer add to', () => {
+    expect(quickAddTarget({ chosen: null, page: 'x', defaultId: 'gone', addable })).toBe('a')
+    expect(quickAddTarget({ chosen: 'x', page: null, defaultId: null, addable: [] })).toBe('')
   })
 })
