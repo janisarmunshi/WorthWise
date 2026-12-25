@@ -74,9 +74,9 @@ export function Members() {
                     {!m.has_signed_in && (
                       <span
                         className="inline-block mt-0.5 text-xs bg-amber-100 text-amber-800 rounded px-1.5 py-0.5"
-                        title="The access you set here applies when they first open WorthWise in this organization."
+                        title="The access you set here applies when they first open CountPanda in this organization."
                       >
-                        has not opened WorthWise yet: access applies on their first visit
+                        has not opened CountPanda yet: access applies on their first visit
                       </span>
                     )}
                   </td>
@@ -171,7 +171,7 @@ function InviteForm({ projects, onSent }: { projects: { id: string; name: string
       project_access: Object.entries(levels).filter(([, l]) => l !== 'none').map(([project_id, access_level]) => ({ project_id, access_level })),
     }),
     onSuccess: (r) => {
-      setMessage({ ok: true, text: `Invitation sent to ${r.invited_email}. The access below applies when they first open WorthWise.`, share: inviteText('member', r.invited_email, window.location.origin) })
+      setMessage({ ok: true, text: `Invitation sent to ${r.invited_email}. The access below applies when they first open CountPanda.`, share: inviteText('member', r.invited_email, window.location.origin) })
       setEmail(''); setLevels({}); setFull(false)
       onSent()
     },

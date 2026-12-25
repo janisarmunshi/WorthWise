@@ -590,7 +590,7 @@ def require_fresh_sign_in(ctx: RequestContext) -> None:
 
 
 async def _stamp_last_seen(session: AsyncSession, user: AppUser) -> None:
-    """Note that this person used WorthWise, at most once an hour (nominee inactivity reads it)."""
+    """Note that this person used CountPanda, at most once an hour (nominee inactivity reads it)."""
     from datetime import datetime, timedelta
 
     now = datetime.now(UTC)

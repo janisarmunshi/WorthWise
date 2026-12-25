@@ -415,7 +415,7 @@ async def add_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate, 
     if terms.balance_today is not None and terms.balance_today < book:
         raise _422(f"the bank's balance is less than the {money(book)} recorded for this deposit; check its entries first")
     if terms.balance_today is not None and terms.balance_today > book:
-        # interest the bank added before WorthWise knew the terms, booked as if confirmed today
+        # interest the bank added before CountPanda knew the terms, booked as if confirmed today
         earned = terms.balance_today - book
         txn = await _interest_entry(ctx, h, today, earned, Decimal(0), h.account_id)
         await _trade(ctx, h, today, INTEREST, earned, txn)

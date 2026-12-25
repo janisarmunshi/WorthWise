@@ -1,6 +1,6 @@
 """Just-in-time provisioning and household bootstrap.
 
-On first login WorthWise maps the authYantra ``sub`` to a local ``app_user`` row (creating it if
+On first login CountPanda maps the authYantra ``sub`` to a local ``app_user`` row (creating it if
 absent). Creating a household (bound to one authYantra organization) seeds its data key,
 currencies, the owner's membership and the standard chart of accounts. Roles and permissions are
 not stored here: they come from the access token.

@@ -3,13 +3,13 @@
 
 export function inviteText(kind: 'member' | 'nominee', email: string, origin: string): string {
   return kind === 'nominee'
-    ? `I've added you as my nominee on WorthWise. Look for the email sent to ${email}, then sign in at ${origin}.`
-    : `I've added you to our family books on WorthWise. Look for the invite email sent to ${email}, then sign in at ${origin}.`
+    ? `I've added you as my nominee on CountPanda. Look for the email sent to ${email}, then sign in at ${origin}.`
+    : `I've added you to our family books on CountPanda. Look for the invite email sent to ${email}, then sign in at ${origin}.`
 }
 
 /** Your own referral link is made to be shared. */
 export function referralText(link: string): string {
-  return `I keep our family money on WorthWise: every currency in one total, free. Join me here: ${link}`
+  return `I keep our family money on CountPanda: every currency in one total, free. Join me here: ${link}`
 }
 
 export function whatsappUrl(text: string): string {

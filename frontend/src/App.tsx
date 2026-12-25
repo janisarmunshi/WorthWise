@@ -159,7 +159,7 @@ export default function App() {
       // Zustand's `persist` hydrates from localStorage synchronously before React
       // renders, so `useSession.getState()` here already reflects any prior session.
       // Arriving from an invitation (?signin=1): the person who just joined must be the one signed in,
-      // even when someone else used WorthWise in this browser. Drop that session; the sign-in page
+      // even when someone else used CountPanda in this browser. Drop that session; the sign-in page
       // then starts sign-in for whoever is signed in to authYantra.
       if (wantsAutoSignIn(window.location.search)) {
         tokenStore.clear()

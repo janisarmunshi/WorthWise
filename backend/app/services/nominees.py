@@ -56,7 +56,7 @@ async def household_info(household_id: uuid.UUID) -> tuple[str, uuid.UUID | None
     """The organization's name and authYantra id (read on the system connection: nominees are not members)."""
     async with core_db.system_session() as s:
         row = (await s.execute(select(Household.name, Household.auth_org_id).where(Household.id == household_id))).first()
-    return (row[0] or "a WorthWise organization", row[1]) if row else ("a WorthWise organization", None)
+    return (row[0] or "a CountPanda organization", row[1]) if row else ("a CountPanda organization", None)
 
 
 async def household_name(household_id: uuid.UUID) -> str:
@@ -116,12 +116,12 @@ def mail_nomination(
     email: str, org: str, owner: str, raw: str, wait_days: int, scope: str, away_days: int | None = None
 ) -> None:
     away = (
-        f"{owner} chose to have you told only if WorthWise did not see them for {away_days} days. "
+        f"{owner} chose to have you told only if CountPanda did not see them for {away_days} days. "
         "That time has passed, so we are telling you now.\n\n"
         if away_days else ""
     )
-    mailer.send(email, f"You have been named a nominee for {org} on WorthWise", (
-        f"{owner} has named you their nominee for {scope} of {org} on WorthWise.\n\n"
+    mailer.send(email, f"You have been named a nominee for {org} on CountPanda", (
+        f"{owner} has named you their nominee for {scope} of {org} on CountPanda.\n\n"
         f"{away}"
         f"If something happens to them, you can ask for read-only access to {scope}, "
         "including the vault items there. "
@@ -134,35 +134,35 @@ def mail_nomination(
 
 def mail_request_to_owner(email: str, org: str, nominee: str, opens_at: datetime, by: str, scope: str) -> None:
     why = (f"{nominee} has asked for access" if by == "request"
-           else "WorthWise has not seen you for a while, so your nominee's access will open")
+           else "CountPanda has not seen you for a while, so your nominee's access will open")
     mailer.send(email, f"Nominee access to {org} opens on {opens_at:%d %b %Y}", (
         f"{why} to {org}.\n\n"
         f"Unless you refuse, {nominee} will get read-only access to {scope} of {org}, including the "
         f"vault items there, on {opens_at:%d %b %Y %H:%M} UTC.\n\n"
-        f"To refuse, sign in to WorthWise and open Profile, Nominees:\n{settings.frontend_base_url}/profile\n"
-        + ("\nSigning in also tells WorthWise you are active." if by == "inactivity" else "")
+        f"To refuse, sign in to CountPanda and open Profile, Nominees:\n{settings.frontend_base_url}/profile\n"
+        + ("\nSigning in also tells CountPanda you are active." if by == "inactivity" else "")
     ))
 
 
 def mail_opened(email: str, org: str, scope: str) -> None:
     mailer.send(email, f"Your nominee access to {org} is open", (
-        f"Your read-only access to {scope} of {org} on WorthWise is now open.\n\n"
+        f"Your read-only access to {scope} of {org} on CountPanda is now open.\n\n"
         f"Sign in and open Profile to view it:\n{settings.frontend_base_url}/profile"
     ))
 
 
 def mail_opened_to_owner(email: str, org: str, nominee: str, scope: str) -> None:
     mailer.send(email, f"Nominee access to {org} is now open", (
-        f"{nominee} now has read-only access to {scope} of {org} on WorthWise, including the vault "
+        f"{nominee} now has read-only access to {scope} of {org} on CountPanda, including the vault "
         "items there.\n\n"
-        "To close it, sign in to WorthWise and open Profile, Nominees:\n"
+        "To close it, sign in to CountPanda and open Profile, Nominees:\n"
         f"{settings.frontend_base_url}/profile"
     ))
 
 
 def mail_told_to_owner(email: str, org: str, nominee: str, away_days: int) -> None:
     mailer.send(email, f"Your nominee for {org} has been told", (
-        f"WorthWise has not seen you for {away_days} days, so we emailed {nominee} that you named them your "
+        f"CountPanda has not seen you for {away_days} days, so we emailed {nominee} that you named them your "
         f"nominee for {org}, as you asked.\n\n"
         "They can now accept and ask for access. You are emailed when they ask, and you can refuse in "
         f"Profile, Nominees:\n{settings.frontend_base_url}/profile"
@@ -171,7 +171,7 @@ def mail_told_to_owner(email: str, org: str, nominee: str, away_days: int) -> No
 
 def mail_projects_changed(email: str, org: str, scope: str) -> None:
     mailer.send(email, f"What you can see as nominee for {org} has changed", (
-        f"The owner of {org} changed what you could see as their nominee on WorthWise. "
+        f"The owner of {org} changed what you could see as their nominee on CountPanda. "
         f"If you are given access, it now covers {scope} of {org}.\n\n"
         f"Your nomination is otherwise unchanged. You can see it in Profile:\n{settings.frontend_base_url}/profile"
     ))
@@ -179,7 +179,7 @@ def mail_projects_changed(email: str, org: str, scope: str) -> None:
 
 def mail_refused(email: str, org: str) -> None:
     mailer.send(email, f"Your request for access to {org} was refused", (
-        f"The owner of {org} refused your request for nominee access on WorthWise. "
+        f"The owner of {org} refused your request for nominee access on CountPanda. "
         "Your nomination stays in place; you can ask again later."
     ))
 

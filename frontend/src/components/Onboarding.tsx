@@ -113,7 +113,7 @@ export function Onboarding() {
     <RestoreBackup />
     <div className="max-w-2xl mx-auto bg-white rounded-xl border border-slate-200 p-5 space-y-4">
       <div>
-        <h2 className="font-semibold text-lg">Set up WorthWise</h2>
+        <h2 className="font-semibold text-lg">Set up CountPanda</h2>
         <ol className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs" aria-label="Steps">
           {STEPS.map((s, i) => (
             <li key={s} aria-current={i === step ? 'step' : undefined} className={i === step ? 'font-semibold text-emerald-700' : i < step ? 'text-slate-500' : 'text-slate-400'}>
@@ -217,7 +217,7 @@ export function Onboarding() {
         <section className="space-y-3">
           {made.length > 0 && <p className="text-xs text-emerald-700" role="status">Added: {made.join('; ')}.</p>}
           <p className="text-sm text-slate-600">
-            People are invited and given roles in authYantra, which handles sign-in for WorthWise. Once they join, you choose which
+            People are invited and given roles in authYantra, which handles sign-in for CountPanda. Once they join, you choose which
             projects each of them can see under Members.
           </p>
           {manageUrl ? (

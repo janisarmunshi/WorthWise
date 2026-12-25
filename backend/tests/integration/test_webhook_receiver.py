@@ -300,7 +300,7 @@ async def test_blocked_user_without_worthwise_membership_is_refused(wenv):
     """R26: no member row (or no app_user) in org X -> the user-wide marker still refuses the
     live token for X, and no membership is JIT-created."""
     client, sysdb = wenv
-    # "ghost" never used WorthWise at all; "partial" is a member of org A only.
+    # "ghost" never used CountPanda at all; "partial" is a member of org A only.
     org_x = uuid.uuid4()
     assert (await _get(client, dev("own-x", org_x, "owner"))).status_code == 200
     org_a, tok_a = await _org_with_editor(client, "own-pa", "partial")

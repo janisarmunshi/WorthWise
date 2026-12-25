@@ -31,7 +31,7 @@ export function RestoreBackup() {
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Restore a backup">
       <h2 className="font-semibold">Restore a backup</h2>
-      <p className="text-xs text-slate-500">This organization is new and empty, so you can fill it from a WorthWise backup file. Restoring is only possible into an empty organization, so it can never overwrite your books.</p>
+      <p className="text-xs text-slate-500">This organization is new and empty, so you can fill it from a CountPanda backup file. Restoring is only possible into an empty organization, so it can never overwrite your books.</p>
       <div className="flex flex-wrap items-center gap-2">
         <input type="file" accept="application/json,.json" aria-label="Backup file" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setMsg(null) }} className="text-sm" />
         <button type="button" disabled={!file || run.isPending} onClick={() => run.mutate()}

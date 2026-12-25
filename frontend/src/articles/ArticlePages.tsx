@@ -14,7 +14,7 @@ function Shell({ children }: { children: ReactNode }) {
     <div className="landing flex min-h-screen flex-col bg-[#F4FBF6] text-[#1A1A1A]">
       <header className="border-b-2 border-[#1A1A1A] bg-white text-[#1A1A1A]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 md:px-8">
-          <a href="/" className="landing-focus rounded" aria-label="WorthWise home"><Logo size="sm" /></a>
+          <a href="/" className="landing-focus rounded" aria-label="CountPanda home"><Logo size="sm" /></a>
           <a href="/articles/" className="landing-focus rounded-md px-2 py-2 text-sm hover:underline">Articles</a>
         </div>
       </header>
@@ -26,7 +26,7 @@ function Shell({ children }: { children: ReactNode }) {
               <a key={a} href={publicHref(AUDIENCES[a].path)} className="landing-focus-light rounded text-[#F4FBF6] hover:underline">{AUDIENCES[a].label}</a>
             ))}
           </p>
-          <p>WorthWise is a MarketMantra product.</p>
+          <p>CountPanda is a MarketMantra product.</p>
         </div>
       </footer>
     </div>
@@ -40,7 +40,7 @@ export function ArticlePage({ article }: { article: Article }) {
       <article className="mx-auto max-w-[42rem] px-5 py-12 md:py-16">
         <h1 className="landing-display text-[2.3rem] leading-[1.1] md:text-5xl">{article.heading}</h1>
         <p className="mt-5 text-sm text-[#4A5550]">
-          WorthWise, <time dateTime={article.published}>{day(article.published)}</time>. {article.minutes} minute read.
+          CountPanda, <time dateTime={article.published}>{day(article.published)}</time>. {article.minutes} minute read.
         </p>
         <div className="article-body mt-8"><Body /></div>
         <div className="mt-12 border-t-2 border-[#FFB627] pt-8">

@@ -121,7 +121,7 @@ export function SendingMoneyHome() {
         A notebook works if one person keeps it and photographs the page every week. A shared spreadsheet works if you are
         both comfortable with one. What matters is that both of you see the same figures.
       </p>
-      <p>We make WorthWise, which is free, and this is how it handles a building:</p>
+      <p>We make CountPanda, which is free, and this is how it handles a building:</p>
       <ul>
         <li>Make the house its own project, and invite the person at home to that project only. Your salary and savings stay out of their sight.</li>
         <li>Give each stage its own expense category, so a report shows what each one has cost so far.</li>
@@ -129,7 +129,7 @@ export function SendingMoneyHome() {
         <li>Attach the photo of the receipt to the entry, so it is not lost in a chat.</li>
       </ul>
       <p>
-        WorthWise keeps records only. It does not send money, and it does not connect to your bank or mobile money, so
+        CountPanda keeps records only. It does not send money, and it does not connect to your bank or mobile money, so
         someone has to type the entries in.
       </p>
 

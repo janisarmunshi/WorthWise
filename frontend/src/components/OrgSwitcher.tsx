@@ -22,7 +22,7 @@ export function OrgSwitcher() {
     } catch (err) {
       setError(
         err instanceof SwitchOrgError && err.status === 403
-          ? "This organization isn't set up for WorthWise"
+          ? "This organization isn't set up for CountPanda"
           : 'Could not switch organization',
       )
     } finally {

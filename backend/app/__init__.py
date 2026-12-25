@@ -1,3 +1,3 @@
-"""WorthWise backend application package."""
+"""CountPanda backend application package."""
 
 __version__ = "0.1.0"

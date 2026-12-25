@@ -256,7 +256,7 @@ async def prepay(
 async def skip_installment(
     loan_id: uuid.UUID, installment_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))
 ) -> LoanDetail:
-    """Mark the next installment as handled outside WorthWise (already in the books another way)."""
+    """Mark the next installment as handled outside CountPanda (already in the books another way)."""
     loan = await _get(ctx, loan_id)
     _require_full_write(ctx, loan.project_id)
     rows = await _installments(ctx, loan)

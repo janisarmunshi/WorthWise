@@ -1,7 +1,7 @@
 """Thin client for the authYantra API, called with the caller's own bearer token.
 
-WorthWise holds no service credential for authYantra: the org roster is fetched by forwarding the
-caller's WorthWise access token, which authYantra's internal verifier accepts (``type=access``,
+CountPanda holds no service credential for authYantra: the org roster is fetched by forwarding the
+caller's CountPanda access token, which authYantra's internal verifier accepts (``type=access``,
 ``aud`` ignored) and authorizes with its own org-admin check.
 """
 

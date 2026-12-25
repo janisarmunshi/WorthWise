@@ -1,8 +1,8 @@
-/** What a self-hosted WorthWise includes. */
+/** What a self-hosted CountPanda includes. */
 export function ServerCard() {
   return (
-    <figure className="rounded-2xl bg-[#FFFFFF] p-6 shadow-[0_24px_60px_-30px_rgba(43,29,22,0.45)] md:p-8" aria-label="What running WorthWise on your own server includes">
-      <figcaption className="text-sm text-[#4A5550]">WorthWise on your own server</figcaption>
+    <figure className="rounded-2xl bg-[#FFFFFF] p-6 shadow-[0_24px_60px_-30px_rgba(43,29,22,0.45)] md:p-8" aria-label="What running CountPanda on your own server includes">
+      <figcaption className="text-sm text-[#4A5550]">CountPanda on your own server</figcaption>
       <ul className="mt-4 divide-y divide-[#D5E5DB]">
         {ITEMS.map((i) => (
           <li key={i.title} className="flex gap-3 py-3">

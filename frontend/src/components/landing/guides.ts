@@ -64,7 +64,7 @@ export const GUIDES: Guide[] = [
       'Import it, match the columns once, and review the lines before saving.',
       'Reconcile: compare your balance with the statement balance and tick off what matches.',
     ],
-    tip: 'WorthWise never connects to your bank; statements come only from files you choose.',
+    tip: 'CountPanda never connects to your bank; statements come only from files you choose.',
   },
   {
     id: 'budgets',
@@ -80,7 +80,7 @@ export const GUIDES: Guide[] = [
   {
     id: 'loans',
     title: 'Loans',
-    what: 'Add a home, car or personal loan and WorthWise works out every instalment, splitting interest from what you still owe.',
+    what: 'Add a home, car or personal loan and CountPanda works out every instalment, splitting interest from what you still owe.',
     steps: [
       'Enter what is owed, the interest rate and how many months are left.',
       'Instalments are posted on their due dates from the account you pay from.',

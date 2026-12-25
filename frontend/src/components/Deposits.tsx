@@ -230,7 +230,7 @@ export function AddDepositDetails({ d, accounts, onSaved, onError }: { d: Holdin
       ) : (
         <>
           <p className="text-xs text-slate-600">
-            With its rate and maturity date, WorthWise reminds you when interest is due and when it matures{rd ? ', and posts each instalment from now on' : ''}.
+            With its rate and maturity date, CountPanda reminds you when interest is due and when it matures{rd ? ', and posts each instalment from now on' : ''}.
             What you have already recorded stays as it is. Nothing is posted when you save, except interest the bank has already added, if you enter its balance.
           </p>
           <div className="grid gap-2 sm:grid-cols-2">

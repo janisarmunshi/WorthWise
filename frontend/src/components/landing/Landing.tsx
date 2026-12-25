@@ -16,7 +16,7 @@ import { Logo } from '@/components/brand/Logo'
 import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
 
 const selfHostMail = () =>
-  `mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`
+  `mailto:${links.contact_email}?subject=${encodeURIComponent('CountPanda on my own server')}`
 
 /** The public pages for people who are not signed in: the general one, or one written for an audience. */
 export function Landing({ audience = 'home', country }: { audience?: Audience; country?: Country }) {
@@ -49,7 +49,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
     <div className="landing min-h-screen bg-[#F4FBF6] text-[#1A1A1A]">
       <header className="border-b-2 border-[#1A1A1A] bg-white text-[#1A1A1A]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-5 py-4 md:px-8">
-          <a href="/" className="landing-focus flex shrink-0 items-center rounded" aria-label="WorthWise home">
+          <a href="/" className="landing-focus flex shrink-0 items-center rounded" aria-label="CountPanda home">
             <Logo size="sm" className="max-[359px]:[&>span:last-child]:sr-only" />
           </a>
           <nav className="flex items-center gap-0.5 sm:gap-2">
@@ -131,7 +131,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
                 <div>
                   <h2 className="landing-display text-2xl text-[#1A1A1A] md:text-3xl">Prefer your own server?</h2>
                   <p className="mt-3 max-w-xl leading-relaxed">
-                    Run WorthWise on a server you control. We set it up with you for a small one-time fee, and every
+                    Run CountPanda on a server you control. We set it up with you for a small one-time fee, and every
                     later upgrade is installed for you at no extra cost.
                   </p>
                 </div>
@@ -187,7 +187,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
               ))}
               <a href="/articles/" className="landing-focus-light rounded text-[#F4FBF6] hover:underline">Articles</a>
             </p>
-            <p>WorthWise is a MarketMantra product.</p>
+            <p>CountPanda is a MarketMantra product.</p>
             <p>Sign-in and access control are provided by authYantra, MarketMantra&apos;s identity and access management service.</p>
           </div>
           <button onClick={() => void startLogin()} className="landing-focus-light rounded px-1 text-[#F4FBF6] hover:underline">Sign in</button>

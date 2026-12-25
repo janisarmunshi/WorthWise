@@ -9,7 +9,7 @@ export function hintLook(tone: 'app' | 'public'): { box: string; icon: string; c
     : { box: 'border-slate-200 bg-white text-slate-700', icon: 'text-emerald-600', close: 'text-slate-500 hover:bg-slate-100' }
 }
 
-/** "Install WorthWise" where the browser offers it; on iPhone Safari, a one-time hint about the Share menu. */
+/** "Install CountPanda" where the browser offers it; on iPhone Safari, a one-time hint about the Share menu. */
 export function InstallButton({ tone = 'app' }: { tone?: 'app' | 'public' }) {
   const { canInstall, install, showIosHint, dismissIosHint } = useInstall()
   if (canInstall) {
@@ -19,7 +19,7 @@ export function InstallButton({ tone = 'app' }: { tone?: 'app' | 'public' }) {
     return (
       <button type="button" onClick={() => void install()} className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm ${look}`}>
         <Download className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline">Install WorthWise</span>
+        <span className="hidden sm:inline">Install CountPanda</span>
         <span className="sm:hidden">Install</span>
       </button>
     )
@@ -29,7 +29,7 @@ export function InstallButton({ tone = 'app' }: { tone?: 'app' | 'public' }) {
   return (
     <div role="status" className={`fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-sm items-start gap-3 rounded-xl border p-3 text-sm shadow-lg ${look.box}`}>
       <Share className={`mt-0.5 h-4 w-4 shrink-0 ${look.icon}`} aria-hidden="true" />
-      <p className="flex-1">Install WorthWise: tap Share, then Add to Home Screen.</p>
+      <p className="flex-1">Install CountPanda: tap Share, then Add to Home Screen.</p>
       <button type="button" onClick={dismissIosHint} aria-label="Close" className={`icon-btn -m-1 rounded p-1 ${look.close}`}>
         <X className="h-4 w-4" />
       </button>

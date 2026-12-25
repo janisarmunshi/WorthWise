@@ -498,6 +498,6 @@ async def test_a_deleted_projects_folder_is_emailed_to_its_maker_only(env, mails
     await run_reminders(MORNING)
     mine = _body(mails, subs["mem"])
     assert "To-do: Fix the gate (Only me)" in mine
-    assert "Home" not in mine.split("Open WorthWise")[0]
+    assert "Home" not in mine.split("Open CountPanda")[0]
     for who in ("own", "adm"):
         assert "Fix the gate" not in _body(mails, who)

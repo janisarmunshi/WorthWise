@@ -27,7 +27,7 @@ export function FreeBand() {
             <div className="mt-6 flex flex-wrap items-center gap-4">
               <a href={links.contribute_url} {...(links.contribute_url.startsWith('mailto:') ? {} : { target: '_blank', rel: 'noreferrer' })}
                 className="landing-focus inline-block rounded-full border-2 border-[#1A1A1A] bg-white px-6 py-3 font-semibold text-[#1A1A1A] hover:bg-[#DDF5E8]">
-                Contribute to WorthWise
+                Contribute to CountPanda
               </a>
               {links.contribute_url.startsWith('mailto:') && (
                 <span className="text-sm text-[#4A5550]">or write to {links.contribute_url.slice(7).split('?')[0]}</span>
@@ -180,5 +180,5 @@ export function SharingBlock({ set }: { set: CountrySet }) {
 const PROMISES = [
   { title: 'Free for ever', text: 'Every feature, for every account, with no paid tier waiting later. Invite as many family members or staff as you need.' },
   { title: 'Your data is never sold', text: 'No ads and no selling or sharing your records with third parties. Export everything whenever you want and take it with you.' },
-  { title: 'Pay what you think it is worth', text: 'Once WorthWise has earned its place, contribute whatever you like, whenever you like. Every contribution goes into making it better.' },
+  { title: 'Pay what you think it is worth', text: 'Once CountPanda has earned its place, contribute whatever you like, whenever you like. Every contribution goes into making it better.' },
 ]

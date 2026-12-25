@@ -1,4 +1,4 @@
-"""Vault DTOs for WorthWise encrypted credential and secret records."""
+"""Vault DTOs for CountPanda encrypted credential and secret records."""
 
 from __future__ import annotations
 

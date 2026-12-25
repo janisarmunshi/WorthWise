@@ -91,10 +91,10 @@ export function FamilyBudget() {
         look whenever they like, so nobody has to ask.
       </p>
 
-      <h2>How to do this in WorthWise</h2>
+      <h2>How to do this in CountPanda</h2>
       <p>
         A shared notebook or spreadsheet can do all of this, if you keep the personal things in a different file. We make
-        WorthWise, which is free, and there it works like this:
+        CountPanda, which is free, and there it works like this:
       </p>
       <ul>
         <li>Make a project called Home, and put the shared bills in it. Keep your own money in a separate project.</li>
@@ -112,7 +112,7 @@ export function FamilyBudget() {
       <ul>
         <li>
           The owner of the books, and anyone made an admin, sees every project. If you both want a private side, one of
-          you keeps Home and invites the other, who keeps personal money in their own WorthWise. Everyone gets their
+          you keeps Home and invites the other, who keeps personal money in their own CountPanda. Everyone gets their
           own books when they sign up.
         </li>
         <li>
@@ -120,7 +120,7 @@ export function FamilyBudget() {
           who can open a project where they are used. Names nobody has used yet, and templates you make for every project,
           are seen by everyone you invite.
         </li>
-        <li>WorthWise does not connect to your bank. You type the entries in, or import a statement file.</li>
+        <li>CountPanda does not connect to your bank. You type the entries in, or import a statement file.</li>
       </ul>
 
       <h2>Start with one bill</h2>

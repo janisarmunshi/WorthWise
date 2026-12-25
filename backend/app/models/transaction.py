@@ -1,6 +1,6 @@
 """Transactions and their lines.
 
-WorthWise is double-entry under the hood: a posted transaction's debit lines must equal its credit
+CountPanda is double-entry under the hood: a posted transaction's debit lines must equal its credit
 lines (validated in ``app.services.ledger``). Each line additionally carries the **primary /
 shadow** amount split:
 

@@ -1,7 +1,7 @@
-"""Project access chosen for a person before their first WorthWise visit, keyed by email.
+"""Project access chosen for a person before their first CountPanda visit, keyed by email.
 
-Set when an admin invites someone from WorthWise, or sets access for a roster member who has not
-opened WorthWise yet. Applied (and removed) when that person's membership row is first created.
+Set when an admin invites someone from CountPanda, or sets access for a roster member who has not
+opened CountPanda yet. Applied (and removed) when that person's membership row is first created.
 """
 
 from __future__ import annotations

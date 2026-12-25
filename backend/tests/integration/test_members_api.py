@@ -22,8 +22,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 EXPECTED_MANAGE = (
-    "https://auth.marketmantra.tech/organizations/{org}"
-    "?return_to=https%3A%2F%2Fworthwise.marketmantra.tech%2Fmembers"
+    "https://auth.marketyantra.com/organizations/{org}"
+    "?return_to=https%3A%2F%2Fcountpanda.com%2Fmembers"
 )
 
 
@@ -115,7 +115,7 @@ async def test_roster_merges_authyantra_with_local_grants(env):
         "project_access": [{"project_id": a, "access_level": "viewer", "can_view_shadow": None}],
         "manage_url": manage,
     }
-    # Listed in authYantra but never signed in to WorthWise: empty local grants.
+    # Listed in authYantra but never signed in to CountPanda: empty local grants.
     assert by_sub["newbie"] == {
         "sub": "newbie",
         "email": "newbie@ay.example",
@@ -138,8 +138,8 @@ async def test_manage_url_exact_encoding(env):
     r = await client.get(f"{API}/members", headers=auth(own))
     assert r.status_code == 200
     assert {m["manage_url"] for m in r.json()} == {
-        f"https://auth.marketmantra.tech/organizations/{org}"
-        "?return_to=https%3A%2F%2Fworthwise.marketmantra.tech%2Fmembers"
+        f"https://auth.marketyantra.com/organizations/{org}"
+        "?return_to=https%3A%2F%2Fcountpanda.com%2Fmembers"
     }
 
 
@@ -207,7 +207,7 @@ async def test_patch_not_yet_signed_in_keeps_access_and_strangers_are_404(env):
     client, _, _ = env
     _install(lambda r: httpx.Response(200, json=_roster()))
     _org, own, *_ = await _setup(client)
-    # in the authYantra roster but has not opened WorthWise: access is kept for their first visit
+    # in the authYantra roster but has not opened CountPanda: access is kept for their first visit
     r = await client.patch(
         f"{API}/members/newbie/access", json={"can_view_shadow": True}, headers=auth(own)
     )

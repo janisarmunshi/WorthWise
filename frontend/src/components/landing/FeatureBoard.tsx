@@ -69,7 +69,7 @@ export function FeatureBoard({ renderDemo, showStrip = true, forBusiness = false
               </p>
             </>
           ) : (
-            <h2 className="landing-display max-w-2xl text-3xl text-[#1A1A1A] md:text-4xl">Everything WorthWise does, and what&apos;s coming</h2>
+            <h2 className="landing-display max-w-2xl text-3xl text-[#1A1A1A] md:text-4xl">Everything CountPanda does, and what&apos;s coming</h2>
           )}
           <div role="radiogroup" aria-label="Show features by status" className="mt-8 flex flex-wrap gap-2">
             {FILTERS.map((c, i) => {

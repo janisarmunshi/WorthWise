@@ -91,7 +91,7 @@ async def test_restore_refuses_an_organization_with_data_or_a_bad_file(env):
     assert r.status_code == 400 and "empty" in r.json()["detail"]
     _org2, b = await _owner(client, currency=None)
     bad = await client.post(f"{API}/restore", headers=b, files={"file": ("b.json", json.dumps({"x": 1}).encode(), "application/json")})
-    assert bad.status_code == 400 and "not a WorthWise backup" in bad.json()["detail"]
+    assert bad.status_code == 400 and "not a CountPanda backup" in bad.json()["detail"]
 
 
 async def test_only_the_owner_restores(env):

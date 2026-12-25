@@ -38,12 +38,12 @@ export function Profile() {
       {orgRole === 'owner' && !viewingAs && <Nominees />}
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Invite friends">
         <h2 className="font-semibold">Invite friends and family</h2>
-        <p className="text-xs text-slate-500">Share this link. Anyone who signs up with it gets their own free WorthWise; it does not give them access to your books.</p>
+        <p className="text-xs text-slate-500">Share this link. Anyone who signs up with it gets their own free CountPanda; it does not give them access to your books.</p>
         <InviteLink />
       </section>
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Password">
         <h2 className="font-semibold">Password</h2>
-        <p className="text-xs text-slate-500">WorthWise does not keep your password. It is managed by authYantra, the service you sign in with. You will leave WorthWise to change it, and can come back and sign in again afterwards.</p>
+        <p className="text-xs text-slate-500">CountPanda does not keep your password. It is managed by authYantra, the service you sign in with. You will leave CountPanda to change it, and can come back and sign in again afterwards.</p>
         {url ? (
           <button type="button" onClick={() => window.location.assign(url)} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm rounded-lg">
             Change password in authYantra

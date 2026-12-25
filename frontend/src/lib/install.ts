@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
-/** Installing WorthWise on a phone or computer. Chrome and Edge offer an install prompt we hold back and show
+/** Installing CountPanda on a phone or computer. Chrome and Edge offer an install prompt we hold back and show
  * behind our own button; iPhone Safari has no prompt, so it gets a one-time hint about the Share menu.
  * No service worker: nothing is cached, so figures are never served stale. */
 

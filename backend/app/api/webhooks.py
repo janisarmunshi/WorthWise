@@ -18,7 +18,7 @@ Verification order (nothing is parsed or written before the signature checks out
 Effects (all idempotent; delivery is at-least-once and ``user.*`` may arrive once per linked org):
 
 * ``member.removed {org_id, user_id}``: delete the member row; revoke ``(user_id, org_id)``
-  (even when WorthWise has never seen the user, so a token minted before removal is refused).
+  (even when CountPanda has never seen the user, so a token minted before removal is refused).
 * ``member.role_changed {org_id, user_id, role}``: revoke ``(user_id, org_id)`` so the next request
   needs a fresh token carrying the new role; the membership stays.
 * ``user.blocked`` / ``user.deleted {user_id}``: always revoke ``(user_id, USER_WIDE_ORG)``; for
@@ -253,7 +253,7 @@ async def _on_user_gone(data: dict[str, Any], now: datetime) -> None:
     user_id = await _user_id(sub)
     memberships = await _memberships_of(user_id) if user_id is not None else []
     async with SessionFactory() as session, session.begin():
-        # User-wide marker: the payload names no org, so this also covers orgs where WorthWise has
+        # User-wide marker: the payload names no org, so this also covers orgs where CountPanda has
         # no member row (or no app_user) yet; a live token there must not JIT-create a membership.
         await _revoke(session, sub, USER_WIDE_ORG, now)
         for m in memberships:

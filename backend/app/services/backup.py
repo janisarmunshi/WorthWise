@@ -223,7 +223,7 @@ def _free_folder_name(name: str, taken: set[str]) -> str:
 
 async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
-        raise RestoreError("this is not a WorthWise backup file")
+        raise RestoreError("this is not a CountPanda backup file")
     if not await is_empty(ctx):
         raise RestoreError("restore only works into a new, empty organization")
 

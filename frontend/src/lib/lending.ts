@@ -1,18 +1,18 @@
 import type { Lending } from '@/lib/api'
 
-/** How a loan's borrower is reminded: not at all, by the owner tapping a button, or by WorthWise on a schedule. */
+/** How a loan's borrower is reminded: not at all, by the owner tapping a button, or by CountPanda on a schedule. */
 export type ReminderMode = 'off' | 'manual' | 'auto'
 
 export const METHOD_LABEL: Record<ReminderMode, string> = {
   off: 'No reminders',
   manual: 'I send them',
-  auto: 'WorthWise sends them',
+  auto: 'CountPanda sends them',
 }
 
 export const METHOD_HELP: Record<ReminderMode, string> = {
   off: 'Nothing is sent and no remind buttons show.',
   manual: 'A button opens WhatsApp or your mail app with a polite message you can edit and send.',
-  auto: 'WorthWise emails 3 days before the due date, on the day, then weekly for six weeks while it is owed.',
+  auto: 'CountPanda emails 3 days before the due date, on the day, then weekly for six weeks while it is owed.',
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

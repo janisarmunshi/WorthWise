@@ -103,7 +103,7 @@ def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
         lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {money}")
     body = (
         f"Here is what falls due in {org} over the next {days} day(s):\n\n" + "\n".join(lines)
-        + f"\n\nOpen WorthWise: {settings.frontend_base_url}\n\n"
+        + f"\n\nOpen CountPanda: {settings.frontend_base_url}\n\n"
         "You get this because email reminders are on in your Profile. You can change how far ahead, or turn them off, there."
     )
     return subject, body

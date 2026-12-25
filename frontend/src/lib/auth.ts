@@ -111,7 +111,7 @@ export async function startLogin(opts: { signup?: boolean; reauth?: boolean; ret
   if (opts.signup) params.set('screen_hint', 'signup')
   // ask authYantra for the password again (e.g. before showing vault items)
   if (opts.reauth) params.set('prompt', 'login')
-  // where to come back to after the sign-in round trip (a path inside WorthWise only)
+  // where to come back to after the sign-in round trip (a path inside CountPanda only)
   if (opts.returnTo && /^\/[A-Za-z0-9/_-]*$/.test(opts.returnTo)) {
     try { sessionStorage.setItem('ww-return-to', opts.returnTo) } catch { /* fine */ }
   }
@@ -207,7 +207,7 @@ export interface MyOrg {
 }
 
 export async function listMyOrgs(): Promise<MyOrg[]> {
-  // Only orgs that are WorthWise tenants: other authYantra orgs can't be switched into.
+  // Only orgs that are CountPanda tenants: other authYantra orgs can't be switched into.
   const resp = await authedFetch(`${ISSUER}/auth/my-orgs?client_id=${encodeURIComponent(CLIENT_ID)}`)
   if (!resp.ok) throw new Error(`my-orgs failed: ${resp.status}`)
   return (await resp.json()) as MyOrg[]

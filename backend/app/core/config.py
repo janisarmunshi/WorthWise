@@ -53,20 +53,20 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # --- authYantra OIDC ---
-    oidc_issuer: str = "https://auth.marketmantra.tech"
-    oidc_jwks_url: str = "https://auth.marketmantra.tech/.well-known/jwks.json"
+    oidc_issuer: str = "https://auth.marketyantra.com"
+    oidc_jwks_url: str = "https://auth.marketyantra.com/.well-known/jwks.json"
     oidc_audience: str = "client_aHGnlanlnPqoWo1exjQlXA"
     oidc_client_id: str = "client_aHGnlanlnPqoWo1exjQlXA"
     oidc_client_secret: str = ""
-    oidc_redirect_uri: str = "https://worthwise.marketmantra.tech/callback"
+    oidc_redirect_uri: str = "https://countpanda.com/callback"
     # leeway (seconds) for exp/iat clock skew when verifying tokens
     oidc_leeway: int = 30
 
-    authyantra_base_url: str = "https://auth.marketmantra.tech"
-    # authYantra's admin console (where org members and roles are managed) and WorthWise's own
+    authyantra_base_url: str = "https://auth.marketyantra.com"
+    # authYantra's admin console (where org members and roles are managed) and CountPanda's own
     # SPA origin; together they build the Members page's "Manage in authYantra" link.
-    authyantra_console_url: str = "https://auth.marketmantra.tech"
-    frontend_base_url: str = "https://worthwise.marketmantra.tech"
+    authyantra_console_url: str = "https://auth.marketyantra.com"
+    frontend_base_url: str = "https://countpanda.com"
     authyantra_webhook_secret: str = ""
 
     # Local-dev only: enables the ``dev:<sub>`` token shortcut (also requires a dev/test env).

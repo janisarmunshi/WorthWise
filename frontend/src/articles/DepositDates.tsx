@@ -99,9 +99,9 @@ export function DepositDates() {
         maturity date is exactly when someone may need to act.
       </p>
 
-      <h2>How to do this in WorthWise</h2>
+      <h2>How to do this in CountPanda</h2>
       <p>
-        A diary or a spreadsheet with dates works if you look at it. We make WorthWise, which is free, and there it works
+        A diary or a spreadsheet with dates works if you look at it. We make CountPanda, which is free, and there it works
         like this:
       </p>
       <ul>
@@ -121,7 +121,7 @@ export function DepositDates() {
         </li>
       </ul>
       <p>
-        WorthWise does not connect to your bank, and it cannot renew or close a deposit for you. It reminds you and
+        CountPanda does not connect to your bank, and it cannot renew or close a deposit for you. It reminds you and
         keeps the record; the instruction to the bank is still yours to give.
       </p>
 

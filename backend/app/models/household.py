@@ -135,7 +135,7 @@ class HouseholdMember(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # Household-wide default for shadow visibility; can be overridden per project below.
     can_view_shadow: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # The permissions authYantra last gave this member (from their token), for work done without a
-    # token such as the morning email. None until they next use WorthWise.
+    # token such as the morning email. None until they next use CountPanda.
     token_permissions: Mapped[list[str] | None] = mapped_column(ARRAY(String), nullable=True)
     invited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

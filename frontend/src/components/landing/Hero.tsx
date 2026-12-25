@@ -5,7 +5,7 @@ import { ServerCard } from './ServerCard'
 import type { AudiencePage } from './audiences'
 import type { CountrySet } from './countries'
 
-const selfHostMail = () => `mailto:${links.contact_email}?subject=${encodeURIComponent('WorthWise on my own server')}`
+const selfHostMail = () => `mailto:${links.contact_email}?subject=${encodeURIComponent('CountPanda on my own server')}`
 
 /** The dark full-width opening of an audience page: one message and its picture. */
 export function Hero({ page, set }: { page: AudiencePage; set: CountrySet }) {
