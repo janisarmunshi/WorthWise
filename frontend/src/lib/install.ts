@@ -23,8 +23,11 @@ export function hasInstallPrompt(): boolean {
   return held !== null
 }
 
-export function isIosSafari(ua: string): boolean {
-  return /iPhone|iPad|iPod/.test(ua) && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua)
+/** iPhone or iPad Safari. iPads ask for desktop sites by default, so their Safari says "Macintosh":
+ * a Mac with a touch screen is an iPad. */
+export function isIosSafari(ua: string, touchPoints = 0): boolean {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1)
+  return ios && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome\//.test(ua)
 }
 
 export function isStandalone(win: Window): boolean {
@@ -52,7 +55,7 @@ export function useInstall(): { canInstall: boolean; install: () => Promise<void
   const canInstall = useSyncExternalStore(subscribe, hasInstallPrompt, () => false)
   const [showIosHint, setShowIosHint] = useState(false)
   useEffect(() => {
-    setShowIosHint(isIosSafari(navigator.userAgent) && !isStandalone(window) && !iosHintDismissed())
+    setShowIosHint(isIosSafari(navigator.userAgent, navigator.maxTouchPoints ?? 0) && !isStandalone(window) && !iosHintDismissed())
   }, [])
   const install = async () => {
     const e = held

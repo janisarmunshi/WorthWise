@@ -94,12 +94,10 @@ export function PassbookHero({ set }: { set: CountrySet }) {
                 <li className="landing-passbook-row py-2.5 text-sm text-[#5E4A3C]">Everything else in this book is not shared with Mum.</li>
               )}
             </ul>
-            <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2">
+            <div aria-live="polite" aria-atomic="true" className="mt-4 flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-sm text-[#5E4A3C]">{viewer === 'mum' ? 'Total Mum sees' : 'Family total'}</span>
-              <span aria-live="polite">
-                <span key={`${viewer}-${shownCurrency}-${waitOver}`} className="landing-total landing-display text-3xl sm:text-4xl">
-                  {page.locked ? '—' : formatMoney(page.total, page.currency)}
-                </span>
+              <span key={`${viewer}-${shownCurrency}-${waitOver}`} className="landing-total landing-display text-3xl sm:text-4xl">
+                {page.locked ? <><span aria-hidden="true">—</span><span className="sr-only">nothing yet</span></> : formatMoney(page.total, page.currency)}
               </span>
             </div>
             <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
