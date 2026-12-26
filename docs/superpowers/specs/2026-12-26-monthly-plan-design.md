@@ -104,8 +104,8 @@ In this order, first match wins:
    on that category. An entry in another currency is converted at the latest rate on record; if no
    rate exists, or the entry's amount is variable, this step is skipped for that category.
 3. **3-month average**: the average of the category's actuals over the 3 complete months before the
-   plan month, counting a month with no activity as zero. Only months after the project was
-   created count; a project younger than 3 months averages over the months it has.
+   plan month, counting a month with no activity as zero. Only months from the project's first
+   entry count, so books that started recently average over the months they have.
 4. Otherwise 0, shown as blank.
 
 Each saved figure records where it came from (yours / recurring / average) and the screen shows a
