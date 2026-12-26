@@ -615,3 +615,67 @@ async def test_card_amounts_follow_hidden_visibility(env, mails):
     body = _card_mail(mails, asub)
     assert "statement 200.00 INR" in body and "3,200" not in body and "3,000" not in body
 
+
+
+async def test_statement_not_yet_issued_shows_owed(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due, statement_offset=1, percent=None)  # statement tomorrow
+    await _move(client, own, home, codes["5100"], card, "500", MORNING.date() - timedelta(days=3))
+    await run_reminders(MORNING)
+    body = _card_mail(mails, sub)
+    assert "Visa payment due (Card), owed 500.00 INR" in body and "statement" not in body
+
+
+async def test_card_without_due_day_is_not_listed(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    await _move(client, own, home, codes["5100"], card, "900", due - timedelta(days=25))
+    r = await client.patch(f"{API}/accounts/{card}", headers=own, json={"details": {"kind": "card"}})
+    assert r.status_code == 200, r.text
+    await run_reminders(MORNING)
+    assert "Visa" not in _card_mail(mails, sub)
+
+
+async def test_card_heading_is_not_listed(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    await _move(client, own, home, codes["5100"], card, "900", due - timedelta(days=25))
+    r = await client.post(f"{API}/accounts", json={"name": "Visa addon", "parent_account_id": card}, headers=own)
+    assert r.status_code == 201, r.text
+    await run_reminders(MORNING)
+    assert "Visa payment" not in _card_mail(mails, sub)
+
+
+async def test_a_card_error_does_not_stop_the_email(env, mails, monkeypatch):
+    from app.services import reminders
+
+    async def broken(*_a, **_k):
+        raise RuntimeError("card figures failed")
+
+    monkeypatch.setattr(reminders, "card_dues", broken)
+    client, _, _ = env
+    _org, sub, _own, _home, _shop = await _org_with_bill(client)
+    await run_reminders(MORNING)
+    assert "Rent" in _card_mail(mails, sub)
+
+
+async def test_a_card_database_error_does_not_stop_other_emails(env, mails, monkeypatch):
+    from app.services import reminders
+
+    async def broken(s, *_a, **_k):
+        await s.execute(text("select 1/0"))  # leaves a failed statement on the shared session
+
+    monkeypatch.setattr(reminders, "card_dues", broken)
+    client, _, _ = env
+    org, sub, own, _home, _shop = await _org_with_bill(client)
+    asub = f"adm-{uuid.uuid4().hex[:6]}"
+    adm = auth(signed(asub, org_id=org, org_role="admin", permissions=["transaction.create", "report.view"]))
+    await client.get(f"{API}/me", headers=adm)
+    await run_reminders(MORNING)
+    assert "Rent" in _card_mail(mails, sub) and "Rent" in _card_mail(mails, asub)

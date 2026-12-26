@@ -117,9 +117,12 @@ async def card_dues(db, household_id: uuid.UUID, today: date, end: date, view: B
         due_day, statement_day = int(details["due_day"]), details.get("statement_day")
         for due in due_dates_near(due_day, today, end):
             cut = statement_date_for(due, int(statement_day)) if statement_day else today
+            issued = bool(statement_day) and cut <= today  # a statement still to come shows what is owed today
+            if not issued:
+                cut = today
             owed = await _by_currency(db, account, [Transaction.date <= cut], view)
             paid: dict[str, dict] = {}
-            if statement_day:
+            if issued:
                 paid = await _by_currency(db, account, [Transaction.date > cut, Transaction.date <= today,
                                                         TransactionLine.direction == EntryDirection.debit], view)
             figures: dict[str, tuple[Decimal, Decimal]] = {}
@@ -134,6 +137,6 @@ async def card_dues(db, household_id: uuid.UUID, today: date, end: date, view: B
                 continue
             (currency, (stmt, p)), = figures.items()
             left = stmt - p
-            out.append(CardDue(account.id, account.name, due, currency, stmt if statement_day else None, p, left,
+            out.append(CardDue(account.id, account.name, due, currency, stmt if issued else None, p, left,
                                minimum_of(left, details.get("min_due_percent"))))
     return out

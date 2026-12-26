@@ -7,6 +7,7 @@ everyone else to off), and only for projects they can see.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -33,6 +34,8 @@ from app.models.user import AppUser
 from app.services import mailer
 from app.services.card_dues import CardDue, card_dues
 from app.services.lending_reminders import fmt_short_date, owed_for
+
+log = logging.getLogger(__name__)
 
 SEND_FROM_HOUR = 7  # local time
 MANAGER_ROLES = {"owner", "admin"}
@@ -306,9 +309,13 @@ async def run_reminders(now: datetime | None = None) -> int:
             items += await _todo_items(s, ctx, member.household_id, today,
                                        today + timedelta(days=days), project_names[member.household_id])
             if ctx.sees_all_projects:  # a card's balance spans every project
-                view = await ctx.balance_view()
-                items += [card_item(c, member.household_id, today)
-                          for c in await card_dues(s, member.household_id, today, today + timedelta(days=days), view)]
+                try:
+                    async with s.begin_nested():  # a failed query here leaves the shared session usable
+                        view = await ctx.balance_view()
+                        cards = await card_dues(s, member.household_id, today, today + timedelta(days=days), view)
+                    items += [card_item(c, member.household_id, today) for c in cards]
+                except Exception:  # the rest of the email still goes out
+                    log.exception("card payments for the morning email failed in household %s", member.household_id)
             plan.append((member.household_id, user.id, user.email, org, today, items, days))
 
     for household_id, user_id, email, org, today, items, days in plan:
