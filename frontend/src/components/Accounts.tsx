@@ -12,6 +12,7 @@ import { BLANK_DETAILS, detailsForm, detailsPayload, detailsProblem, type Detail
 import { Ledger } from '@/components/Ledger'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
+import { InfoButton } from '@/components/InfoButton'
 
 const TYPE_COLOR: Record<string, string> = {
   asset: 'text-emerald-700 bg-emerald-50',
@@ -213,14 +214,17 @@ function NewAccountForm({ accounts, onDone }: { accounts: Account[]; onDone: () 
         </label>
       )}
       <AccountDetailsFields value={det} onChange={setDet} />
-      <input
-        placeholder="Opening balance"
-        type="number"
-        step="0.01"
-        value={form.opening_balance}
-        onChange={(e) => setForm({ ...form, opening_balance: e.target.value })}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
-      />
+      <span className="flex items-center gap-1">
+        <input
+          placeholder="Opening balance"
+          type="number"
+          step="0.01"
+          value={form.opening_balance}
+          onChange={(e) => setForm({ ...form, opening_balance: e.target.value })}
+          className="min-w-0 flex-1 text-sm border border-slate-300 rounded-lg px-2 py-1.5"
+        />
+        <InfoButton id="field.openingBalance" align="right" />
+      </span>
       {hasOpening && (
         <>
           <input
@@ -365,14 +369,17 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         onChange={(currency) => setForm({ ...form, currency })}
       />
       <AccountDetailsFields value={det} onChange={setDet} />
-      <input
-        placeholder="Opening balance"
-        type="number"
-        step="0.01"
-        value={form.opening_balance}
-        onChange={(e) => setForm({ ...form, opening_balance: e.target.value })}
-        className="text-sm border border-slate-300 rounded-lg px-2 py-1.5"
-      />
+      <span className="flex items-center gap-1">
+        <input
+          placeholder="Opening balance"
+          type="number"
+          step="0.01"
+          value={form.opening_balance}
+          onChange={(e) => setForm({ ...form, opening_balance: e.target.value })}
+          className="min-w-0 flex-1 text-sm border border-slate-300 rounded-lg px-2 py-1.5"
+        />
+        <InfoButton id="field.openingBalance" align="right" />
+      </span>
       {hasOpening && (projects.data?.length ?? 0) > 1 && (
         <select
           title="Project of the opening balance"

@@ -11,7 +11,7 @@ export interface InfoEntry {
 }
 
 const ENTRIES = {
-  'budget.screen': {
+  'budgets.screen': {
     title: 'Budget',
     what: 'Your plan for each month: what you expect to earn and spend in every category, next to what really happened.',
     how: [
@@ -124,6 +124,263 @@ const ENTRIES = {
     what: 'An amount to reach by a date. Link the account that holds the savings and its balance is your progress.',
     how: ['Add a goal with a target and, if you like, a date.', 'With a date, the app works out about how much to put aside each month.'],
     example: 'School fees fund: GHS 15,000 by August, linked to your savings account holding GHS 6,000. About GHS 1,125 a month to go.',
+  },
+  'dashboard.screen': {
+    title: 'Dashboard',
+    what: 'A one-page view of your books: net worth, this month\'s money in and out, your budget, goals and what is coming up.',
+    how: [
+      'Open it to see where things stand today.',
+      'Use the links on each card to open the full screen behind it.',
+      'Net worth adds up every project, so only people who can see them all get it.',
+    ],
+    example: 'At a glance: net worth GHS 640,000, December spending GHS 4,100 of GHS 7,000 planned, and the rent due on the 1st.',
+    guide: 'currencies',
+  },
+  'todos.screen': {
+    title: 'To-dos',
+    what: 'Your own task lists, in folders, beside your books.',
+    how: [
+      'Add a to-do on the quick-add line.',
+      'Group them into folders; share a folder with a project you can add to.',
+    ],
+    example: 'A folder called House with "Pay the plumber" and "Renew the land rate" in it.',
+  },
+  'transactions.screen': {
+    title: 'Transactions',
+    what: 'Every entry in your books: money in, money out and moves between your own accounts.',
+    how: [
+      'Choose Add to record an entry, pick the project and the accounts the money moves between.',
+      'Search, filter and open any entry to see or correct it.',
+    ],
+    example: 'Paid the electricity bill: GHS 460 from your bank account to the Electricity category.',
+    guide: 'entries',
+  },
+  'recurring.screen': {
+    title: 'Recurring',
+    what: 'Entries that repeat: salary, rent, school fees and subscriptions, with a calendar of what is due.',
+    how: [
+      'Set up an entry once with how often it repeats.',
+      'Choose whether it posts by itself or waits as a draft for you to check.',
+      'The Budget screen uses these to fill in each month.',
+    ],
+    example: 'Salary of GHS 8,000 on the 25th of every month, posted automatically.',
+    guide: 'recurring',
+  },
+  'loans.screen': {
+    title: 'Loans',
+    what: 'Loans you are repaying, each with its schedule of installments.',
+    how: [
+      'Add a loan with its amount, rate and the installments left.',
+      'Each installment posts on its date as principal plus interest.',
+      'Skip an installment you handled outside CountPanda.',
+    ],
+    example: 'A car loan of GHS 60,000 over 36 months; this month\'s installment is GHS 2,150, of which GHS 1,700 is principal.',
+    guide: 'loans',
+  },
+  'investments.screen': {
+    title: 'Investments',
+    what: 'Shares, funds, deposits, gold, property and more, valued from the prices you enter.',
+    how: [
+      'Record a purchase or sale; it posts to your books.',
+      'Enter prices to update values.',
+      'Fixed and recurring deposits show their maturity dates.',
+    ],
+    example: 'Treasury bills of GHS 20,000 at 25% maturing in 91 days.',
+    guide: 'investments',
+  },
+  'accounts.screen': {
+    title: 'Accounts',
+    what: 'Your chart of accounts: bank accounts, cards, loans, and the income and spending categories.',
+    how: [
+      'Add an account with its currency and, if it already has money in it, its opening balance.',
+      'Group accounts under headings.',
+      'Mark cash and bank accounts so cash flow counts them.',
+    ],
+    example: 'A savings account in GHS at your bank, and a Groceries spending category.',
+    guide: 'entries',
+  },
+  'reconcile.screen': {
+    title: 'Reconcile',
+    what: 'Check an account against its statement so you know your books match the bank.',
+    how: [
+      'Enter the statement date and closing balance.',
+      'Tick each entry that appears on the statement until the difference is zero.',
+      'Reconciled entries are locked.',
+    ],
+    example: 'The November statement ends at GHS 3,420.15; tick the entries until CountPanda shows the same.',
+    guide: 'entries',
+  },
+  'rules.screen': {
+    title: 'Rules',
+    what: 'Instructions that tidy imported entries for you: when a line matches, the rule fills in the details.',
+    how: [
+      'Add conditions (all must match) and what to set.',
+      'Stages run in order: pre, default, then post.',
+    ],
+    example: 'When the description contains "SHELL", set the account to Fuel.',
+    guide: 'import',
+  },
+  'reports.screen': {
+    title: 'Reports',
+    what: 'Net worth, income and spending, balance sheet and more, in the currency you choose.',
+    how: [
+      'Pick a report, the dates and the projects.',
+      'Switch the currency to see the same books from another country.',
+      'Download any report.',
+    ],
+    example: 'Income and spending for 2026 in GHS, with the London salary converted at each month\'s rate.',
+    guide: 'reports',
+  },
+  'import.screen': {
+    title: 'Import',
+    what: 'Bring in a bank statement file: CSV, OFX/QFX or QIF.',
+    how: [
+      'Choose the file, the account and the project.',
+      'Check the preview; lines already in your books are left out.',
+      'Rules fill in categories where they match.',
+    ],
+    example: 'Import the December CSV from your bank; 42 new lines, 3 already entered.',
+    guide: 'import',
+  },
+  'instruments.screen': {
+    title: 'Instruments',
+    what: 'Things you pay for or hold that are not bank accounts: services, subscriptions and the like, with their cost and dates.',
+    how: [
+      'Add one with its provider, cost, currency and start and end dates.',
+      'Keep the details you need to find it again.',
+    ],
+    example: 'A web server from a hosting company at USD 24 a month since March.',
+  },
+  'vaults.screen': {
+    title: 'Vaults',
+    what: 'A safe place for sensitive details such as account numbers and passwords, kept encrypted.',
+    how: [
+      'Add an item to a vault.',
+      'Confirm your password to see items; they stay open for 10 minutes.',
+      'Every reveal is recorded in the activity log.',
+    ],
+    example: 'Your bank\'s online-banking user name and the safe-deposit box number.',
+    guide: 'safety',
+  },
+  'projects.screen': {
+    title: 'Projects',
+    what: 'Separate books inside one organization: your home, a business, or the money you keep in another country.',
+    how: [
+      'Create a project and choose its currency.',
+      'Give people access to some projects and not others.',
+      'Set a lock date to stop changes to older entries.',
+    ],
+    example: 'Accra house in GHS and London flat in GBP, in the same organization.',
+    guide: 'projects',
+  },
+  'activity.screen': {
+    title: 'Activity',
+    what: 'What changed in the books, by whom and when, and a download of all your data.',
+    how: [
+      'Filter by the kind of change.',
+      'Download a backup of everything in your organization.',
+    ],
+    example: 'Ama changed the rent entry on 3 December at 14:05.',
+    guide: 'safety',
+  },
+  'members.screen': {
+    title: 'Members',
+    what: 'The people in your organization and what each may do.',
+    how: [
+      'Invite someone and choose their role.',
+      'Give them access to the projects they need.',
+      'Choose whether they see full amounts.',
+    ],
+    example: 'Your brother can add entries to the Accra house project but sees nothing of the London flat.',
+    guide: 'sharing',
+  },
+  'signups.screen': {
+    title: 'Sign-ups',
+    what: 'How many people have signed up to CountPanda, for the product team.',
+    how: [
+      'Counts come from CountPanda\'s own database and are never sent anywhere.',
+    ],
+    example: '12 new organizations this week.',
+  },
+  'profile.screen': {
+    title: 'Profile',
+    what: 'Who you are signed in as, and where to change your password.',
+    how: [
+      'Your password is changed in authYantra, the sign-in service, not here.',
+    ],
+    example: 'Signed in as ama@example.com; choose Change password to go to authYantra.',
+  },
+  'field.rate': {
+    title: 'Exchange rate',
+    what: 'How many units of the second currency one unit of the first is worth, from a date onwards.',
+    how: [
+      'Enter the rate you actually used or the day\'s market rate.',
+      'A rate stays in force until a newer one is added.',
+      'Changing a rate later never changes entries already made.',
+    ],
+    example: '1 GBP = 19.40 GHS from 1 December.',
+    guide: 'currencies',
+  },
+  'field.project': {
+    title: 'Project',
+    what: 'Which project this entry belongs to; it decides the entry\'s currency and who can see it.',
+    how: [
+      'The last project you used is picked for you.',
+      'Only people with access to the project see the entry.',
+    ],
+    example: 'School fees go to Accra house, not to the London flat.',
+    guide: 'projects',
+  },
+  'field.secondary': {
+    title: 'Secondary amount',
+    what: 'The part of an amount shown only to people allowed full amounts. Everyone else sees the primary amount alone.',
+    how: [
+      'Enter the primary amount everyone may see, and the rest as secondary.',
+      'The entry\'s total is primary plus secondary; both sides must balance.',
+      'The project must allow secondary amounts.',
+    ],
+    example: 'A gift of GHS 5,000: primary GHS 2,000 that the family sees, secondary GHS 3,000 that only you and the auditor see.',
+    guide: 'sharing',
+  },
+  'field.frequency': {
+    title: 'How often it repeats',
+    what: 'The gap between one entry and the next: every so many days, weeks, months or years.',
+    how: [
+      'Choose the number and the unit.',
+      'The start date sets the day it falls on.',
+    ],
+    example: 'Every 3 months from 15 January: school fees on 15 January, 15 April, 15 July and 15 October.',
+    guide: 'recurring',
+  },
+  'field.loanSchedule': {
+    title: 'Loan schedule',
+    what: 'Each installment with its due date, principal, interest and the balance left after it.',
+    how: [
+      'Installments post on their due dates.',
+      'Skip one you paid outside CountPanda.',
+    ],
+    example: 'Installment 4 of 36: due 5 January, principal GHS 1,700, interest GHS 450, balance left GHS 53,200.',
+    guide: 'loans',
+  },
+  'field.openingBalance': {
+    title: 'Opening balance',
+    what: 'What the account held on the day you start keeping it in CountPanda.',
+    how: [
+      'Enter it once, with the date it was true.',
+      'For a card or loan, enter what you owe.',
+    ],
+    example: 'Your savings account held GHS 18,250 on 1 January, when you started.',
+    guide: 'entries',
+  },
+  'field.statementBalance': {
+    title: 'Closing balance',
+    what: 'The balance printed at the end of the bank statement you are checking against.',
+    how: [
+      'Copy it exactly from the statement.',
+      'For a credit card, enter what you owe as a positive number.',
+    ],
+    example: 'The statement for November ends with a balance of GHS 3,420.15.',
+    guide: 'entries',
   },
 } satisfies Record<string, InfoEntry>
 

@@ -12,6 +12,7 @@ import { normalizeAmount } from '@/lib/txnForm'
 import { MoneyLent } from '@/components/MoneyLent'
 import { accountLabel } from '@/lib/accounts'
 import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
+import { InfoButton } from '@/components/InfoButton'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -174,6 +175,7 @@ function LoanPanel({ id, canRecord, onChanged, onError }: { id: string; canRecor
           {next && <button type="button" className="text-xs text-slate-600 hover:text-slate-900" onClick={() => act.mutate(() => wwApi.skipLoanInstallment(id, next.id))} title="Already handled outside CountPanda">Skip next installment</button>}
         </div>
       )}
+      <p className="flex items-center gap-1 text-xs font-medium text-slate-600">Schedule <InfoButton id="field.loanSchedule" /></p>
       <div className="max-h-80 overflow-y-auto border border-slate-100 rounded-lg">
         <table className="w-full text-xs">
           <thead className="sticky top-0 bg-slate-50"><tr className="text-left text-slate-400"><th className="p-1.5">#</th><th className="p-1.5">Due</th><th className="p-1.5 text-right">Principal</th><th className="p-1.5 text-right">Interest</th><th className="p-1.5 text-right">Instalment</th><th className="p-1.5 text-right">Balance</th><th className="p-1.5">Status</th></tr></thead>

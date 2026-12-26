@@ -1,4 +1,4 @@
-"""Budget DTOs for CountPanda household/project budget envelopes."""
+"""Budget DTOs: monthly spending limits for a project or the whole organization."""
 
 from __future__ import annotations
 

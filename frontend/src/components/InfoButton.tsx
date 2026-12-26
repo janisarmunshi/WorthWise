@@ -4,7 +4,7 @@ import type { GuideId } from '@/components/landing/guides'
 import { GuideDrawer } from '@/components/GuideDrawer'
 
 /** The (i) beside a screen title or a field: explains it in place, with an example and, when there is one, the longer guide. */
-export function InfoButton({ id, className = '' }: { id: InfoId; className?: string }) {
+export function InfoButton({ id, className = '', align = 'left' }: { id: InfoId; className?: string; align?: 'left' | 'right' }) {
   const info = INFO[id]
   const [open, setOpen] = useState(false)
   const [guide, setGuide] = useState<GuideId | null>(null)
@@ -46,7 +46,7 @@ export function InfoButton({ id, className = '' }: { id: InfoId; className?: str
           role="dialog"
           aria-labelledby={titleId}
           tabIndex={-1}
-          className="absolute left-0 top-7 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-4 text-left text-sm font-normal not-italic text-slate-700 shadow-lg focus:outline-none"
+          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-7 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-4 text-left text-sm font-normal not-italic text-slate-700 shadow-lg focus:outline-none`}
         >
           <h3 id={titleId} className="mb-2 text-base font-semibold text-slate-900">{info.title}</h3>
           <p className="text-xs font-semibold text-slate-500">What it is</p>

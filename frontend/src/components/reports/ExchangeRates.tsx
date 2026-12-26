@@ -7,6 +7,7 @@ import { localToday } from '@/lib/dates'
 import { plainRate, rateProblem, replacedRate } from '@/lib/rates'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { errorText } from '@/components/TransactionForm'
+import { InfoButton } from '@/components/InfoButton'
 
 const PAGE = 100
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white'
@@ -86,6 +87,7 @@ export function ExchangeRates() {
           <CurrencySelect value={base} onChange={(c) => { setBase(c); setSaved(null) }} title="From currency" className={`${field} max-w-[11rem]`} />
           <span className="text-sm pb-1.5">=</span>
           <input inputMode="decimal" value={rate} onChange={(e) => { setRate(e.target.value); setSaved(null) }} placeholder="Rate" aria-label="Rate" className={`${field} w-32`} />
+          <span className="self-center"><InfoButton id="field.rate" /></span>
           <CurrencySelect value={quote} onChange={setQuote} title="To currency" className={`${field} max-w-[11rem]`} />
           <label className="flex flex-col text-xs text-slate-500">
             Valid from

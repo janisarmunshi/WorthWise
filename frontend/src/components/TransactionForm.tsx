@@ -1,3 +1,4 @@
+import { InfoButton } from '@/components/InfoButton'
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
@@ -301,6 +302,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
         >
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
+        <InfoButton id="field.project" className="self-center" />
         <input type="date" value={f.date} onKeyDown={enterAsTab} onChange={(e) => set({ date: e.target.value })} className={field} />
         <CurrencySelect value={f.currency} onKeyDown={enterAsTab} onChange={(currency) => set({ currency })} title="Transaction currency" className={`${field} max-w-[10rem]`} />
         {mode !== 'correct' && (
@@ -371,7 +373,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           <span className="flex-1" />
           <span className="w-12" />
           <span className="w-24 text-right">Primary</span>
-          <span className="w-24 text-right">Secondary</span>
+          <span className="inline-flex w-24 items-center justify-end gap-1">Secondary <InfoButton id="field.secondary" align="right" /></span>
           <span className="w-24 text-right">Total</span>
           <span className="w-24 xl:w-36" />
           <span className="w-6" />

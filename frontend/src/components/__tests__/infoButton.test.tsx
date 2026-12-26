@@ -22,20 +22,20 @@ describe('InfoButton', () => {
   afterEach(() => { act(() => root.unmount()); host.remove() })
 
   it('opens a panel with what it is, how to use it and an example', () => {
-    mount(<InfoButton id="budget.screen" />)
+    mount(<InfoButton id="budgets.screen" />)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    click(button(`About ${INFO['budget.screen'].title}`))
+    click(button(`About ${INFO['budgets.screen'].title}`))
     const dialog = document.querySelector('[role="dialog"]')!
     expect(dialog).toBeTruthy()
     const text = dialog.textContent ?? ''
     for (const h of ['What it is', 'How to use it', 'Example']) expect(text).toContain(h)
-    expect(text).toContain(INFO['budget.screen'].example)
-    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe(INFO['budget.screen'].title)
+    expect(text).toContain(INFO['budgets.screen'].example)
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe(INFO['budgets.screen'].title)
   })
 
   it('closes on Escape and gives focus back to the (i) button', () => {
-    mount(<InfoButton id="budget.screen" />)
-    const opener = button(`About ${INFO['budget.screen'].title}`)
+    mount(<InfoButton id="budgets.screen" />)
+    const opener = button(`About ${INFO['budgets.screen'].title}`)
     click(opener)
     expect(document.querySelector('[role="dialog"]')!.contains(document.activeElement)).toBe(true)
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
@@ -44,10 +44,10 @@ describe('InfoButton', () => {
   })
 
   it('opens the linked guide inside the app', () => {
-    mount(<InfoButton id="budget.screen" />)
-    click(button(`About ${INFO['budget.screen'].title}`))
+    mount(<InfoButton id="budgets.screen" />)
+    click(button(`About ${INFO['budgets.screen'].title}`))
     click(button('Read the guide'))
-    const guide = GUIDES.find((g) => g.id === INFO['budget.screen'].guide)!
+    const guide = GUIDES.find((g) => g.id === INFO['budgets.screen'].guide)!
     expect(document.body.textContent).toContain(guide.title)
     expect(document.body.textContent).toContain(guide.steps[0])
   })

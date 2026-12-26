@@ -8,6 +8,7 @@ import { errorText } from '@/components/TransactionForm'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { differenceHint, plainBalance } from '@/lib/reconcile'
 import { accountLabel } from '@/lib/accounts'
+import { InfoButton } from '@/components/InfoButton'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -88,6 +89,7 @@ export function Reconcile() {
             <label className="text-sm flex items-center gap-2">Closing balance
               <input aria-label="Closing balance" inputMode="decimal" value={balance} onChange={(e) => setBalance(e.target.value)} placeholder="as on the statement" className={`${field} w-40 text-right`} />
             </label>
+            <InfoButton id="field.statementBalance" />
             {account && !account.currency && <CurrencySelect value={currency} onChange={setCurrency} title="Statement currency" />}
             <button type="button" className={primary} disabled={act.isPending || !balance.trim() || (!!account && !account.currency && !currency)} onClick={start}>Start</button>
           </div>

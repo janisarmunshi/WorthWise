@@ -40,7 +40,7 @@ export function Budgets() {
     <div className="space-y-4">
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">Budget <InfoButton id="budget.screen" /></h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">Budget <InfoButton id="budgets.screen" /></h2>
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Budget for"

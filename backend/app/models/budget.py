@@ -1,4 +1,4 @@
-"""Budget model for project and household allocation envelopes."""
+"""Budget model: a monthly spending limit for a project or the whole organization."""
 
 from __future__ import annotations
 

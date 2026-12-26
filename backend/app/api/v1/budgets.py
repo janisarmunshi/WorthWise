@@ -1,4 +1,4 @@
-"""Budget API scaffold for CountPanda project and household budget envelopes."""
+"""Budget API: monthly spending limits for a project or the whole organization."""
 
 from __future__ import annotations
 

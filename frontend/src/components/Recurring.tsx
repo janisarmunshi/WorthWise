@@ -10,6 +10,7 @@ import { Subscriptions } from '@/components/Subscriptions'
 import { BillsCalendar } from '@/components/BillsCalendar'
 import { accountLabel } from '@/lib/accounts'
 import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
+import { InfoButton } from '@/components/InfoButton'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const link = 'text-xs text-emerald-700 hover:text-emerald-900 disabled:opacity-40'
@@ -217,6 +218,7 @@ function EditPanel({ e, accountName, busy, onSave }: {
         <select aria-label="Repeat unit" value={frequency} onChange={(x) => setFrequency(x.target.value as Frequency)} className={field}>
           {FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{Number(interval) === 1 ? f.one : f.many}</option>)}
         </select>
+        <InfoButton id="field.frequency" />
       </div>
       <label className="flex flex-wrap items-center gap-2">
         <span className="w-28 text-xs text-slate-600">Schedule starts</span>

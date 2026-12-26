@@ -1,0 +1,25 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { INFO } from '@/lib/info'
+import { GUIDES } from '@/components/landing/guides'
+
+const tabs = [...readFileSync(resolve(__dirname, '../../App.tsx'), 'utf8').matchAll(/\{ key: '([a-z-]+)', label:/g)].map((m) => m[1])
+const FIELDS = ['field.rate', 'field.project', 'field.secondary', 'field.frequency', 'field.loanSchedule', 'field.openingBalance', 'field.statementBalance']
+
+describe('info coverage', () => {
+  it('finds the tabs', () => expect(tabs.length).toBeGreaterThan(15))
+  it('explains every screen', () => {
+    expect(tabs.filter((t) => !(`${t}.screen` in INFO))).toEqual([])
+  })
+  it('explains the important fields', () => {
+    expect(FIELDS.filter((f) => !(f in INFO))).toEqual([])
+  })
+  it('links only guides that exist', () => {
+    const ids = new Set(GUIDES.map((g) => g.id))
+    expect(Object.entries(INFO).filter(([, e]) => e.guide && !ids.has(e.guide)).map(([k]) => k)).toEqual([])
+  })
+  it('gives every entry what it is, how to use it and an example', () => {
+    expect(Object.entries(INFO).filter(([, e]) => !e.title || !e.what || e.how.length === 0 || e.how.some((h) => !h) || !e.example).map(([k]) => k)).toEqual([])
+  })
+})

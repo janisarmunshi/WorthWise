@@ -1,3 +1,5 @@
+import { InfoButton } from '@/components/InfoButton'
+import type { InfoId } from '@/lib/info'
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { InstallButton } from '@/components/InstallButton'
 import { Logo } from '@/components/brand/Logo'
@@ -68,6 +70,9 @@ const TABS = [
   // reached from the name in the header, not listed in the sidebar
   { key: 'profile', label: 'Profile', Component: Profile, hidden: true },
 ] as const
+
+/** Screens whose title already carries its own (i). */
+const OWN_INFO = new Set<string>(['budgets', 'plan'])
 
 type TabKey = (typeof TABS)[number]['key']
 
@@ -277,6 +282,11 @@ export default function App() {
 
         <main className="flex-1 min-w-0 px-4 md:px-6 py-6">
           <div className={`mx-auto ${width}`}>
+            {orgId && current && !OWN_INFO.has(current.key) && (
+              <div className="mb-2 flex items-center justify-end gap-2 text-xs text-slate-500">
+                <span aria-hidden="true">About {current.label}</span> <InfoButton id={`${current.key}.screen` as InfoId} align="right" />
+              </div>
+            )}
             {!orgId ? (
               <p className="text-sm text-slate-500">No organization selected. Sign out and back in, or pick one above.</p>
             ) : (
