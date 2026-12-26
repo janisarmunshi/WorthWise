@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
+from app.services import rate_limit
 from app.api.deps import RequestContext, get_context
 from app.models.audit_log import AuditLog
 from app.models.nominee import INACTIVITY_DAYS, WAIT_DAYS, Nominee, NomineeProject
@@ -145,6 +146,13 @@ def _owner(ctx: RequestContext) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only owners manage nominees")
 
 
+def _change(ctx: RequestContext, *, mail: bool = False) -> None:
+    """Count a nominee change (and the email it sends) against the organisation's daily allowance."""
+    rate_limit.hit("nominee-change", ctx.household_id)
+    if mail:
+        rate_limit.hit("nominee-mail", ctx.household_id)
+
+
 async def _set_projects(ctx: RequestContext, n: Nominee, all_projects: bool, project_ids: list[uuid.UUID]) -> None:
     """Point a nominee at all projects or at a chosen few; every chosen one must be a live project here."""
     wanted = set() if all_projects else set(project_ids)
@@ -193,6 +201,7 @@ async def list_nominees(ctx: RequestContext = Depends(get_context)) -> list[Nomi
 @router.post("/nominees", response_model=NomineeRead, status_code=status.HTTP_201_CREATED)
 async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
     _owner(ctx)
+    _change(ctx, mail=payload.notify_now)
     if payload.email == (ctx.user.email or "").lower():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="you cannot be your own nominee")
     exists = (
@@ -233,6 +242,7 @@ async def _tell(ctx: RequestContext, n: Nominee, raw: str) -> None:
 async def notify(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
     """Tell a nominee you had chosen not to tell yet."""
     _owner(ctx)
+    _change(ctx, mail=True)
     n = await _get(ctx, nominee_id)
     if n.notified_at is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this nominee has already been told")
@@ -248,6 +258,7 @@ async def update_projects(nominee_id: uuid.UUID, payload: NomineeUpdate, ctx: Re
     """Change which projects a nominee may see; it applies from the next request. A nominee who has
     been told hears about the change; one the owner has not told yet hears nothing."""
     _owner(ctx)
+    _change(ctx)
     n = await _get(ctx, nominee_id)
     before = _scope(await _read(ctx, n))
     await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
@@ -264,6 +275,7 @@ async def update_projects(nominee_id: uuid.UUID, payload: NomineeUpdate, ctx: Re
 async def refuse(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
     """Cancel a running request, or close access that already opened. The nomination stays."""
     _owner(ctx)
+    _change(ctx, mail=True)
     n = await _get(ctx, nominee_id)
     if n.status not in ("requested", "open"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="there is no request or open access to refuse")
@@ -278,6 +290,7 @@ async def refuse(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_contex
 @router.delete("/nominees/{nominee_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> Response:
     _owner(ctx)
+    _change(ctx)
     n = await _get(ctx, nominee_id)
     _log(ctx, "nominee.remove", await _read(ctx, n))
     await ctx.db.delete(n)
@@ -337,6 +350,7 @@ async def request_access(nominee_id: uuid.UUID, ctx: RequestContext = Depends(ge
         if n.status != "ready":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="access is already requested or open")
         now = datetime.now(UTC)
+        rate_limit.hit("nominee-mail", n.household_id)  # this emails the organisation's owners
         n.status, n.requested_by, n.requested_at = "requested", "request", now
         n.opens_at = now + timedelta(days=n.wait_days)
         org_name, org_id = await svc.household_info(n.household_id)

@@ -9,13 +9,14 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.core import db as core_db
 from app.core.config import settings
 from app.models.lending import Lending
 from app.services import lending_reminders as lr
+from app.services import rate_limit
 from app.services import nominees as nominee_svc
 
 router = APIRouter(tags=["borrower"])
@@ -80,12 +81,14 @@ async def _write(ln: Lending, change) -> None:
 
 
 @router.get("/borrower/{token}", response_model=BorrowerView)
-async def borrower_view(token: str) -> BorrowerView:
+async def borrower_view(token: str, request: Request) -> BorrowerView:
+    rate_limit.hit("borrower", rate_limit.client_address(request))
     return await _view(await _found(token))
 
 
 @router.post("/borrower/{token}/stop", response_model=BorrowerView)
-async def borrower_stop(token: str) -> BorrowerView:
+async def borrower_stop(token: str, request: Request) -> BorrowerView:
+    rate_limit.hit("borrower", rate_limit.client_address(request))
     ln = await _found(token)
 
     def stop(row: Lending) -> None:
@@ -96,7 +99,8 @@ async def borrower_stop(token: str) -> BorrowerView:
 
 
 @router.post("/borrower/{token}/whatsapp", response_model=BorrowerView)
-async def borrower_whatsapp(token: str) -> BorrowerView:
+async def borrower_whatsapp(token: str, request: Request) -> BorrowerView:
+    rate_limit.hit("borrower", rate_limit.client_address(request))
     ln = await _found(token)
     if not settings.whatsapp_enabled or ln.contact_phone is None:
         raise _gone()

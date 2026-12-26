@@ -22,10 +22,13 @@ from app.models.project import Project
 from app.models.transaction import Transaction
 from app.services.csv_safe import safe_text
 
+from app.services import rate_limit
+
 router = APIRouter(tags=["export"])
 
 
 def _gate(ctx: RequestContext) -> None:
+    rate_limit.hit("export", ctx.user.id)
     if ctx.support:
         # a full copy of an organisation's books never leaves through support access
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Support can't export an organisation's data")
@@ -83,6 +86,7 @@ async def restore_backup(file: UploadFile = File(...), ctx: RequestContext = Dep
 
     if ctx.nominee or ctx.member is None or ctx.member.org_role != "owner":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only the owner can restore a backup")
+    rate_limit.hit("export", ctx.user.id)
     raw = await file.read(MAX_BACKUP_BYTES + 1)
     if len(raw) > MAX_BACKUP_BYTES:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="the backup file is too large")

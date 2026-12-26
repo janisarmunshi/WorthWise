@@ -16,6 +16,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
 
+from app.services import rate_limit
 from app.api.deps import RequestContext, require_permission
 from app.models.account import Account
 from app.models.enums import (
@@ -68,21 +69,12 @@ async def _active_rules(ctx: RequestContext) -> list[Rule]:
     return await visible_rules(ctx, rules_result.scalars().all())
 
 
-async def _resolve_payee_and_category(
-    ctx: RequestContext, payee_name: str, rules: list[Rule]
-) -> tuple[uuid.UUID | None, uuid.UUID | None]:
-    """Look up (or note as new) a payee, then run rules against it to suggest a category account."""
-
-    payee_result = await ctx.db.execute(
-        select(Payee).where(Payee.household_id == ctx.household_id, Payee.name == payee_name)
-    )
-    payee = payee_result.scalar_one_or_none()
-
+def _suggested_category(payee_name: str, rules: list[Rule]) -> uuid.UUID | None:
+    """The category account the payee rules suggest for a statement line (no database work)."""
     draft = {
         "payee_name": payee_name, "account_id": None, "category_account_id": None, "notes": None
     }
-    resolved = apply_rules(draft, rules)
-    return (payee.id if payee else None), resolved.get("category_account_id")
+    return apply_rules(draft, rules).get("category_account_id")
 
 
 def _source_direction(source: Account, amount: Decimal) -> EntryDirection:
@@ -193,6 +185,7 @@ async def preview_import(
     file: UploadFile = File(...),
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> ImportPreviewResponse:
+    rate_limit.hit("import", ctx.user.id)
     await _project_for_import(ctx, project_id)
     content = await file.read()
     kind = detect_format(file.filename, content) if file_format == "auto" else file_format
@@ -231,6 +224,11 @@ async def preview_import(
             )
     except ImportError_ as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if len(parsed_rows) > rate_limit.MAX_IMPORT_ROWS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"a statement can have at most {rate_limit.MAX_IMPORT_ROWS} rows; split the file and import it in parts",
+        )
 
     duplicates = await _mark_duplicates(ctx, source, parsed_rows)
     # a rule pointing at a heading, or at an account they may not know of, must not be suggested
@@ -248,7 +246,7 @@ async def preview_import(
     preview_rows = []
     rules = await _active_rules(ctx)
     for row, is_duplicate in zip(parsed_rows, duplicates, strict=True):
-        _, category_account_id = await _resolve_payee_and_category(ctx, row.payee_name, rules)
+        category_account_id = _suggested_category(row.payee_name, rules)
         if category_account_id is not None and uuid.UUID(str(category_account_id)) in unusable:
             category_account_id = None
         preview_rows.append(

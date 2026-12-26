@@ -42,7 +42,7 @@ class ImportConfirmRequest(BaseModel):
     project_id: uuid.UUID
     source_account_id: uuid.UUID = Field(description="the asset/liability account the CSV came from")
     currency: str = Field(min_length=3, max_length=3)
-    rows: list[ImportConfirmRow]
+    rows: list[ImportConfirmRow] = Field(max_length=5000)  # same cap as the preview (MAX_IMPORT_ROWS)
 
 
 class ImportConfirmResponse(BaseModel):

@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 
+from app.services import rate_limit
 from app.api.deps import RequestContext, get_bearer, require_permission
 from app.core.config import settings
 from app.models.enums import MemberStatus, ProjectAccessLevel
@@ -187,6 +188,7 @@ async def invite(
     """Invite by email through authYantra and keep the chosen access until their first visit."""
     if payload.role == "owner":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="an invitation cannot make someone an owner")
+    rate_limit.hit("invite", ctx.household_id)
     await _check_projects(ctx, payload.project_access)
     try:
         sent = await invite_member(ay, ctx.org_id, bearer, payload.email, payload.role)

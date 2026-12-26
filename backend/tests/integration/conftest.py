@@ -44,6 +44,9 @@ async def env(monkeypatch):
     monkeypatch.setattr(settings, "env", "test")
     monkeypatch.setattr(security._jwks_cache, "get", lambda force=False: {"keys": [TEST_JWK]})
 
+    from app.services import rate_limit
+
+    rate_limit.reset()  # every test starts with fresh request allowances
     transport = httpx.ASGITransport(app=fastapi_app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client, sys_sessions, app_sessions
