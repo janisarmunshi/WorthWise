@@ -9,7 +9,7 @@ otherwise) and to posted, non-deleted transactions within the budget's period mo
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -19,18 +19,12 @@ from app.models.enums import AccountType
 from app.models.project import Project
 from app.services.balances import BalanceView
 from app.services.currencies import household_settings
+from app.services.plan import period_bounds
 from app.services.rates import load_rate_book
 from app.services.reporting.query import ledger_rows
 from app.services.reporting.values import Converter
 
 __all__ = ["MissingRates", "compute_budget_spend"]
-
-
-def _period_bounds(period: str) -> tuple[date, date]:
-    year, month = (int(p) for p in period.split("-"))
-    start = date(year, month, 1)
-    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
-    return start, end - timedelta(days=1)
 
 
 class MissingRates(Exception):
@@ -67,7 +61,7 @@ async def compute_budget_spend(
     if currency is None or not projects:
         return Decimal("0")
 
-    date_from, date_to = _period_bounds(period)
+    date_from, date_to = period_bounds(period)
     rows = await ledger_rows(
         db,
         household_id=household_id,
