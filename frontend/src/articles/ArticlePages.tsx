@@ -8,7 +8,8 @@ import { ARTICLES, articleHref } from '.'
 import type { Article } from './types'
 import { LegalLinks } from '@/legal/LegalLinks'
 
-const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+/** A date as public pages show it: 26 December 2026. */
+export const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 export function Shell({ children }: { children: ReactNode }) {
   return (

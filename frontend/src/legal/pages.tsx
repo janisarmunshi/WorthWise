@@ -2,7 +2,7 @@
  * Every statement here must match what the app does today. When the app changes how it handles data, change
  * this text and its date in the same release. */
 import type { ComponentType, ReactNode } from 'react'
-import { Shell } from '@/articles/ArticlePages'
+import { Shell, day } from '@/articles/ArticlePages'
 import { SITE, basicTags } from '@/components/landing/seo'
 import { CONTACT_EMAIL, OPERATOR, PRIVACY_PATH, TERMS_PATH } from './paths'
 
@@ -17,7 +17,6 @@ export interface LegalPage {
 }
 
 const UPDATED = '2026-12-26'
-const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 const mail = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
 
 function Legal({ heading, children }: { heading: string; children: ReactNode }) {
