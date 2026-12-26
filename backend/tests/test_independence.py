@@ -21,6 +21,9 @@ LOCALE = re.compile(r"""["'`][a-z]{2}-[A-Z]{2}["'`]""")
 # The public landing page shows fixed, fictional sample books (a Dubai salary, a flat in Pune),
 # so it names currencies and locales on purpose. It is marketing, not the app.
 LANDING = FRONTEND / "components" / "landing"
+# The public articles tell the same kind of fictional stories (a London salary, a house in Accra).
+ARTICLES = FRONTEND / "articles"
+MARKETING = (LANDING, ARTICLES)
 
 
 def _sources():
@@ -28,7 +31,7 @@ def _sources():
     for pattern in ("*.ts", "*.tsx"):
         yield from (
             p for p in FRONTEND.rglob(pattern)
-            if "__tests__" not in p.parts and LANDING not in p.parents
+            if "__tests__" not in p.parts and not any(m in p.parents for m in MARKETING)
         )
 
 

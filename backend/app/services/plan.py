@@ -192,14 +192,17 @@ async def _first_activity(db: AsyncSession, project_id: uuid.UUID) -> date | Non
 
 
 async def average_actuals(
-    db: AsyncSession, *, household_id: uuid.UUID, project_id: uuid.UUID, period: str
+    db: AsyncSession, *, household_id: uuid.UUID, project_id: uuid.UUID, period: str,
+    today: date | None = None,
 ) -> dict[uuid.UUID, Decimal]:
-    """Average monthly actual per category over the complete months before ``period``: up to 3, and
-    none before the month of the project's first posted entry. Visible-to-everyone amounts only."""
+    """Average monthly actual per category over up to 3 complete months before ``period`` — for a
+    month further ahead, the latest 3 complete as of ``today`` — and none before the month of the
+    project's first posted entry. Visible-to-everyone amounts only."""
     first = await _first_activity(db, project_id)
     if first is None:
         return {}
-    months = [shift_period(period, -n) for n in range(AVERAGE_MONTHS, 0, -1)]
+    last = min(shift_period(period, -1), shift_period(period_of(today or date.today()), -1))
+    months = [shift_period(last, -n) for n in range(AVERAGE_MONTHS - 1, -1, -1)]
     months = [m for m in months if m >= period_of(first)]
     if not months:
         return {}
@@ -233,7 +236,8 @@ async def _person_figures(db: AsyncSession, project_id: uuid.UUID, period: str) 
 
 
 async def suggest(
-    db: AsyncSession, *, household_id: uuid.UUID, project_id: uuid.UUID, period: str
+    db: AsyncSession, *, household_id: uuid.UUID, project_id: uuid.UUID, period: str,
+    today: date | None = None,
 ) -> dict[uuid.UUID, Suggestion]:
     """The projected figure of every category that has one, and where it came from."""
     project = await _project(db, household_id, project_id)
@@ -250,7 +254,7 @@ async def suggest(
     result: dict[uuid.UUID, Suggestion] = {
         account: Suggestion(amount, "average")
         for account, amount in (await average_actuals(
-            db, household_id=household_id, project_id=project_id, period=period
+            db, household_id=household_id, project_id=project_id, period=period, today=today
         )).items()
     }
     result.update({account: Suggestion(amount, "recurring") for account, amount in scheduled.items()})
@@ -305,7 +309,7 @@ async def ensure_saved(
     if claimed.scalar_one_or_none() is None:  # another request saved it first
         return (await db.execute(month_stmt)).scalar_one_or_none()
     for account, suggestion in (await suggest(
-        db, household_id=household_id, project_id=project_id, period=period
+        db, household_id=household_id, project_id=project_id, period=period, today=today
     )).items():
         db.add(PlanLine(
             household_id=household_id, project_id=project_id, period=period, account_id=account,
@@ -386,7 +390,7 @@ async def plan_view(ctx, project_id: uuid.UUID, period: str, *, today: date | No
     else:
         state = "actual_only"
     estimates = (
-        await suggest(db, household_id=household_id, project_id=project_id, period=period)
+        await suggest(db, household_id=household_id, project_id=project_id, period=period, today=today)
         if state == "estimate" else {}
     )
     start, end = period_bounds(period)
@@ -525,8 +529,270 @@ async def use_suggestion(ctx, project_id, account_id, period: str, *, today: dat
         ))).scalar_one_or_none()
         if line is not None:
             fresh = (await suggest(ctx.db, household_id=ctx.household_id, project_id=project_id,
-                                   period=period)).get(account_id)
+                                   period=period, today=today)).get(account_id)
             line.amount = fresh.amount if fresh else ZERO
             line.source = fresh.source if fresh else "none"
             line.edited = False
     await ctx.db.flush()
+
+
+# --- whole organization, the worker's monthly save, cash flow -------------------------------
+
+async def _org_currency(db: AsyncSession, household_id: uuid.UUID) -> str:
+    from app.services.currencies import household_settings
+
+    return (await household_settings(db, household_id)).base_currency
+
+
+async def _live_projects(db: AsyncSession, household_id: uuid.UUID) -> list[Project]:
+    return list((await db.execute(
+        select(Project).where(Project.household_id == household_id, Project.deleted_at.is_(None))
+        .order_by(Project.name)
+    )).scalars().all())
+
+
+async def org_plan_view(ctx, period: str, *, today: date | None = None):
+    """Every project's month converted into the organization's currency, and their total. A project
+    whose figures need a missing rate is listed with the rates it needs and left out of the total."""
+    from app.schemas.plan import OrgFigures, OrgLimitRead, OrgPlanRead, OrgProjectRead, OrgTotals
+    from app.services.budgets import MissingRates, compute_budget_spend
+
+    today = today or date.today()
+    db, household_id = ctx.db, ctx.household_id
+    currency = await _org_currency(db, household_id)
+    book = await load_rate_book(db, household_id)
+    first_day = period_bounds(period)[0]
+    if period == period_of(today):
+        await _carry_limits(db, household_id, None, period)
+        await db.flush()
+    sums = {k: {"original": ZERO, "projected": ZERO, "actual": ZERO} for k in ("income", "spending")}
+    any_original = any_projected = False
+    projects: list[OrgProjectRead] = []
+    for project in await _live_projects(db, household_id):
+        view = await plan_view(ctx, project.id, period, today=today)
+        factor = Decimal("1") if project.base_currency == currency else book.lookup(project.base_currency, currency, first_day)
+        missing = list(view.missing_rates)
+        if factor is None:
+            missing.extend(_missing_list({(project.base_currency, currency): first_day}))
+        if missing:
+            projects.append(OrgProjectRead(project_id=project.id, name=project.name, currency=project.base_currency,
+                                           state=view.state, income=None, spending=None, missing_rates=missing))
+            continue
+
+        def conv(figures, key):
+            value = None if figures is None else getattr(figures, key)
+            return None if value is None else value * factor
+
+        out = {}
+        for key, figures in (("income", view.totals.income), ("spending", view.totals.spending)):
+            converted = OrgFigures(original=conv(figures, "original"), projected=conv(figures, "projected"),
+                                   actual=conv(figures, "actual"))
+            out[key] = converted
+            for part in ("original", "projected", "actual"):
+                value = getattr(converted, part)
+                if value is not None:
+                    sums[key][part] += value
+            any_original |= converted.original is not None
+            any_projected |= converted.projected is not None
+        projects.append(OrgProjectRead(project_id=project.id, name=project.name, currency=project.base_currency,
+                                       state=view.state, income=out["income"], spending=out["spending"]))
+
+    def total(key: str) -> OrgFigures:
+        s = sums[key]
+        return OrgFigures(original=s["original"] if any_original else None,
+                          projected=s["projected"] if any_projected else None, actual=s["actual"])
+
+    limits = []
+    view = await ctx.balance_view()
+    for budget in (await db.execute(
+        select(Budget).where(Budget.household_id == household_id, Budget.project_id.is_(None), Budget.period == period)
+        .order_by(Budget.created_at)
+    )).scalars().all():
+        try:
+            spent = await compute_budget_spend(db, household_id=household_id, project_id=None, period=period,
+                                               view=view, currency=budget.currency)
+        except MissingRates:
+            spent = None
+        limits.append(OrgLimitRead(budget_id=budget.id, name=budget.name, amount=budget.limit_amount,
+                                   carry_forward=budget.carry_forward, spent=spent))
+    return OrgPlanRead(period=period, currency=currency, projects=projects,
+                       totals=OrgTotals(income=total("income"), spending=total("spending")), limits=limits)
+
+
+async def save_current_months(today: date | None = None) -> int:
+    """Save this month's plan for every project of every active organization (idempotent); carry
+    organization-wide spending limits. Returns how many months were looked at."""
+    import logging
+
+    from app.core import db as core_db
+    from app.models.household import Household
+
+    log = logging.getLogger(__name__)
+    today = today or date.today()
+    period = period_of(today)
+    async with core_db.system_session() as system:
+        rows = (await system.execute(
+            select(Household.id, Household.owner_user_id, Project.id)
+            .join(Project, Project.household_id == Household.id)
+            .where(Household.is_active.is_(True), Project.deleted_at.is_(None))
+        )).all()
+    by_household: dict[uuid.UUID, tuple[uuid.UUID, list[uuid.UUID]]] = {}
+    for household_id, owner, project_id in rows:
+        by_household.setdefault(household_id, (owner, []))[1].append(project_id)
+    seen = 0
+    for household_id, (owner, project_ids) in by_household.items():
+        try:
+            async with core_db.SessionFactory() as session:
+                async with session.begin():
+                    await core_db.set_rls_context(session, household_id=str(household_id), user_id=str(owner))
+                    for project_id in project_ids:
+                        await ensure_saved(session, household_id=household_id, project_id=project_id, today=today)
+                        seen += 1
+                    await _carry_limits(session, household_id, None, period)
+        except Exception:  # noqa: BLE001 - one organization must not stop the rest
+            log.exception("saving the monthly plan failed for household %s", household_id)
+    return seen
+
+
+async def _cash_ids(db: AsyncSession, household_id: uuid.UUID) -> set[uuid.UUID]:
+    """Asset accounts flagged cash-or-bank and everything under them (as Reports count cash)."""
+    accounts = (await db.execute(
+        select(Account.id, Account.parent_account_id, Account.is_cash, Account.type)
+        .where(Account.household_id == household_id)
+    )).all()
+    children: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for account_id, parent, _cash, _type in accounts:
+        if parent is not None:
+            children.setdefault(parent, []).append(account_id)
+    out: set[uuid.UUID] = set()
+    stack = [a for a, _p, cash, kind in accounts if cash and kind is AccountType.asset]
+    while stack:
+        current = stack.pop()
+        if current not in out:
+            out.add(current)
+            stack.extend(children.get(current, []))
+    return out
+
+
+async def _planned_totals(db, household_id, project_id: uuid.UUID, period: str, current: str,
+                          today: date) -> tuple[Decimal, Decimal]:
+    """(planned income, planned spending) of a project's month in its own currency."""
+    kinds = await category_kinds(db, household_id)
+    if period == current:
+        await ensure_saved(db, household_id=household_id, project_id=project_id, today=today)
+        figures = {
+            line.account_id: line.amount
+            for line in (await db.execute(
+                select(PlanLine).where(PlanLine.project_id == project_id, PlanLine.period == period)
+            )).scalars().all()
+        }
+    else:
+        figures = {a: s.amount for a, s in (await suggest(
+            db, household_id=household_id, project_id=project_id, period=period, today=today
+        )).items()}
+    income = sum((v for a, v in figures.items() if kinds.get(a) == "income"), ZERO)
+    spending = sum((v for a, v in figures.items() if kinds.get(a) == "expense"), ZERO)
+    return income, spending
+
+
+async def cash_flow(ctx, project_id: uuid.UUID | None, months_back: int, months_ahead: int,
+                    *, today: date | None = None):
+    """Month by month: actual cash and bank movement for past months and this month, projected from
+    the plan for this month and the months ahead (plus loan principal), in the project's currency,
+    or the organization's for the whole organization."""
+    from app.models.loan import Loan, LoanInstallment
+    from app.schemas.plan import CashFlowMonth, CashFlowRead
+
+    today = today or date.today()
+    db, household_id = ctx.db, ctx.household_id
+    current = period_of(today)
+    if project_id is None:
+        projects = await _live_projects(db, household_id)
+        currency = await _org_currency(db, household_id)
+    else:
+        projects = [await _project(db, household_id, project_id)]
+        currency = projects[0].base_currency
+    scope = [p.id for p in projects]
+    book = await load_rate_book(db, household_id)
+    converter = Converter(book=book, target=currency, mode="convert")
+    cash = await _cash_ids(db, household_id)
+    rows = [
+        r for r in await ledger_rows(db, household_id=household_id, view=await ctx.balance_view(),
+                                     project_ids=scope, date_to=today, account_types=[AccountType.asset])
+        if r.account_id in cash
+    ] if scope else []
+    moves = [(r.date, converter.movement(r)) for r in rows]
+    moves = [(d, v) for d, v in moves if v is not None]
+    missing: dict[tuple[str, str], date] = dict(converter.missing)
+
+    def balance_before(day: date) -> Decimal:
+        return sum((v for d, v in moves if d < day), ZERO)
+
+    def flows(start: date, end: date) -> tuple[Decimal, Decimal]:
+        inside = [v for d, v in moves if start <= d <= end]
+        return sum((v for v in inside if v > 0), ZERO), -sum((v for v in inside if v < 0), ZERO)
+
+    def to_currency(amount: Decimal, from_currency: str, on: date) -> Decimal | None:
+        if from_currency == currency or not amount:
+            return amount
+        rate = book.lookup(from_currency, currency, on)
+        if rate is None:
+            missing.setdefault((from_currency, currency), on)
+            return None
+        return amount * rate
+
+    loans = (await db.execute(
+        select(Loan.id, Loan.currency).where(Loan.project_id.in_(scope), Loan.active.is_(True))
+    )).all() if scope else []
+    loan_currency = dict(loans)
+    instalments = (await db.execute(
+        select(LoanInstallment.loan_id, LoanInstallment.due_date, LoanInstallment.principal)
+        .where(LoanInstallment.loan_id.in_(list(loan_currency)), LoanInstallment.status == "scheduled")
+    )).all() if loan_currency else []
+
+    months: list[CashFlowMonth] = []
+    carried: Decimal | None = None
+    for offset in range(-months_back, months_ahead + 1):
+        month = shift_period(current, offset)
+        start, end = period_bounds(month)
+        kind = "past" if offset < 0 else "current" if offset == 0 else "future"
+        if kind == "past":
+            got_in, got_out = flows(start, end)
+            opening = balance_before(start)
+            months.append(CashFlowMonth(month=month, kind=kind, starts_with=opening, actual_in=got_in,
+                                        actual_out=got_out, projected_in=None, projected_out=None,
+                                        loan_principal=None, ends_with_actual=opening + got_in - got_out,
+                                        ends_with_projected=None))
+            continue
+        planned_in = planned_out = ZERO
+        for project in projects:
+            income, spending = await _planned_totals(db, household_id, project.id, month, current, today)
+            income_c = to_currency(income, project.base_currency, start)
+            spending_c = to_currency(spending, project.base_currency, start)
+            planned_in += income_c or ZERO
+            planned_out += spending_c or ZERO
+        principal = ZERO
+        for loan_id, due, amount in instalments:
+            if start <= due <= end:
+                principal += to_currency(amount, loan_currency[loan_id], start) or ZERO
+        if kind == "current":
+            got_in, got_out = flows(start, today)
+            opening = balance_before(start)
+            now = opening + got_in - got_out
+            # what is still to come this month: the planned part not yet seen, and unpaid instalments
+            expected = now + max(planned_in - got_in, ZERO) - max(planned_out - got_out, ZERO) - principal
+            months.append(CashFlowMonth(month=month, kind=kind, starts_with=opening, actual_in=got_in,
+                                        actual_out=got_out, projected_in=planned_in, projected_out=planned_out,
+                                        loan_principal=principal, ends_with_actual=now,
+                                        ends_with_projected=expected))
+            carried = expected
+        else:
+            opening = carried if carried is not None else balance_before(start)
+            ends = opening + planned_in - planned_out - principal
+            months.append(CashFlowMonth(month=month, kind=kind, starts_with=opening, actual_in=None,
+                                        actual_out=None, projected_in=planned_in, projected_out=planned_out,
+                                        loan_principal=principal, ends_with_actual=None,
+                                        ends_with_projected=ends))
+            carried = ends
+    return CashFlowRead(currency=currency, project_id=project_id, months=months,
+                        missing_rates=_missing_list(missing))

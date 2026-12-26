@@ -103,6 +103,10 @@ async def run_once(today: date | None = None) -> int:
                     made += await post_due_instalments(ctx, today)
         except Exception:  # noqa: BLE001 - one household must not stop the rest
             log.exception("recurring entries failed for household %s", household_id)
+    # each project's monthly plan is saved once its month starts (idempotent, so every pass is fine)
+    from app.services.plan import save_current_months
+
+    await save_current_months(today)
     return made
 
 

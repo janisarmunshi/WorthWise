@@ -43,7 +43,8 @@ async def test_average_counts_empty_months_as_zero(env):
     await post_txn(client, own, b, "999", day="2027-01-02")  # the plan month itself never counts
     _, sys_sessions, _ = env
     async with sys_sessions() as s:
-        avg = await average_actuals(s, household_id=hh, project_id=project, period="2027-01")
+        avg = await average_actuals(s, household_id=hh, project_id=project, period="2027-01",
+                                    today=date(2027, 1, 10))
     assert avg[uuid.UUID(b["expense"])] == Decimal("300")  # (300 + 0 + 600) / 3
 
 
@@ -52,7 +53,8 @@ async def test_average_starts_at_first_activity(env):
     await post_txn(client, own, b, "400", day="2026-12-05")  # first entry ever: one month to average
     _, sys_sessions, _ = env
     async with sys_sessions() as s:
-        avg = await average_actuals(s, household_id=hh, project_id=project, period="2027-01")
+        avg = await average_actuals(s, household_id=hh, project_id=project, period="2027-01",
+                                    today=date(2027, 1, 10))
     assert avg[uuid.UUID(b["expense"])] == Decimal("400")
 
 
@@ -67,7 +69,7 @@ async def test_suggest_order(env):
         s.add(_recurring(hh, project, expense, cash, "2000", date(2026, 11, 3)))
         s.add(PlanOverride(household_id=hh, project_id=project, account_id=income, from_period="2026-12", amount=Decimal("2600")))
         await s.commit()
-        got = await suggest(s, household_id=hh, project_id=project, period="2027-01")
+        got = await suggest(s, household_id=hh, project_id=project, period="2027-01", today=date(2027, 1, 10))
     assert got[expense] == Suggestion(Decimal("2000"), "recurring")
     assert got[income] == Suggestion(Decimal("2600"), "yours")
     assert rent is None or rent not in got
@@ -105,3 +107,15 @@ async def test_ensure_saved_once(env):
         assert line.source == "average" and line.edited is False
         jan = (await s.execute(select(Budget).where(Budget.period == "2027-01"))).scalars().all()
         assert [(x.name, x.limit_amount, x.carry_forward) for x in jan] == [("Home", Decimal("7000"), True)]
+
+
+async def test_future_months_average_the_latest_complete_months(env):
+    client, own, b, hh, project = await _world(env)
+    await post_txn(client, own, b, "300", day="2026-11-05")
+    await post_txn(client, own, b, "600", day="2026-12-05")
+    _, sys_sessions, _ = env
+    async with sys_sessions() as s:
+        # on 10 Jan 2027, April's 3 months before it (Jan-Mar) have not happened: use Oct-Dec
+        avg = await average_actuals(s, household_id=hh, project_id=project, period="2027-04",
+                                    today=date(2027, 1, 10))
+    assert avg[uuid.UUID(b["expense"])] == Decimal("450")  # (300 + 600) / 2, books start in November
