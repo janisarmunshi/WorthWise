@@ -17,10 +17,12 @@ from app.db.seed import COA_ADDONS
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance
 from app.services.account_codes import next_child_code, next_top_level_code
-from app.services.headings import CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS, heading_ids
+from app.services.headings import ADVANCE_PAID, ADVANCE_RECEIVED, CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS, heading_ids
 
 CURRENCY_EXCHANGE_NAME = "Currency exchange"
 EXCHANGE_GAIN_LOSS_NAME = "Exchange loss and gain"
+ADVANCE_RECEIVED_NAME = "Received in advance"
+ADVANCE_PAID_NAME = "Paid in advance"
 
 # left free, so a template added later still finds its own codes unused
 _TEMPLATE_CODES = frozenset(row[0] for rows in COA_ADDONS.values() for row in rows)
@@ -149,4 +151,34 @@ async def ensure_exchange_gain_loss(db: AsyncSession, household_id: uuid.UUID) -
         normal=NormalBalance.debit,
         heading="5000",
         locked=False,
+    )
+
+
+async def ensure_advance_received(db: AsyncSession, household_id: uuid.UUID) -> Account:
+    """The locked liability where money received for a later month waits for that month."""
+    found = await _locked_lookup(db, household_id, ADVANCE_RECEIVED)
+    return found or await _create(
+        db,
+        household_id,
+        key=ADVANCE_RECEIVED,
+        name=ADVANCE_RECEIVED_NAME,
+        type_=AccountType.liability,
+        normal=NormalBalance.credit,
+        heading="2000",
+        locked=True,
+    )
+
+
+async def ensure_advance_paid(db: AsyncSession, household_id: uuid.UUID) -> Account:
+    """The locked asset where money paid for a later month waits for that month."""
+    found = await _locked_lookup(db, household_id, ADVANCE_PAID)
+    return found or await _create(
+        db,
+        household_id,
+        key=ADVANCE_PAID,
+        name=ADVANCE_PAID_NAME,
+        type_=AccountType.asset,
+        normal=NormalBalance.debit,
+        heading="1000",
+        locked=True,
     )

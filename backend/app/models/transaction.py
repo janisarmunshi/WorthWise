@@ -139,6 +139,12 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     )
     # Both halves of a transfer between currencies carry the same value (services.currency_transfer).
     transfer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # An entry received or paid in advance: the month (its 1st) its income or spending belongs to.
+    advance_month: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The clearing entry the app made for an advance points at that advance (services.advance).
+    advance_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("transaction.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     voided_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True
