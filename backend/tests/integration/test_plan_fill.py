@@ -96,6 +96,7 @@ async def test_ensure_saved_once(env):
                      limit_amount=Decimal("1"), carry_forward=True))
         await s.commit()
         first = await ensure_saved(s, household_id=hh, project_id=project, today=date(2027, 1, 10))
+        await s.commit()
         second = await ensure_saved(s, household_id=hh, project_id=project, today=date(2027, 1, 11))
         assert first is not None and second is not None and first.id == second.id
         assert (await s.execute(select(func.count()).select_from(PlanMonth))).scalar_one() == 1

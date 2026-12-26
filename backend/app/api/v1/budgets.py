@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_household, require_permission
 from app.models.budget import Budget
 from app.models.project import Project
-from app.schemas.budget import BudgetCreate, BudgetRead
+from app.schemas.budget import BudgetCreate, BudgetRead, BudgetUpdate
 from app.schemas.report import MissingRate
 from app.services.budgets import MissingRates, compute_budget_spend
 from app.services.currencies import household_currency
@@ -78,8 +80,47 @@ async def create_budget(
         period=payload.period,
         limit_amount=float(payload.limit_amount),
         notes=payload.notes,
+        carry_forward=payload.carry_forward,
     )
     ctx.db.add(budget)
     await ctx.db.flush()
     await ctx.db.refresh(budget)
     return await _read(ctx, budget, await ctx.balance_view())
+
+
+async def _own_budget(ctx: RequestContext, budget_id) -> Budget:
+    budget = (await ctx.db.execute(
+        select(Budget).where(Budget.id == budget_id, Budget.household_id == ctx.household_id)
+    )).scalar_one_or_none()
+    if budget is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="budget not found")
+    if budget.project_id is None:
+        if not ctx.sees_org_wide:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="no access to this budget")
+    else:
+        ctx.require_project_write(budget.project_id)
+    return budget
+
+
+@router.patch("/budgets/{budget_id}", response_model=BudgetRead)
+async def update_budget(
+    budget_id: uuid.UUID,
+    payload: BudgetUpdate,
+    ctx: RequestContext = Depends(require_permission("budget.manage")),
+) -> BudgetRead:
+    budget = await _own_budget(ctx, budget_id)
+    if payload.limit_amount is not None:
+        budget.limit_amount = payload.limit_amount
+    if payload.carry_forward is not None:
+        budget.carry_forward = payload.carry_forward
+    await ctx.db.flush()
+    return await _read(ctx, budget, await ctx.balance_view())
+
+
+@router.delete("/budgets/{budget_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_budget(
+    budget_id: uuid.UUID,
+    ctx: RequestContext = Depends(require_permission("budget.manage")),
+) -> None:
+    await ctx.db.delete(await _own_budget(ctx, budget_id))
+    await ctx.db.flush()

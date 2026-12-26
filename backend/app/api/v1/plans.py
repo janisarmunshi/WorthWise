@@ -1,0 +1,62 @@
+"""Monthly plan API: a project's month (projected original/current, actual, difference) and edits."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+
+from app.api.deps import RequestContext, require_household, require_permission
+from app.models.project import Project
+from app.schemas.plan import PERIOD, PlanFigureUpdate, PlanRead
+from app.services import plan as plans
+
+router = APIRouter(tags=["plans"])
+
+
+async def _readable(ctx: RequestContext, project_id: uuid.UUID) -> None:
+    exists = (await ctx.db.execute(
+        select(Project.id).where(Project.id == project_id, Project.household_id == ctx.household_id,
+                                 Project.deleted_at.is_(None))
+    )).scalar_one_or_none()
+    if exists is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="project not found")
+    if not ctx.can_access_project(project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="no access to this project")
+
+
+@router.get("/plans/{project_id}", response_model=PlanRead)
+async def get_plan(
+    project_id: uuid.UUID,
+    period: str = Query(pattern=PERIOD),
+    ctx: RequestContext = Depends(require_household),
+) -> PlanRead:
+    await _readable(ctx, project_id)
+    return await plans.plan_view(ctx, project_id, period)
+
+
+@router.put("/plans/{project_id}/lines/{account_id}", response_model=PlanRead)
+async def set_plan_figure(
+    project_id: uuid.UUID,
+    account_id: uuid.UUID,
+    payload: PlanFigureUpdate,
+    ctx: RequestContext = Depends(require_permission("budget.manage")),
+) -> PlanRead:
+    await _readable(ctx, project_id)
+    ctx.require_project_write(project_id)
+    await plans.set_figure(ctx, project_id, account_id, payload.period, payload.amount, payload.this_month_only)
+    return await plans.plan_view(ctx, project_id, payload.period)
+
+
+@router.delete("/plans/{project_id}/lines/{account_id}", response_model=PlanRead)
+async def use_plan_suggestion(
+    project_id: uuid.UUID,
+    account_id: uuid.UUID,
+    period: str = Query(pattern=PERIOD),
+    ctx: RequestContext = Depends(require_permission("budget.manage")),
+) -> PlanRead:
+    await _readable(ctx, project_id)
+    ctx.require_project_write(project_id)
+    await plans.use_suggestion(ctx, project_id, account_id, period)
+    return await plans.plan_view(ctx, project_id, period)

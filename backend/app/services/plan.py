@@ -312,5 +312,221 @@ async def ensure_saved(
             original_amount=suggestion.amount, amount=suggestion.amount, source=suggestion.source,
         ))
     await _carry_limits(db, household_id, project_id, period)
-    await db.commit()
+    await db.flush()  # the caller's transaction commits (a request, or the worker)
     return (await db.execute(month_stmt)).scalar_one()
+
+
+# --- reading and editing a project's month (request side) ------------------------------------
+
+ENDED = "This month has ended; its plan is read only"
+
+
+def _difference(kind: str, projected: Decimal | None, actual: Decimal) -> Decimal | None:
+    if projected is None:
+        return None
+    return projected - actual if kind == "expense" else actual - projected
+
+
+def _figures(kind: str, original: Decimal | None, projected: Decimal | None, actual: Decimal):
+    from app.schemas.plan import Figures
+
+    return Figures(original=original, projected=projected, actual=actual,
+                   difference=_difference(kind, projected, actual))
+
+
+def _missing_list(missing: dict[tuple[str, str], date]):
+    from app.schemas.report import MissingRate
+
+    return [MissingRate(from_currency=a, to_currency=b, on_date=on) for (a, b), on in sorted(missing.items())]
+
+
+async def _limit(ctx, project_id: uuid.UUID, period: str, view):
+    from app.schemas.plan import PlanLimit
+    from app.services.budgets import MissingRates, compute_budget_spend
+
+    budget = (
+        await ctx.db.execute(
+            select(Budget).where(Budget.household_id == ctx.household_id, Budget.project_id == project_id,
+                                 Budget.period == period).order_by(Budget.created_at)
+        )
+    ).scalars().first()
+    if budget is None:
+        return None
+    try:
+        spent = await compute_budget_spend(ctx.db, household_id=ctx.household_id, project_id=project_id,
+                                           period=period, view=view, currency=budget.currency)
+    except MissingRates:
+        spent = None
+    return PlanLimit(budget_id=budget.id, amount=budget.limit_amount, carry_forward=budget.carry_forward, spent=spent)
+
+
+async def plan_view(ctx, project_id: uuid.UUID, period: str, *, today: date | None = None):
+    """A project's month as the caller may see it; saves the current month first."""
+    from app.schemas.plan import NetFigures, PlanRead, PlanRowRead, PlanTotals
+
+    today = today or date.today()
+    current = period_of(today)
+    db, household_id = ctx.db, ctx.household_id
+    project = await _project(db, household_id, project_id)
+    if period == current:
+        await ensure_saved(db, household_id=household_id, project_id=project_id, today=today)
+    saved = {
+        line.account_id: line
+        for line in (await db.execute(
+            select(PlanLine).where(PlanLine.project_id == project_id, PlanLine.period == period)
+        )).scalars().all()
+    }
+    is_saved = bool(saved) or (await db.execute(
+        select(PlanMonth.id).where(PlanMonth.project_id == project_id, PlanMonth.period == period)
+    )).scalar_one_or_none() is not None
+    if is_saved:
+        state = "saved"
+    elif period > current:
+        state = "estimate"
+    else:
+        state = "actual_only"
+    estimates = (
+        await suggest(db, household_id=household_id, project_id=project_id, period=period)
+        if state == "estimate" else {}
+    )
+    start, end = period_bounds(period)
+    view = await ctx.balance_view()
+    actual, missing = await actuals(db, household_id=household_id, project_id=project_id, date_from=start,
+                                    date_to=end, view=view, currency=project.base_currency)
+    kinds = await category_kinds(db, household_id)
+    archived = set((await db.execute(
+        select(Account.id).where(Account.household_id == household_id, Account.is_active.is_(False))
+    )).scalars().all())
+
+    rows: list[PlanRowRead] = []
+    sums = {k: {"original": ZERO, "projected": ZERO, "actual": ZERO} for k in ("income", "expense")}
+    for account in sorted(set(saved) | set(estimates) | set(actual), key=str):
+        kind = kinds.get(account)
+        if kind is None:
+            continue
+        line, guess, got = saved.get(account), estimates.get(account), actual.get(account, ZERO)
+        if line is not None:
+            original, projected, source, edited = line.original_amount, line.amount, line.source, line.edited
+        elif guess is not None:
+            original, projected, source, edited = None, guess.amount, guess.source, False
+        elif state == "actual_only":
+            original, projected, source, edited = None, None, "none", False
+        else:  # nothing expected for it this month
+            original, projected, source, edited = (ZERO if state == "saved" else None), ZERO, "none", False
+        if not projected and not got and not original:
+            continue
+        rows.append(PlanRowRead(
+            account_id=account, kind=kind, original=original, projected=projected, source=source,
+            edited=edited, actual=got, difference=_difference(kind, projected, got),
+            archived=account in archived,
+        ))
+        sums[kind]["original"] += original or ZERO
+        sums[kind]["projected"] += projected or ZERO
+        sums[kind]["actual"] += got
+    has_original = state == "saved"
+    has_projection = state != "actual_only"
+
+    def total(kind: str):
+        s = sums[kind]
+        return _figures(kind, s["original"] if has_original else None,
+                        s["projected"] if has_projection else None, s["actual"])
+
+    def net(key: str) -> Decimal:
+        return sums["income"][key] - sums["expense"][key]
+
+    since = (await db.execute(
+        select(func.min(PlanMonth.period)).where(PlanMonth.project_id == project_id)
+    )).scalar_one_or_none()
+    return PlanRead(
+        project_id=project_id, period=period, currency=project.base_currency, state=state, rows=rows,
+        totals=PlanTotals(income=total("income"), spending=total("expense")),
+        net=NetFigures(original=net("original") if has_original else None,
+                       projected=net("projected") if has_projection else None, actual=net("actual")),
+        limit=await _limit(ctx, project_id, period, view),
+        missing_rates=_missing_list(missing), planning_since=since,
+    )
+
+
+def _refuse_ended(period: str, today: date) -> None:
+    from fastapi import HTTPException
+
+    if period < period_of(today):
+        raise HTTPException(status_code=409, detail=ENDED)
+
+
+async def _check_category(ctx, account_id: uuid.UUID) -> None:
+    from fastapi import HTTPException
+
+    if account_id not in await category_kinds(ctx.db, ctx.household_id):
+        raise HTTPException(status_code=400, detail="Choose an income or spending category")
+
+
+async def _upsert_override(ctx, project_id, account_id, from_period, amount, only_month) -> None:
+    await ctx.db.execute(
+        insert(PlanOverride)
+        .values(id=uuid.uuid4(), household_id=ctx.household_id, project_id=project_id, account_id=account_id,
+                from_period=from_period, amount=amount, only_month=only_month)
+        .on_conflict_do_update(constraint="uq_plan_override", set_={"amount": amount})
+    )
+
+
+async def set_figure(ctx, project_id, account_id, period: str, amount: Decimal, this_month_only: bool,
+                     *, today: date | None = None) -> None:
+    """A person's figure: the current month's saved line (and later months unless this month only),
+    or a future month's figure from that month on (or only that month)."""
+    today = today or date.today()
+    _refuse_ended(period, today)
+    await _check_category(ctx, account_id)
+    if period == period_of(today):
+        await ensure_saved(ctx.db, household_id=ctx.household_id, project_id=project_id, today=today)
+        line = (await ctx.db.execute(select(PlanLine).where(
+            PlanLine.project_id == project_id, PlanLine.period == period, PlanLine.account_id == account_id
+        ))).scalar_one_or_none()
+        if line is None:  # a category added to the month: it had no projection, so its original is 0
+            ctx.db.add(PlanLine(household_id=ctx.household_id, project_id=project_id, period=period,
+                                account_id=account_id, original_amount=ZERO, amount=amount, source="yours",
+                                edited=True))
+        else:
+            line.amount, line.source, line.edited = amount, "yours", True
+        if not this_month_only:
+            await _upsert_override(ctx, project_id, account_id, next_period(period), amount, False)
+    else:
+        await _upsert_override(ctx, project_id, account_id, period, amount, this_month_only)
+    await ctx.db.flush()
+
+
+async def use_suggestion(ctx, project_id, account_id, period: str, *, today: date | None = None) -> None:
+    """Drop the person's figures for the category from ``period`` on; the current month's line goes
+    back to a fresh suggestion (its original stays)."""
+    today = today or date.today()
+    _refuse_ended(period, today)
+    from sqlalchemy import delete
+
+    current = period_of(today)
+    mine = (PlanOverride.project_id == project_id, PlanOverride.account_id == account_id)
+    # a figure carried from an earlier month keeps applying to the months before ``period``
+    for carried in (await ctx.db.execute(select(PlanOverride).where(
+        *mine, PlanOverride.only_month.is_(False), PlanOverride.from_period < period
+    ))).scalars().all():
+        month = max(carried.from_period, next_period(current))
+        while month < period:
+            await ctx.db.execute(
+                insert(PlanOverride)
+                .values(id=uuid.uuid4(), household_id=ctx.household_id, project_id=project_id,
+                        account_id=account_id, from_period=month, amount=carried.amount, only_month=True)
+                .on_conflict_do_nothing(constraint="uq_plan_override")
+            )
+            month = next_period(month)
+        await ctx.db.delete(carried)
+    await ctx.db.execute(delete(PlanOverride).where(*mine, PlanOverride.from_period >= period))
+    if period == period_of(today):
+        line = (await ctx.db.execute(select(PlanLine).where(
+            PlanLine.project_id == project_id, PlanLine.period == period, PlanLine.account_id == account_id
+        ))).scalar_one_or_none()
+        if line is not None:
+            fresh = (await suggest(ctx.db, household_id=ctx.household_id, project_id=project_id,
+                                   period=period)).get(account_id)
+            line.amount = fresh.amount if fresh else ZERO
+            line.source = fresh.source if fresh else "none"
+            line.edited = False
+    await ctx.db.flush()

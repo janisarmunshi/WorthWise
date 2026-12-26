@@ -12,6 +12,7 @@ from app.api.v1 import (
     activity,
     export,
     budgets,
+    plans,
     category_budgets,
     fx,
     goals,
@@ -44,6 +45,7 @@ api_router.include_router(projects.router)
 api_router.include_router(accounts.router)
 api_router.include_router(instruments.router)
 api_router.include_router(budgets.router)
+api_router.include_router(plans.router)
 api_router.include_router(category_budgets.router)
 api_router.include_router(vaults.router)
 api_router.include_router(transactions.router)
