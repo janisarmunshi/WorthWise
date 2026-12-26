@@ -228,3 +228,87 @@ async def test_read_links_the_pair(env):
     listed = (await client.get(f"{API}/transactions", params={"project_id": b["project"]}, headers=own)).json()
     by_id = {t["id"]: t for t in listed}
     assert by_id[orig["advance_entry_id"]]["advance_of_id"] == orig["id"]
+
+
+CLEARING_LOCKED = "This entry comes from an advance; change the entry it came from."
+
+
+async def _pair(client, own, b, **kw):
+    orig = (await _advance(client, own, b, **kw)).json()
+    return orig, await _get(client, own, orig["advance_entry_id"])
+
+
+async def test_voiding_the_advance_voids_both(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig, clearing = await _pair(client, own, b)
+    r = await client.post(f"{API}/transactions/{orig['id']}/void", json={"reason": "typed twice"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert (await _get(client, own, clearing["id"]))["status"] == "void"
+
+
+async def test_clearing_entry_cannot_be_changed_alone(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    _orig, clearing = await _pair(client, own, b)
+    body = {"project_id": b["project"], "date": clearing["date"], "currency": "USD", "status": "posted",
+            "lines": [{"account_id": b["cash"], "direction": "debit", "amount": "1"},
+                      {"account_id": b["income"], "direction": "credit", "amount": "1"}]}
+    for r in (
+        await client.post(f"{API}/transactions/{clearing['id']}/void", json={"reason": "x"}, headers=own),
+        await client.post(f"{API}/transactions/{clearing['id']}/correct", json=body, headers=own),
+        await client.post(f"{API}/transactions/{clearing['id']}/reverse", json={}, headers=own),
+    ):
+        assert r.status_code == 409 and r.json()["detail"] == CLEARING_LOCKED, r.text
+    assert (await _get(client, own, clearing["id"]))["status"] == "posted"
+
+
+async def test_correcting_the_advance_replaces_both(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig, clearing = await _pair(client, own, b)
+    body = {"project_id": b["project"], "date": f"{LAST}-18", "currency": "USD", "status": "posted", "description": "LLA",
+            "advance_month": f"{NEXT}-01",
+            "lines": [{"account_id": b["cash"], "direction": "debit", "amount": "9000"},
+                      {"account_id": b["income"], "direction": "credit", "amount": "9000"}]}
+    r = await client.post(f"{API}/transactions/{orig['id']}/correct", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    assert (await _get(client, own, orig["id"]))["status"] == "void"
+    assert (await _get(client, own, clearing["id"]))["status"] == "void"
+    new_clearing = await _get(client, own, r.json()["advance_entry_id"])
+    assert new_clearing["date"] == f"{NEXT}-01" and {float(ln["amount"]) for ln in new_clearing["lines"]} == {9000.0}
+
+
+async def test_reversing_the_advance_reverses_both(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig, clearing = await _pair(client, own, b, month=NEXT)
+    rev_day = f"{LAST}-25"
+    r = await client.post(f"{API}/transactions/{orig['id']}/reverse", json={"date": rev_day}, headers=own)
+    assert r.status_code == 201, r.text
+    rev = r.json()
+    assert rev["date"] == rev_day and rev["reversal_of_id"] == orig["id"]
+    assert (await _get(client, own, clearing["id"]))["reversed_by_id"]
+    clearing_rev = await _get(client, own, (await _get(client, own, clearing["id"]))["reversed_by_id"])
+    assert clearing_rev["date"] == f"{NEXT}-01"  # its own date is later than the chosen one
+    assert clearing_rev["advance_of_id"] == rev["id"] and rev["advance_entry_id"] == clearing_rev["id"]
+    # the income never lands anywhere: the two months net to nothing
+    p = await client.get(f"{API}/plans/{b['project']}", params={"period": NEXT}, headers=own)
+    assert float(p.json()["totals"]["income"]["actual"]) == 0
+
+
+async def test_void_refused_when_the_clearing_month_is_locked(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig, clearing = await _pair(client, own, b)
+    r = await client.put(f"{API}/households/current/lock-date", json={"lock_date": f"{NOW}-01"}, headers=own)
+    assert r.status_code == 200, r.text
+    r = await client.post(f"{API}/transactions/{orig['id']}/void", json={"reason": "x"}, headers=own)
+    assert r.status_code in (400, 409, 423), r.text
+    assert (await _get(client, own, orig["id"]))["status"] == "posted"
+    assert (await _get(client, own, clearing["id"]))["status"] == "posted"

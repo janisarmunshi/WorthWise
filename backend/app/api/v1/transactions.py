@@ -478,11 +478,15 @@ async def void_transaction(
 ) -> TransactionRead:
     txn = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
+    adv.assert_not_clearing(txn)
     other = await transfers.other_half_to_change(ctx, txn)
     # the reason was typed for this entry; the other half may have readers who can't open this one
     halves = [(txn, body.reason)]
     if other is not None:
         halves.append((other, transfers.OTHER_VOIDED))
+    clearing = await adv.clearing_of(ctx, txn)
+    if clearing is not None:
+        halves.append((clearing, "its advance was voided"))
     for half, _ in halves:
         require_status(
             half,
@@ -514,6 +518,7 @@ async def correct_transaction(
     """Atomically void the original ("corrected") and post the replacement."""
     orig = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(orig.project_id, [ln.account_id for ln in orig.lines])
+    adv.assert_not_clearing(orig)
     if orig.transfer_id is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -528,6 +533,9 @@ async def correct_transaction(
     assert_can_touch_amounts(ctx, orig)
     await assert_not_reversed(ctx, orig)
     await assert_not_reconciled(ctx, orig)
+    old_clearing = await adv.clearing_of(ctx, orig)
+    if old_clearing is not None:
+        await assert_dates_unlocked(ctx, old_clearing.date)
     if payload.status is not TransactionStatus.posted:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -570,6 +578,8 @@ async def correct_transaction(
         att.copy_attachment_fields(orig, new)
     await stamp_project_rate(ctx, new)
     void_txn(ctx, orig, "corrected")
+    if old_clearing is not None:
+        void_txn(ctx, old_clearing, "corrected")
     ctx.db.add(new)
     await ctx.db.flush()
     await record(
@@ -636,6 +646,7 @@ async def reverse_transaction(
 ) -> TransactionRead:
     orig = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(orig.project_id, [ln.account_id for ln in orig.lines])
+    adv.assert_not_clearing(orig)
     other = await transfers.other_half_to_change(ctx, orig)
     halves = [orig] if other is None else [orig, other]
     for half in halves:
@@ -643,6 +654,19 @@ async def reverse_transaction(
     rev_date = (body.date if body else None) or date.today()
     # Only the reversal's own date is checked: this is the supported fix for a locked period.
     await assert_dates_unlocked(ctx, rev_date)
+    clearing = await adv.clearing_of(ctx, orig)
+    if clearing is not None:
+        await _assert_reversible(ctx, clearing)
+        # never earlier than the clearing entry, so the income or spending never lands in a month
+        # it did not belong to
+        clearing_rev_date = max(rev_date, clearing.date)
+        await assert_dates_unlocked(ctx, clearing_rev_date)
+        rev = await _post_reversal(ctx, orig, rev_date, None)
+        rev.advance_month = orig.advance_month
+        clearing_rev = await _post_reversal(ctx, clearing, clearing_rev_date, None)
+        clearing_rev.advance_of_id = rev.id
+        await ctx.db.flush()
+        return await _read_one(ctx, rev)
     # the two reversals are a linked pair of their own: voiding one voids both
     link = uuid.uuid4() if other is not None else None
     made = [await _post_reversal(ctx, half, rev_date, link) for half in halves]

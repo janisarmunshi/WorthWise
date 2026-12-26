@@ -381,3 +381,27 @@ async def test_saved_plans_survive_backup_and_restore(env):
     assert (after["original"], after["projected"], after["edited"]) == (before["original"], before["projected"], True)
     later = (await client.get(f"{API}/plans/{b_home}", params={"period": following}, headers=b)).json()
     assert float({x["account_id"]: x for x in later["rows"]}[b_codes["5300"]]["projected"]) == 777
+
+
+async def test_advance_pair_survives_backup_and_restore(env):
+    client, _, _ = env
+    _org, a = await _owner(client)
+    home, bank = await _books(client, a)
+    a_codes = {x["code"]: x["id"] for x in (await client.get(f"{API}/accounts", headers=a)).json()}
+    today = date.today()
+    nxt = date(today.year + (today.month // 12), today.month % 12 + 1, 1)
+    body = {"project_id": home, "date": today.isoformat(), "currency": "INR", "status": "posted", "description": "LLA",
+            "advance_month": nxt.isoformat(),
+            "lines": [{"account_id": bank["id"], "direction": "debit", "amount": "500"},
+                      {"account_id": a_codes["4100"], "direction": "credit", "amount": "500"}]}
+    r = await client.post(f"{API}/transactions", json=body, headers=a)
+    assert r.status_code == 201, r.text
+
+    backup = await client.get(f"{API}/export/data", headers=a)
+    _org2, b = await _owner(client, currency=None)
+    assert (await client.post(f"{API}/restore", headers=b, files={"file": ("backup.json", backup.content, "application/json")})).status_code == 200
+    listed = (await client.get(f"{API}/transactions", headers=b)).json()
+    orig = next(t for t in listed if t["advance_month"])
+    clearing = next(t for t in listed if t["advance_of_id"])
+    assert clearing["advance_of_id"] == orig["id"] and orig["advance_entry_id"] == clearing["id"]
+    assert clearing["date"] == nxt.isoformat()

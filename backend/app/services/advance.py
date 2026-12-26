@@ -110,6 +110,31 @@ async def make_pair(ctx: RequestContext, txn: Transaction, month: date) -> Trans
     return clearing
 
 
+def assert_not_clearing(txn: Transaction) -> None:
+    """409 for a clearing entry: it changes only with the advance it came from."""
+    if txn.advance_of_id is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CLEARING_LOCKED)
+
+
+async def clearing_of(ctx: RequestContext, txn: Transaction) -> Transaction | None:
+    """The live (not void) clearing entry of an advance, locked for this request."""
+    if txn.advance_month is None:
+        return None
+    return (
+        await ctx.db.execute(
+            select(Transaction)
+            .options(selectinload(Transaction.lines))
+            .where(
+                Transaction.advance_of_id == txn.id,
+                Transaction.household_id == ctx.household_id,
+                Transaction.status != TransactionStatus.void,
+                Transaction.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+    ).scalars().first()
+
+
 async def links(
     ctx: RequestContext, txns: list[Transaction]
 ) -> dict[uuid.UUID, tuple[uuid.UUID, list[uuid.UUID | None]]]:
