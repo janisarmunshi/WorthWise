@@ -13,7 +13,7 @@ import { CurrencyTransferForm } from '@/components/CurrencyTransferForm'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
 import { changesCurrency, newCurrencyTransfer, type CurrencyTransferState } from '@/lib/currencyTransfer'
 import {
-  advanceAllowed, advanceMonths, clearSecondary, emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
+  advanceAllowed, advanceMonths, clearSecondary, emptyForm, keepAdvanceMonth, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
   secondaryAllowed, secondaryAtRisk, secondaryInvalid, sendableForm, secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
   type FormState,
 } from '@/lib/txnForm'
@@ -305,7 +305,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
         <InfoButton id="field.project" className="self-center" />
-        <input type="date" value={f.date} onKeyDown={enterAsTab} onChange={(e) => set({ date: e.target.value })} className={field} />
+        <input type="date" value={f.date} onKeyDown={enterAsTab} onChange={(e) => set({ date: e.target.value, advance_month: keepAdvanceMonth(f.advance_month, e.target.value) })} className={field} />
         <CurrencySelect value={f.currency} onKeyDown={enterAsTab} onChange={(currency) => set({ currency })} title="Transaction currency" className={`${field} max-w-[10rem]`} />
         {mode !== 'correct' && (
           <select value={f.status} onKeyDown={enterAsTab} onChange={(e) => set({ status: e.target.value as 'draft' | 'posted' })} className={field}>

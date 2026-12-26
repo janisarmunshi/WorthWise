@@ -171,6 +171,13 @@ class Transaction(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
             unique=True,
             postgresql_where=text("transfer_id IS NOT NULL"),
         ),
+        # an advance has at most one live clearing entry, even if it is posted twice at once
+        Index(
+            "uq_transaction_live_advance",
+            "advance_of_id",
+            unique=True,
+            postgresql_where=text("advance_of_id IS NOT NULL AND status <> 'void' AND deleted_at IS NULL"),
+        ),
     )
 
     lines: Mapped[list[TransactionLine]] = relationship(

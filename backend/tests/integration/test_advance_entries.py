@@ -313,3 +313,100 @@ async def test_void_refused_when_the_clearing_month_is_locked(env):
     assert r.status_code in (400, 409, 423), r.text
     assert (await _get(client, own, orig["id"]))["status"] == "posted"
     assert (await _get(client, own, clearing["id"]))["status"] == "posted"
+
+
+# --- review fixes ---------------------------------------------------------------------------------
+
+
+async def test_an_import_cannot_post_to_the_advance_accounts(env):
+    client, sysdb, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    hid = await _household_id(sysdb)
+    async with sysdb() as s, s.begin():
+        received = str((await system_accounts.ensure_advance_received(s, hid)).id)
+        paid = str((await system_accounts.ensure_advance_paid(s, hid)).id)
+    row = {"date": f"{LAST}-05", "amount": "-40", "payee_name": "Shop"}
+    for body in (
+        {"project_id": b["project"], "source_account_id": b["cash"], "currency": "USD", "rows": [{**row, "account_id": received}]},
+        {"project_id": b["project"], "source_account_id": paid, "currency": "USD", "rows": [{**row, "account_id": b["expense"]}]},
+    ):
+        r = await client.post(f"{API}/transactions/import/confirm", json=body, headers=own)
+        assert r.status_code == 400, r.text
+        assert "advance" in r.json()["detail"]
+
+
+async def test_advance_accounts_take_no_sub_accounts_or_fixed_currency(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig = (await _advance(client, own, b)).json()
+    advance = next(ln["account_id"] for ln in orig["lines"] if ln["account_id"] != b["cash"])
+    r = await client.post(f"{API}/accounts", json={"name": "Sub", "parent_account_id": advance}, headers=own)
+    assert r.status_code == 400, r.text
+    r = await client.patch(f"{API}/accounts/{advance}", json={"currency": "GBP"}, headers=own)
+    assert r.status_code == 400, r.text
+
+
+async def test_correcting_an_advance_with_a_reconciled_clearing_entry_is_refused(env):
+    from sqlalchemy import text
+    client, sysdb, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig, clearing = await _pair(client, own, b)
+    advance = next(ln["account_id"] for ln in clearing["lines"] if ln["account_id"] != b["income"])
+    hid = await _household_id(sysdb)
+    async with sysdb() as s, s.begin():
+        rec = uuid.uuid4()
+        await s.execute(text(
+            "INSERT INTO reconciliation (id, household_id, account_id, currency, statement_date, statement_balance, completed_at, created_at, updated_at) "
+            "VALUES (:id, :h, :a, 'USD', :d, 0, now(), now(), now())"), {"id": rec, "h": hid, "a": advance, "d": date.fromisoformat(clearing["date"])})
+        await s.execute(text("UPDATE transaction_line SET reconciliation_id = :r WHERE transaction_id = :t"), {"r": rec, "t": clearing["id"]})
+    body = {"project_id": b["project"], "date": f"{LAST}-18", "currency": "USD", "status": "posted", "description": "LLA",
+            "lines": [{"account_id": b["cash"], "direction": "debit", "amount": "10120"},
+                      {"account_id": b["income"], "direction": "credit", "amount": "10120"}]}
+    r = await client.post(f"{API}/transactions/{orig['id']}/correct", json=body, headers=own)
+    assert r.status_code == 409, r.text
+    assert (await _get(client, own, clearing["id"]))["status"] == "posted"
+
+
+async def test_correcting_an_advance_leaves_a_history_row_on_its_clearing_entry(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig, clearing = await _pair(client, own, b)
+    body = {"project_id": b["project"], "date": f"{LAST}-18", "currency": "USD", "status": "posted", "description": "LLA",
+            "lines": [{"account_id": b["cash"], "direction": "debit", "amount": "10120"},
+                      {"account_id": b["income"], "direction": "credit", "amount": "10120"}]}
+    assert (await client.post(f"{API}/transactions/{orig['id']}/correct", json=body, headers=own)).status_code == 201
+    history = (await client.get(f"{API}/transactions/{clearing['id']}/history", headers=own)).json()
+    assert any(h["action"] == "txn.correct" for h in history), history
+
+
+async def test_only_one_live_clearing_entry_per_advance(env):
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+    client, sysdb, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig, clearing = await _pair(client, own, b)
+    async with sysdb() as s:
+        with pytest.raises(IntegrityError):
+            async with s.begin():
+                await s.execute(text(
+                    "INSERT INTO transaction (id, household_id, project_id, date, currency, status, advance_of_id, is_opening, created_at, updated_at) "
+                    "SELECT gen_random_uuid(), household_id, project_id, date, currency, status, advance_of_id, false, now(), now() "
+                    "FROM transaction WHERE id = :c"), {"c": clearing["id"]})
+
+
+async def test_posting_a_draft_twice_at_once_makes_one_clearing_entry(env):
+    import asyncio
+    client, sysdb, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    draft = (await _advance(client, own, b, status="draft")).json()
+    await asyncio.gather(*(client.post(f"{API}/transactions/{draft['id']}/post", headers=own) for _ in range(3)))
+    async with sysdb() as s:
+        live = (await s.execute(select(Transaction).where(
+            Transaction.advance_of_id == uuid.UUID(draft["id"]), Transaction.status != "void"))).scalars().all()
+    assert len(live) == 1

@@ -359,3 +359,8 @@ export function startProject<P extends { id: string }>(projects: P[]): P | undef
   }
   return projects.find((p) => p.id === id) ?? projects[0]
 }
+
+/** The chosen advance month, or "" when the entry's new date no longer allows it. */
+export function keepAdvanceMonth(month: string, entryDate: string): string {
+  return month && advanceMonths(entryDate).some((m) => m.value === month) ? month : ''
+}

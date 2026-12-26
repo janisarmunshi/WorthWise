@@ -8,10 +8,13 @@ export function accountLabel(a: { code: string; name: string }, sep = ' — '): 
   return a.code ? `${a.code}${sep}${a.name}` : a.name
 }
 
-/** Accounts a transaction line may post to: active, non-heading, not Currency exchange; by code. */
+/** Accounts only the app posts to: Currency exchange and the two advance accounts. */
+const APP_ONLY = new Set(['currency_exchange', 'advance_received', 'advance_paid'])
+
+/** Accounts a transaction line may post to: active, non-heading, not app-only; by code. */
 export function postingAccounts(accounts: Account[]): Account[] {
   return accounts
-    .filter((a) => a.is_active && !a.is_heading && a.system_key !== 'currency_exchange')
+    .filter((a) => a.is_active && !a.is_heading && !APP_ONLY.has(a.system_key ?? ''))
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }))
 }
 

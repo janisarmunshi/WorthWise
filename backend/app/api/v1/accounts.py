@@ -37,7 +37,10 @@ from app.services.balances import (
     compute_opening_amounts,
     rollup,
 )
-from app.services.headings import CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS, heading_ids
+from app.services.headings import ADVANCE_PAID, ADVANCE_RECEIVED, CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS, heading_ids
+
+# accounts the app posts to itself: no sub-accounts, no fixed currency
+_APP_ACCOUNTS = (CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS, ADVANCE_RECEIVED, ADVANCE_PAID)
 from app.services.csv_safe import safe_text
 from app.services.currencies import assert_known_currency, household_settings
 from app.services.ledger_view import account_ledger, descendant_ids
@@ -85,7 +88,7 @@ async def _assert_valid_parent(
         or parent.id in await hidden_account_ids(ctx)
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid parent_account_id")
-    if parent.system_key in (CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS):
+    if parent.system_key in _APP_ACCOUNTS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"'{parent.name}' cannot have sub-accounts",
@@ -564,7 +567,7 @@ async def update_account(
                 detail="system accounts cannot be deactivated",
             )
     if (
-        account.system_key in (CURRENCY_EXCHANGE, EXCHANGE_GAIN_LOSS)
+        account.system_key in _APP_ACCOUNTS
         and data.get("currency") is not None
         and data["currency"] != account.currency
     ):

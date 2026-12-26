@@ -41,11 +41,20 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_transaction_advance_of_id", "transaction", ["advance_of_id"])
+    # an advance has at most one live clearing entry, even if it is posted twice at once
+    op.create_index(
+        "uq_transaction_live_advance",
+        "transaction",
+        ["advance_of_id"],
+        unique=True,
+        postgresql_where=sa.text("advance_of_id IS NOT NULL AND status <> 'void' AND deleted_at IS NULL"),
+    )
     if forced:
         op.execute("ALTER TABLE transaction FORCE ROW LEVEL SECURITY")
 
 
 def downgrade() -> None:
+    op.drop_index("uq_transaction_live_advance", table_name="transaction")
     op.drop_index("ix_transaction_advance_of_id", table_name="transaction")
     op.drop_column("transaction", "advance_of_id")
     op.drop_column("transaction", "advance_month")

@@ -38,7 +38,14 @@ from app.schemas.import_transactions import (
 from app.services.account_visibility import assert_visible_accounts, hidden_account_ids
 from app.services.balances import view_conditions
 from app.services.currencies import assert_known_currency
-from app.services.headings import assert_not_exchange, heading_detail, heading_ids
+from app.services.headings import (
+    ADVANCE_PAID,
+    ADVANCE_RECEIVED,
+    assert_not_advance,
+    assert_not_exchange,
+    heading_detail,
+    heading_ids,
+)
 from app.services.hidden_amounts import full_lines, open_hidden, session_key
 from app.services.import_csv import ImportError_, ImportRow, parse_csv
 from app.services.import_statements import detect_format, parse_ofx, parse_qif
@@ -227,7 +234,17 @@ async def preview_import(
 
     duplicates = await _mark_duplicates(ctx, source, parsed_rows)
     # a rule pointing at a heading, or at an account they may not know of, must not be suggested
-    unusable = hidden | await heading_ids(ctx.db, household_id=ctx.household_id)
+    advance_accounts = set(
+        (
+            await ctx.db.execute(
+                select(Account.id).where(
+                    Account.household_id == ctx.household_id,
+                    Account.system_key.in_((ADVANCE_RECEIVED, ADVANCE_PAID)),
+                )
+            )
+        ).scalars().all()
+    )
+    unusable = hidden | advance_accounts | await heading_ids(ctx.db, household_id=ctx.household_id)
     preview_rows = []
     rules = await _active_rules(ctx)
     for row, is_duplicate in zip(parsed_rows, duplicates, strict=True):
@@ -293,6 +310,9 @@ async def confirm_import(
                 detail=f"books are locked up to {lock_date.isoformat()}: {listing}",
             )
     await assert_not_exchange(
+        ctx.db, household_id=ctx.household_id, account_ids=accounts_by_id.keys()
+    )
+    await assert_not_advance(
         ctx.db, household_id=ctx.household_id, account_ids=accounts_by_id.keys()
     )
     headings = await heading_ids(ctx.db, household_id=ctx.household_id)

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { advanceAllowed, advanceLabel, advanceMonths, canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, secondaryInvalid, secondaryAllowed, secondaryAtRisk, sendableForm, type FormRow } from '@/lib/txnForm'
+import { advanceAllowed, advanceLabel, advanceMonths, keepAdvanceMonth, canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, secondaryInvalid, secondaryAllowed, secondaryAtRisk, sendableForm, type FormRow } from '@/lib/txnForm'
 import type { Account, Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
+import { postingAccounts } from '@/lib/accounts'
 
 function line(over: Partial<TxnLine> = {}): TxnLine {
   return {
@@ -403,6 +404,19 @@ describe('advance entries', () => {
     expect(d.lines.map((l) => l.account_id)).toEqual(['bank', 'lla'])
     expect(d.advance_month).toBe('')
     expect(toBody(d, 'posted').advance_month).toBeNull()
+  })
+})
+
+describe('advance review fixes', () => {
+  it('drops a chosen month that a new date no longer allows', () => {
+    expect(keepAdvanceMonth('2027-01', '2026-12-30')).toBe('2027-01')
+    expect(keepAdvanceMonth('2027-01', '2027-01-05')).toBe('')
+    expect(keepAdvanceMonth('', '2027-01-05')).toBe('')
+  })
+  it('never offers the advance accounts for a line', () => {
+    const a = (id: string, system_key: string | null) => ({ id, code: id, name: id, is_active: true, is_heading: false, system_key }) as unknown as Account
+    const ids = postingAccounts([a('1', null), a('2', 'advance_received'), a('3', 'advance_paid'), a('4', 'currency_exchange')]).map((x) => x.id)
+    expect(ids).toEqual(['1'])
   })
 })
 

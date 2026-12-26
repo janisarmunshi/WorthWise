@@ -446,6 +446,12 @@ async def post_transaction(
     txn_id: uuid.UUID,
     ctx: RequestContext = Depends(_ENTRY),
 ) -> TransactionRead:
+    # one post at a time per entry: posting a draft advance twice at once must make one clearing entry
+    await ctx.db.execute(
+        select(Transaction.id)
+        .where(Transaction.id == txn_id, Transaction.household_id == ctx.household_id)
+        .with_for_update()
+    )
     txn = await _load_transaction(ctx, txn_id)
     await ctx.require_entry_rights(txn.project_id, [ln.account_id for ln in txn.lines])
     # Before the balance check: its error carries totals the caller may not see.
@@ -537,6 +543,11 @@ async def correct_transaction(
     await assert_not_reconciled(ctx, orig)
     old_clearing = await adv.clearing_of(ctx, orig)
     if old_clearing is not None:
+        # the same checks as voiding it
+        require_status(old_clearing, TransactionStatus.posted, detail="only posted entries can be corrected")
+        assert_can_touch_amounts(ctx, old_clearing)
+        await assert_not_reversed(ctx, old_clearing)
+        await assert_not_reconciled(ctx, old_clearing)
         await assert_dates_unlocked(ctx, old_clearing.date)
     if payload.status is not TransactionStatus.posted:
         raise HTTPException(
@@ -596,6 +607,13 @@ async def correct_transaction(
         txn=new,
         details={"replaces": str(orig.id), **summarize(new.lines)},
     )
+    if old_clearing is not None:
+        await record(
+            ctx,
+            action="txn.correct",
+            txn=old_clearing,
+            details={"replaced_by": str(new.id), "reason": "its advance was corrected"},
+        )
     if month is not None:
         await adv.make_pair(ctx, new, month)
     return await _read_one(ctx, new)
