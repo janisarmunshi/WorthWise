@@ -447,19 +447,14 @@ async def _document(ctx: RequestContext, holding_id: uuid.UUID, doc_id: uuid.UUI
 @router.get("/holdings/{holding_id}/documents/{doc_id}")
 async def get_document(holding_id: uuid.UUID, doc_id: uuid.UUID, ctx: RequestContext = Depends(VIEW)) -> FileResponse:
     _, d = await _document(ctx, holding_id, doc_id)
-    path = att.resolve(d.storage_key)
-    if path is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="document file missing")
-    return FileResponse(path, media_type=d.content_type, headers={
-        "Content-Disposition": att.content_disposition(d.name), "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
-    })
+    return att.serve(d.storage_key, ctx.household_id, d.name, missing="document file missing")
 
 
 @router.delete("/holdings/{holding_id}/documents/{doc_id}", response_model=HoldingDetail)
 async def delete_document(holding_id: uuid.UUID, doc_id: uuid.UUID, ctx: RequestContext = Depends(require_permission("transaction.create"))) -> HoldingDetail:
     h, d = await _document(ctx, holding_id, doc_id)
     ctx.require_project_write(h.project_id)
-    path = att.resolve(d.storage_key)
+    path = att.resolve(d.storage_key, ctx.household_id)
     await ctx.db.delete(d)
     await ctx.db.flush()
     if path is not None:

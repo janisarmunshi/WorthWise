@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 
 from app.core.config import settings
 from app.models.transaction import Transaction
@@ -41,10 +42,10 @@ def sanitize_filename(name: str | None) -> str:
     return (base[:255] or "receipt")
 
 
-def content_disposition(name: str | None) -> str:
+def content_disposition(name: str | None, *, inline: bool = True) -> str:
     safe = sanitize_filename(name)
     ascii_name = safe.encode("ascii", "ignore").decode().replace("\\", "").replace('"', "") or "receipt"
-    header = f'inline; filename="{ascii_name}"'
+    header = f'{"inline" if inline else "attachment"}; filename="{ascii_name}"'
     if ascii_name != safe:
         header += f"; filename*=UTF-8''{quote(safe, safe='')}"
     return header
@@ -54,13 +55,37 @@ def _root() -> Path:
     return Path(settings.attachment_dir).resolve()
 
 
-def resolve(key: str) -> Path | None:
-    """The file for a storage key, or None if absent or it would escape the storage root."""
+def resolve(key: str, household_id: uuid.UUID) -> Path | None:
+    """The file for a storage key, or None if absent, outside this organisation's own folder, or it
+    would escape the storage root. A key is only ever this organisation's: one from a restored or
+    tampered record pointing elsewhere is refused."""
+    if not key or not key.startswith(f"{household_id}/"):
+        return None
     root = _root()
+    folder = (root / str(household_id)).resolve()
     path = (root / key).resolve()
-    if root not in path.parents or not path.is_file():
+    if folder not in path.parents or not path.is_file():
         return None
     return path
+
+
+def serve(key: str | None, household_id: uuid.UUID, name: str | None, *, missing: str) -> FileResponse:
+    """Send a stored file. Its type comes from its own first bytes, never from the stored record: a JPEG,
+    PNG or PDF opens in the browser, anything else only downloads, so a file can never run as a page."""
+    path = resolve(key, household_id) if key else None
+    if path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=missing)
+    with open(path, "rb") as fh:
+        detected = detect_type(fh.read(16))
+    return FileResponse(
+        path,
+        media_type=detected[0] if detected else "application/octet-stream",
+        headers={
+            "Content-Disposition": content_disposition(name, inline=detected is not None),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 async def store_upload(household_id: uuid.UUID, upload: UploadFile) -> tuple[str, str, int]:

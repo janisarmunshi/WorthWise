@@ -90,3 +90,19 @@ async def test_nominee_reads_documents_but_cannot_add(env, mails, monkeypatch, t
     assert got.status_code == 200 and got.content == PDF
     assert (await client.post(f"{API}/lendings/{w['India']['lending']}/documents", files=_file(), headers=view)).status_code == 403
     assert (await client.delete(f"{API}/lendings/{w['India']['lending']}/documents/{doc}", headers=view)).status_code == 403
+
+
+async def test_a_relabelled_document_is_served_by_what_it_is(env, monkeypatch, tmp_path):
+    from sqlalchemy import text
+
+    monkeypatch.setattr(lendings_api.att.settings, "attachment_dir", str(tmp_path))
+    client, sys_sessions, _ = env
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b)
+    doc = (await client.post(f"{API}/lendings/{ln['id']}/documents", files=_file("IOU.pdf"), headers=own)).json()["documents"][0]
+    async with sys_sessions() as s:
+        await s.execute(text("UPDATE lending_document SET content_type = 'text/html' WHERE id = :id"), {"id": doc["id"]})
+        await s.commit()
+    got = await client.get(f"{API}/lendings/{ln['id']}/documents/{doc['id']}", headers=own)
+    assert got.status_code == 200 and got.headers["content-type"] == "application/pdf"

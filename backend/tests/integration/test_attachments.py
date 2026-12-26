@@ -175,3 +175,55 @@ async def test_attachment_audit_records_storage_key(env):
     by = {h["action"]: h["details"] for h in hist}
     key = by["txn.attachment"]["key"]
     assert key and by["txn.attachment_remove"]["key"] == key
+
+
+# --- served safely, whatever the stored record says (security audit 2026-12-27) -----------------------------
+
+async def _set_attachment(sys_sessions, txn_id, **fields):
+    from sqlalchemy import text
+
+    sets = ", ".join(f"{k} = :{k}" for k in fields)
+    async with sys_sessions() as s:
+        await s.execute(text(f"UPDATE transaction SET {sets} WHERE id = :id"), {"id": txn_id, **fields})
+        await s.commit()
+
+
+async def test_the_type_comes_from_the_file_not_the_record(env):
+    client, sys_sessions, _ = env
+    _, own, project, acc = await _setup(client)
+    t = await _txn(client, own, project, acc)
+    assert (await _upload(client, own, t["id"])).status_code == 200
+    await _set_attachment(sys_sessions, t["id"], attachment_type="text/html")
+    g = await client.get(f"{API}/transactions/{t['id']}/attachment", headers=own)
+    assert g.status_code == 200 and g.headers["content-type"] == "application/pdf"
+
+
+async def test_a_file_that_is_not_an_image_or_pdf_only_downloads(env, _dir):
+    client, sys_sessions, _ = env
+    org, own, project, acc = await _setup(client)
+    t = await _txn(client, own, project, acc)
+    assert (await _upload(client, own, t["id"])).status_code == 200
+    from sqlalchemy import text
+
+    async with sys_sessions() as sx:
+        stored = (await sx.execute(text("SELECT attachment_url FROM transaction WHERE id = :id"), {"id": t["id"]})).scalar_one()
+    key = f"{stored.split('/')[0]}/{uuid.uuid4().hex}.png"
+    (_dir / key).write_bytes(b"<html><script>alert(1)</script></html>")
+    await _set_attachment(sys_sessions, t["id"], attachment_url=key, attachment_type="image/png")
+    g = await client.get(f"{API}/transactions/{t['id']}/attachment", headers=own)
+    assert g.status_code == 200
+    assert g.headers["content-type"] == "application/octet-stream"
+    assert g.headers["content-disposition"].startswith("attachment;")
+
+
+async def test_a_key_from_another_organisation_is_refused(env):
+    client, sys_sessions, _ = env
+    _, own, project, acc = await _setup(client)
+    theirs = await _txn(client, own, project, acc)
+    assert (await _upload(client, own, theirs["id"])).status_code == 200
+    key = (await sys_sessions().execute(__import__("sqlalchemy").text(
+        "SELECT attachment_url FROM transaction WHERE id = :id"), {"id": theirs["id"]})).scalar_one()
+    _, me, my_project, my_acc = await _setup(client)
+    mine = await _txn(client, me, my_project, my_acc)
+    await _set_attachment(sys_sessions, mine["id"], attachment_url=key, attachment_type="application/pdf")
+    assert (await client.get(f"{API}/transactions/{mine['id']}/attachment", headers=me)).status_code == 404

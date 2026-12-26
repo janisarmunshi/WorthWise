@@ -801,18 +801,7 @@ async def download_attachment(
     txn = await _load_transaction(ctx, txn_id)
     # a receipt usually shows the full total
     assert_can_touch_amounts(ctx, txn)
-    path = att.resolve(txn.attachment_url) if txn.attachment_url else None
-    if path is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no attachment")
-    return FileResponse(
-        path,
-        media_type=txn.attachment_type or "application/octet-stream",
-        headers={
-            "Content-Disposition": att.content_disposition(txn.attachment_name),
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-store",
-        },
-    )
+    return att.serve(txn.attachment_url, ctx.household_id, txn.attachment_name, missing="no attachment")
 
 
 @router.delete("/transactions/{txn_id}/attachment", response_model=TransactionRead)

@@ -405,3 +405,23 @@ async def test_advance_pair_survives_backup_and_restore(env):
     clearing = next(t for t in listed if t["advance_of_id"])
     assert clearing["advance_of_id"] == orig["id"] and orig["advance_entry_id"] == clearing["id"]
     assert clearing["date"] == nxt.isoformat()
+
+
+async def test_restore_drops_receipt_details_from_the_file(env, monkeypatch, tmp_path):
+    """A backup file is user-editable: a receipt's stored path and type must never come from it."""
+    import json
+
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "attachment_dir", str(tmp_path))
+    client, _, _ = env
+    _org, a = await _owner(client)
+    await _books(client, a)
+    data = json.loads((await client.get(f"{API}/export/data", headers=a)).content)
+    rows = data["tables"]["transaction"]
+    rows[0].update(attachment_url=f"{uuid.uuid4()}/x.pdf", attachment_name="x.html", attachment_type="text/html")
+    o2, r = await _restore(client, json.dumps(data).encode())
+    assert r.status_code == 200, r.text
+    listed = (await client.get(f"{API}/transactions", headers=o2)).json()
+    items = listed["items"] if isinstance(listed, dict) else listed
+    assert items and not any(t.get("has_attachment") for t in items)

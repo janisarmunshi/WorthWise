@@ -42,6 +42,8 @@ TABLES = [
     "account_project_visibility",
 ]
 # holding_document and lending_document are left out: a backup file carries no files
+# so a restored entry has no receipt either: these columns are never taken from a (user-editable) file
+NO_FILES = {"transaction": ("attachment_url", "attachment_name", "attachment_type")}
 # tables without a household_id column, reached through a parent table
 PARENT = {"transaction_line": ("transaction_id", "transaction"), "account_project_visibility": ("account_id", "account")}
 PEOPLE = "app_user"
@@ -302,6 +304,8 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 new.pop("hidden_enc", None)  # never taken from a file: sealed again below
                 new = _restored_line(ctx, new, row)
             if not skip:
+                for col in NO_FILES.get(name, ()):
+                    new[col] = None
                 rows_out.append(new)
         if rows_out:
             await ctx.db.execute(insert(t), rows_out)
