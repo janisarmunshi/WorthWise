@@ -76,6 +76,11 @@ export function Dashboard() {
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const recurring = useQuery({ queryKey: k('recurring'), queryFn: wwApi.listRecurring })
   const budgets = useQuery({ queryKey: k('budgets'), queryFn: wwApi.listBudgets })
+  // each project's planned spending, for projects with no spending limit this month (refused unless every project is visible)
+  const orgPlan = useQuery({ queryKey: k('plan-org', period), queryFn: () => wwApi.getOrgPlan(period), retry: false })
+  const planned = (orgPlan.data?.projects ?? []).flatMap((p) => (p.spending?.projected != null
+    ? [{ project_id: p.project_id, currency: orgPlan.data!.currency, planned_spending: p.spending.projected, spent: p.spending.actual }]
+    : []))
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const loans = useQuery({ queryKey: k('loans'), queryFn: wwApi.listLoans })
   const deposits = useQuery({ queryKey: k('deposits', 'upcoming'), queryFn: () => wwApi.depositUpcoming(30) })
@@ -120,7 +125,7 @@ export function Dashboard() {
         <Suspense fallback={<ChartLoading label="This month" />}>
           <MonthCard report={pl.data} loading={pl.isLoading} />
         </Suspense>
-        <BudgetRing budgets={budgets.data} period={period} currency={cur} today={today} loading={budgets.isLoading} />
+        <BudgetRing budgets={budgets.data} plans={planned} period={period} currency={cur} today={today} loading={budgets.isLoading} />
       </div>
       <Missing report={pl.data} />
 

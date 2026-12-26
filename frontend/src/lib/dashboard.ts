@@ -164,16 +164,29 @@ export function savingsRate(income: string, saved: string): number | null {
 }
 
 /** This month's budgets in the main currency as one ring, with a daily allowance for the rest of the month. */
-export function budgetRing(budgets: Budget[], period: string, currency: string, today: string) {
-  const mine = budgets.filter((b) => b.period === period && b.spent !== null && b.currency === currency)
-  const limit = mine.reduce((s, b) => s + units(b.limit_amount), 0n)
-  const spent = mine.reduce((s, b) => s + units(b.spent), 0n)
+export interface PlannedSpending { project_id: string; currency: string; planned_spending: string; spent: string }
+
+/** This month's spending limits as one ring. A project with no limit this month counts its planned spending
+    (from the organization plan) as its limit, so the ring follows the plan even before any limit is set. */
+export function budgetRing(budgets: Budget[], plans: PlannedSpending[], period: string, currency: string, today: string) {
+  const limited = new Set(budgets.filter((b) => b.period === period).map((b) => b.project_id))
+  const fromPlan = plans
+    .filter((p) => p.currency === currency && !limited.has(p.project_id) && units(p.planned_spending) > 0n)
+    .map((p) => ({ limit: units(p.planned_spending), spent: units(p.spent) }))
+  const mine = [
+    ...budgets
+      .filter((b) => b.period === period && b.spent !== null && b.currency === currency)
+      .map((b) => ({ limit: units(b.limit_amount), spent: units(b.spent) })),
+    ...fromPlan,
+  ]
+  const limit = mine.reduce((s, b) => s + b.limit, 0n)
+  const spent = mine.reduce((s, b) => s + b.spent, 0n)
   const left = limit - spent
   const [y, m, d] = today.split('-').map(Number)
   const daysLeft = new Date(Date.UTC(y, m, 0)).getUTCDate() - d + 1
-  const pct = (b: Budget) => (units(b.limit_amount) > 0n ? Number((units(b.spent) * 100n) / units(b.limit_amount)) : 0)
-  const over = mine.filter((b) => b.is_over_budget).length
-  const near = mine.filter((b) => !b.is_over_budget && pct(b) >= 80).length
+  const pct = (b: { limit: bigint; spent: bigint }) => (b.limit > 0n ? Number((b.spent * 100n) / b.limit) : 0)
+  const over = mine.filter((b) => b.spent > b.limit).length
+  const near = mine.filter((b) => b.spent <= b.limit && pct(b) >= 80).length
   return {
     limit: text(limit), spent: text(spent), left: text(left),
     perDay: left > 0n ? text(left / BigInt(daysLeft)) : null,

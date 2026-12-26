@@ -1,13 +1,13 @@
 import type { Budget } from '@/lib/api'
-import { budgetRing } from '@/lib/dashboard'
+import { budgetRing, type PlannedSpending } from '@/lib/dashboard'
 import { card, CardHead, Empty, isNeg, Loading, money, sign, useTokens } from './ui'
 
 /** This month's budgets as one ring, with what is left to spend each day. */
-export function BudgetRing({ budgets, period, currency, today, loading }: {
-  budgets?: Budget[]; period: string; currency: string | null; today: string; loading: boolean
+export function BudgetRing({ budgets, plans = [], period, currency, today, loading }: {
+  budgets?: Budget[]; plans?: PlannedSpending[]; period: string; currency: string | null; today: string; loading: boolean
 }) {
   const c = useTokens({ track: 'slate-100', ok: 'emerald-600', over: 'rose-500' })
-  const r = budgetRing(budgets ?? [], period, currency ?? '', today)
+  const r = budgetRing(budgets ?? [], plans, period, currency ?? '', today)
   const limit = Number(r.limit), spent = Number(r.spent)
   const used = limit > 0 ? Math.min(1, spent / limit) : 0
   const R = 52, C = 2 * Math.PI * R
@@ -16,8 +16,8 @@ export function BudgetRing({ budgets, period, currency, today, loading }: {
   const hasMain = limit > 0
   return (
     <section className={card} aria-label="Budgets">
-      <CardHead title="Budgets this month" link="Budgets" tab="budgets" />
-      {loading ? <Loading /> : !hasMain && r.others.length === 0 ? <Empty>No budgets set for this month.</Empty> : (
+      <CardHead title="Budget this month" link="Budget" tab="budgets" />
+      {loading ? <Loading /> : !hasMain && r.others.length === 0 ? <Empty>No spending limit or planned spending for this month.</Empty> : (
         <>
           {hasMain && (
             <div className="mt-3 flex items-center gap-5">

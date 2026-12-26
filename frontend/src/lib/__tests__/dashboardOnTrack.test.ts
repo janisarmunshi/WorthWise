@@ -48,13 +48,21 @@ const budget = (over: Partial<Budget>): Budget => ({
 
 describe('budgetRing', () => {
   it('adds up this month in the main currency and works out a daily allowance', () => {
-    const r = budgetRing([budget({}), budget({ currency: 'GBP' }), budget({ spent: null }), budget({ period: '2026-11' })], '2026-12', 'GHS', '2026-12-20')
+    const r = budgetRing([budget({}), budget({ currency: 'GBP' }), budget({ spent: null }), budget({ period: '2026-11' })], [], '2026-12', 'GHS', '2026-12-20')
     expect(r).toMatchObject({ limit: '1000', spent: '400', left: '600', perDay: '50', over: 0, near: 0, onTrack: 1 })
     expect(r.others.map((b) => b.currency)).toEqual(['GBP'])
   })
   it('has no allowance once the limit is used up', () => {
-    const r = budgetRing([budget({ spent: '1200', is_over_budget: true }), budget({ spent: '850' })], '2026-12', 'GHS', '2026-12-20')
+    const r = budgetRing([budget({ spent: '1200', is_over_budget: true }), budget({ spent: '850' })], [], '2026-12', 'GHS', '2026-12-20')
     expect(r).toMatchObject({ limit: '2000', spent: '2050', left: '-50', perDay: null, over: 1, near: 1, onTrack: 0 })
+  })
+  it('uses planned spending as the limit of a project that has none this month', () => {
+    const plans = [
+      { project_id: 'house', currency: 'GHS', planned_spending: '500', spent: '450' },
+      { project_id: 'shop', currency: 'GHS', planned_spending: '9000', spent: '100' },
+    ]
+    const r = budgetRing([budget({ project_id: 'shop' })], plans, '2026-12', 'GHS', '2026-12-20')
+    expect(r).toMatchObject({ limit: '1500', spent: '850', near: 1, onTrack: 1 })
   })
 })
 

@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
 import { wwApi } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { CurrencySelect } from '@/components/CurrencySelect'
 import { errorText } from '@/components/TransactionForm'
-import { cashAccounts } from '@/lib/dashboard'
-import { unitsText } from '@/lib/bills'
-import { forecast, goalProgress, horizonEnd, loanCash, openingCash, recurringCash } from '@/lib/plan'
+import { goalProgress } from '@/lib/plan'
+import { CashFlow } from '@/components/CashFlow'
+import { InfoButton } from '@/components/InfoButton'
 import { normalizeAmount } from '@/lib/txnForm'
 import { accountLabel } from '@/lib/accounts'
 
@@ -20,8 +20,9 @@ const card = 'bg-white rounded-xl border border-slate-200 p-4'
 export function Plan() {
   return (
     <div className="space-y-4">
+      <h2 className="flex items-center gap-2 text-lg font-semibold">Plan <InfoButton id="plan.screen" /></h2>
       <Goals />
-      <Forecast />
+      <CashFlow />
     </div>
   )
 }
@@ -53,7 +54,7 @@ function Goals() {
     <section className={`${card} space-y-3`} aria-label="Goals">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="font-semibold">Goals</h2>
+          <h2 className="flex items-center gap-2 font-semibold">Goals <InfoButton id="plan.goals" /></h2>
           <p className="text-xs text-slate-500">An amount to reach by a date. Link an account and its balance is your progress.</p>
         </div>
         {!adding && <button type="button" className={primary} onClick={() => setAdding(true)}>Add a goal</button>}
@@ -96,57 +97,6 @@ function Goals() {
           )
         })}
       </ul>
-    </section>
-  )
-}
-
-function Forecast() {
-  const k = useOrgKey()
-  const today = localToday()
-  const [months, setMonths] = useState(6)
-  const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
-  const recurring = useQuery({ queryKey: k('recurring'), queryFn: wwApi.listRecurring })
-  const loans = useQuery({ queryKey: k('loans'), queryFn: wwApi.listLoans })
-  const details = useQueries({ queries: (loans.data ?? []).map((l) => ({ queryKey: k('loan', l.id), queryFn: () => wwApi.getLoan(l.id) })) })
-
-  const ready = accounts.isSuccess && recurring.isSuccess && loans.isSuccess && details.every((d) => d.isSuccess)
-  const cash = cashAccounts(accounts.data ?? [])
-  const cashIds = new Set(cash.map((a) => a.id))
-  const end = horizonEnd(today, months)
-  const rec = recurringCash(recurring.data ?? [], cashIds, today, end)
-  const items = [...rec.items, ...loanCash(details.flatMap((d) => (d.data ? [d.data] : [])), cashIds, today, end)]
-  const result = ready ? forecast(openingCash(accounts.data ?? [], cashIds), items, today, months) : []
-
-  return (
-    <section className={`${card} space-y-3`} aria-label="Cash forecast">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-semibold">Cash forecast</h2>
-          <p className="text-xs text-slate-500">What your cash and bank accounts should hold at the end of each month, from what is scheduled: recurring entries and loan installments.</p>
-        </div>
-        <select aria-label="Months ahead" value={months} onChange={(e) => setMonths(Number(e.target.value))} className={`${field} bg-white`}>{[3, 6, 9, 12].map((n) => <option key={n} value={n}>{n} months</option>)}</select>
-      </div>
-      {!ready && <p className="text-sm text-slate-500">Loading…</p>}
-      {ready && cash.length === 0 && <p className="text-sm text-slate-500">No cash or bank accounts yet.</p>}
-      {result.map((c) => (
-        <div key={c.currency} className="overflow-x-auto">
-          <p className="text-xs font-medium text-slate-600 mb-1">{c.currency}</p>
-          <table className="w-full text-xs" aria-label={`Forecast in ${c.currency}`}>
-            <thead><tr className="text-left text-slate-400"><th className="p-1">Month</th><th className="p-1 text-right">Starts with</th><th className="p-1 text-right">In</th><th className="p-1 text-right">Out</th><th className="p-1 text-right">Ends with</th></tr></thead>
-            <tbody>{c.months.map((m) => (
-              <tr key={m.month} className="border-t border-slate-50">
-                <td className="p-1">{m.month}</td>
-                <td className="p-1 text-right font-mono">{formatMoney(unitsText(m.opening), c.currency)}</td>
-                <td className="p-1 text-right font-mono text-gain">{m.inflow ? formatMoney(unitsText(m.inflow), c.currency) : ''}</td>
-                <td className="p-1 text-right font-mono text-rose-600">{m.outflow ? formatMoney(unitsText(m.outflow), c.currency) : ''}</td>
-                <td className={`p-1 text-right font-mono font-medium ${m.closing < 0n ? 'text-rose-600' : ''}`}>{formatMoney(unitsText(m.closing), c.currency)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-      ))}
-      {ready && rec.unknown.length > 0 && <p className="text-xs text-amber-700" role="status">Not counted, because the amount changes each time: {rec.unknown.join(', ')}.</p>}
-      {ready && <p className="text-xs text-slate-500">Only what is scheduled is counted. Everyday spending that is not a recurring entry is not predicted.</p>}
     </section>
   )
 }

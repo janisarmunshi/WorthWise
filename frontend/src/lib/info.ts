@@ -86,6 +86,45 @@ const ENTRIES = {
     example: 'You start December with GHS 12,000, plan GHS 8,000 in and GHS 6,500 out, so you expect to end with GHS 13,500.',
     guide: 'plan',
   },
+  'plan.cashFlow': {
+    title: 'Cash flow',
+    what: 'Month by month, the money in your cash and bank accounts: what came in and went out, and what your Budget says will.',
+    how: [
+      'Pick a project, or the whole organization, and how many months ahead to look.',
+      'Past months are actual; this month shows projected, actual and the difference; later months are projected.',
+      'Change the figures on the Budget screen and the projection follows.',
+    ],
+    example: 'November ended with GHS 12,000. December plans GHS 8,000 in, GHS 6,500 out and a GHS 500 loan repayment, so December should end near GHS 13,000.',
+    guide: 'plan',
+  },
+  'plan.startsWith': {
+    title: 'Starts with',
+    what: 'The cash and bank balance on the first day of the month.',
+    how: ['For past months and this month it comes from your entries.', 'For later months it is the month before\'s projected end.'],
+    example: 'December starts with GHS 12,000 because that is what your accounts held at the end of November.',
+  },
+  'plan.endsWith': {
+    title: 'Ends with',
+    what: 'What should be left at the end of the month: starts with, plus money in, minus money out and loan principal.',
+    how: ['This month shows the projected end and what your accounts hold so far.', 'A negative figure means the plan runs out of cash that month.'],
+    example: 'Starts with GHS 12,000 + GHS 8,000 in − GHS 6,500 out − GHS 500 principal = GHS 13,000.',
+  },
+  'plan.projectedVsActual': {
+    title: 'Projected and actual',
+    what: 'Projected comes from your Budget for the month; actual is what really moved through your cash and bank accounts.',
+    how: [
+      'Spending on a card counts in projected when you spend, and in actual when you pay the card.',
+      'This month\'s projected end only counts the part of the plan that has not happened yet.',
+    ],
+    example: 'You planned GHS 6,500 of spending and GHS 3,000 has gone out so far, so GHS 3,500 more is expected this month.',
+    guide: 'plan',
+  },
+  'plan.goals': {
+    title: 'Goals',
+    what: 'An amount to reach by a date. Link the account that holds the savings and its balance is your progress.',
+    how: ['Add a goal with a target and, if you like, a date.', 'With a date, the app works out about how much to put aside each month.'],
+    example: 'School fees fund: GHS 15,000 by August, linked to your savings account holding GHS 6,000. About GHS 1,125 a month to go.',
+  },
 } satisfies Record<string, InfoEntry>
 
 export type InfoId = keyof typeof ENTRIES
