@@ -54,7 +54,7 @@ const TABS = [
   { key: 'plan', label: 'Plan', Component: Plan },
   { key: 'accounts', label: 'Accounts', Component: Accounts },
   { key: 'reconcile', label: 'Reconcile', Component: Reconcile },
-  { key: 'budgets', label: 'Budgets', Component: Budgets },
+  { key: 'budgets', label: 'Budget', Component: Budgets },
   { key: 'rules', label: 'Rules', Component: Rules },
   { key: 'reports', label: 'Reports', Component: Reports },
   { key: 'import', label: 'Import', Component: Import },
