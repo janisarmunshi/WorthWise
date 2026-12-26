@@ -89,6 +89,14 @@ async def _validate(ctx: RequestContext, project_id, currency, payee_id, lines, 
     return code
 
 
+def recurring_visible(ctx: RequestContext, e: RecurringEntry) -> bool:
+    """Who sees a recurring entry: people who can make entries, in projects they can open.
+
+    The list below and global search both use this, so the rule lives in one place.
+    """
+    return ctx.has_permission("transaction.create") and ctx.can_access_project(e.project_id)
+
+
 @router.get("/recurring", response_model=list[RecurringRead])
 async def list_recurring(
     ctx: RequestContext = Depends(require_permission("transaction.create")),
@@ -100,7 +108,7 @@ async def list_recurring(
             .order_by(RecurringEntry.next_due.asc().nulls_last(), RecurringEntry.name)
         )
     ).scalars().all()
-    return [_read(ctx, e) for e in rows if ctx.can_access_project(e.project_id)]
+    return [_read(ctx, e) for e in rows if recurring_visible(ctx, e)]
 
 
 @router.post("/recurring", response_model=RecurringRead, status_code=status.HTTP_201_CREATED)
