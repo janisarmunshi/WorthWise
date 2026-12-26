@@ -54,6 +54,8 @@ class TransactionCreate(BaseModel):
     payee_id: uuid.UUID | None = None
     status: TransactionStatus = TransactionStatus.draft
     lines: list[TransactionLineInput] = Field(min_length=2)
+    # received or paid in advance: any day of the month the income or spending belongs to
+    advance_month: date | None = None
 
 
 class TransactionUpdate(BaseModel):
@@ -68,6 +70,7 @@ class TransactionUpdate(BaseModel):
     notes: str | None = None
     payee_id: uuid.UUID | None = None
     lines: list[TransactionLineInput] | None = Field(default=None, min_length=2)
+    advance_month: Date | None = None
 
 
 class TransferSide(BaseModel):
@@ -176,6 +179,12 @@ class TransactionRead(ORMModel):
     transfer_can_change: bool = False
     attachment_name: str | None = None
     has_attachment: bool = False
+    # an advance: its month ("YYYY-MM"), its clearing entry, and per line the income or spending
+    # account an advance line stands for; a clearing entry: the advance it came from
+    advance_month: str | None = None
+    advance_entry_id: uuid.UUID | None = None
+    advance_source_accounts: list[uuid.UUID | None] = []
+    advance_of_id: uuid.UUID | None = None
     lines: list[TransactionLineRead]
 
     @classmethod
@@ -188,6 +197,7 @@ class TransactionRead(ORMModel):
         replaced_by_id: uuid.UUID | None = None,
         reversed_by_id: uuid.UUID | None = None,
         transfer_other: tuple[uuid.UUID, bool] | None = None,
+        advance: tuple[uuid.UUID, list[uuid.UUID | None]] | None = None,
     ) -> TransactionRead:
         return cls(
             id=txn.id,
@@ -215,6 +225,10 @@ class TransactionRead(ORMModel):
             transfer_can_change=bool(transfer_other and transfer_other[1]),
             attachment_name=txn.attachment_name,
             has_attachment=bool(txn.attachment_url),
+            advance_month=txn.advance_month.strftime("%Y-%m") if txn.advance_month else None,
+            advance_entry_id=advance[0] if advance else None,
+            advance_source_accounts=advance[1] if advance else [],
+            advance_of_id=txn.advance_of_id,
             lines=[
                 TransactionLineRead.from_line(ln, can_view_shadow=can_view_shadow)
                 for ln in txn.lines

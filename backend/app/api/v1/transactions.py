@@ -35,6 +35,7 @@ from app.schemas.transaction import (
     TransactionUpdate,
     VoidBody,
 )
+from app.services import advance as adv
 from app.services import attachments as att
 from app.services import currency_transfer as transfers
 from app.services.currencies import assert_known_currency
@@ -139,6 +140,7 @@ async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[Transactio
     replaced = await replaced_by_ids(ctx, txns)
     reversed_ = await reversed_by_ids(ctx, txns)
     others = await transfers.visible_others(ctx, txns)
+    advances = await adv.links(ctx, txns)
     return [
         TransactionRead.from_transaction(
             t,
@@ -147,6 +149,7 @@ async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[Transactio
             replaced_by_id=replaced.get(t.id),
             reversed_by_id=reversed_.get(t.id),
             transfer_other=others.get(t.id),
+            advance=advances.get(t.id),
         )
         for t in txns
     ]
@@ -172,6 +175,10 @@ async def create_transaction(
     await assert_dates_unlocked(ctx, payload.date)
     currency = await assert_known_currency(ctx.db, payload.currency)
     await assert_account_currencies(ctx, [ln.account_id for ln in payload.lines], currency)
+    month = None
+    if payload.advance_month is not None:
+        month = adv.validate_advance_month(payload.date, payload.advance_month)
+        await adv.assert_eligible(ctx, [ln.account_id for ln in payload.lines])
 
     txn = Transaction(
         household_id=ctx.household_id,
@@ -185,6 +192,7 @@ async def create_transaction(
         currency=currency,
         status=payload.status,
         entered_by=ctx.user.id,
+        advance_month=month,
     )
     lines = build_lines(payload.lines, session_key(ctx.db))
     assert_may_hide(ctx, payload.project_id, lines)
@@ -199,6 +207,8 @@ async def create_transaction(
     ctx.db.add(txn)
     await ctx.db.flush()
     await record(ctx, action="txn.create", txn=txn, details=_header_details(txn))
+    if month is not None and txn.status is TransactionStatus.posted:
+        await adv.make_pair(ctx, txn, month)
     return await _read_one(ctx, txn)
 
 
@@ -414,6 +424,11 @@ async def edit_transaction(
         assert_secondary_even(lines)
         txn.lines = lines
     await assert_account_currencies(ctx, [ln.account_id for ln in txn.lines], txn.currency)
+    if "advance_month" in changes:
+        txn.advance_month = changes["advance_month"]
+    if txn.advance_month is not None:
+        txn.advance_month = adv.validate_advance_month(txn.date, txn.advance_month)
+        await adv.assert_eligible(ctx, [ln.account_id for ln in txn.lines])
     txn.project_rate = None  # a draft has none; posting looks it up
     await ctx.db.flush()
 
@@ -443,11 +458,14 @@ async def post_transaction(
         ctx.db, household_id=ctx.household_id, account_ids=[ln.account_id for ln in txn.lines]
     )
     # Re-posting a posted entry must not look the rate up again.
-    if txn.status is TransactionStatus.draft:
+    was_draft = txn.status is TransactionStatus.draft
+    if was_draft:
         await assert_account_currencies(ctx, [ln.account_id for ln in txn.lines], txn.currency)
         await stamp_project_rate(ctx, txn)
     txn.status = TransactionStatus.posted
     await ctx.db.flush()
+    if was_draft and txn.advance_month is not None:
+        await adv.make_pair(ctx, txn, txn.advance_month)
     await record(ctx, action="txn.post", txn=txn, details=_header_details(txn))
     return await _read_one(ctx, txn)
 
@@ -522,6 +540,10 @@ async def correct_transaction(
     assert_balanced_or_422(payload.lines)
     currency = await assert_known_currency(ctx.db, payload.currency)
     await assert_account_currencies(ctx, [ln.account_id for ln in payload.lines], currency)
+    month = None
+    if payload.advance_month is not None:
+        month = adv.validate_advance_month(payload.date, payload.advance_month)
+        await adv.assert_eligible(ctx, [ln.account_id for ln in payload.lines], is_opening=orig.is_opening)
 
     new = Transaction(
         household_id=ctx.household_id,
@@ -562,6 +584,8 @@ async def correct_transaction(
         txn=new,
         details={"replaces": str(orig.id), **summarize(new.lines)},
     )
+    if month is not None:
+        await adv.make_pair(ctx, new, month)
     return await _read_one(ctx, new)
 
 

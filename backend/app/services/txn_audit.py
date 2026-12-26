@@ -13,7 +13,7 @@ from app.api.deps import RequestContext
 from app.models.audit_log import AuditLog
 from app.models.transaction import Transaction
 
-ACTIONS = {"txn.create", "txn.edit", "txn.post", "txn.void", "txn.correct", "txn.reverse",
+ACTIONS = {"txn.create", "txn.edit", "txn.post", "txn.void", "txn.correct", "txn.reverse", "txn.advance",
            "txn.attachment", "txn.attachment_remove"}
 
 

@@ -1,13 +1,20 @@
 """Entries received or paid in advance for a later month, and the clearing entry the app makes."""
 from __future__ import annotations
 
+import uuid
+from datetime import date
+
 import pytest
 from sqlalchemy import select
 
 from app.models.enums import AccountType
 from app.models.household import Household
+from app.models.transaction import Transaction
 from app.services import system_accounts
-from tests.integration.helpers import API, TEST_DB_URL, book, make_org, post_lines
+from app.services.plan import period_of, shift_period
+from tests.integration.helpers import (
+    API, TEST_DB_URL, add_rate, auth, book, dev, make_org, post_lines, set_org_currency, signed,
+)
 
 pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests")
 
@@ -45,3 +52,179 @@ async def test_nobody_posts_to_advance_accounts_by_hand(env):
             r = await post_lines(client, own, b["project"], [(str(account), "debit", "5"), (b["cash"], "credit", "5")], status=status)
             assert r.status_code == 400, r.text
             assert "advance" in r.json()["detail"]
+
+
+NOW = period_of(date.today())
+LAST = shift_period(NOW, -1)
+NEXT = shift_period(NOW, 1)
+
+
+def _month_name(period: str) -> str:
+    return date.fromisoformat(f"{period}-01").strftime("%B %Y")
+
+
+async def _advance(client, headers, b, *, amount="10120", day=None, month=NOW, kind="income", status="posted", **extra):
+    """Money received (income) or paid (expense) on ``day`` for ``month``; returns the response."""
+    pl = b["income"] if kind == "income" else b["expense"]
+    lines = [(b["cash"], "debit", amount), (pl, "credit", amount)] if kind == "income" else \
+        [(pl, "debit", amount), (b["cash"], "credit", amount)]
+    return await post_lines(client, headers, b["project"], lines, day=day or f"{LAST}-18", status=status,
+                            description="LLA", advance_month=f"{month}-01" if month else None, **extra)
+
+
+async def _get(client, headers, txn_id):
+    r = await client.get(f"{API}/transactions/{txn_id}", headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _accounts(client, headers):
+    return {a["id"]: a for a in (await client.get(f"{API}/accounts", headers=headers)).json()}
+
+
+def _amounts(t):
+    return sorted((ln["account_id"], ln["direction"], float(ln["amount"])) for ln in t["lines"])
+
+
+async def test_received_in_advance_lands_in_the_chosen_month(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    r = await _advance(client, own, b)
+    assert r.status_code == 201, r.text
+    orig = r.json()
+    accounts = await _accounts(client, own)
+    advance = next(ln["account_id"] for ln in orig["lines"] if ln["account_id"] != b["cash"])
+    assert accounts[advance]["name"] == "Received in advance"
+    assert orig["advance_month"] == NOW and orig["advance_entry_id"]
+    clearing = await _get(client, own, orig["advance_entry_id"])
+    assert clearing["date"] == f"{NOW}-01" and clearing["status"] == "posted"
+    assert clearing["description"] == f"Advance for {_month_name(NOW)}: LLA"
+    assert clearing["advance_of_id"] == orig["id"]
+    assert _amounts(clearing) == sorted([(advance, "debit", 10120.0), (b["income"], "credit", 10120.0)])
+    plans = {}
+    for period in (LAST, NOW):
+        p = await client.get(f"{API}/plans/{b['project']}", params={"period": period}, headers=own)
+        assert p.status_code == 200, p.text
+        plans[period] = float(p.json()["totals"]["income"]["actual"])
+    assert plans == {LAST: 0, NOW: 10120}
+    flow = await client.get(f"{API}/plans/cash-flow", params={"project_id": b["project"], "months_back": 1}, headers=own)
+    months = {m["month"]: m for m in flow.json()["months"]}
+    assert float(months[LAST]["actual_in"]) == 10120
+    assert float(months[NOW]["actual_in"]) == 0
+
+
+async def test_paid_in_advance(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    r = await _advance(client, own, b, amount="900", kind="expense")
+    assert r.status_code == 201, r.text
+    orig = r.json()
+    accounts = await _accounts(client, own)
+    advance = next(ln["account_id"] for ln in orig["lines"] if ln["account_id"] != b["cash"])
+    assert accounts[advance]["name"] == "Paid in advance" and accounts[advance]["type"] == "asset"
+    clearing = await _get(client, own, orig["advance_entry_id"])
+    assert _amounts(clearing) == sorted([(b["expense"], "debit", 900.0), (advance, "credit", 900.0)])
+
+
+async def test_draft_makes_the_pair_when_posted(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    r = await _advance(client, own, b, status="draft")
+    assert r.status_code == 201, r.text
+    draft = r.json()
+    assert draft["advance_month"] == NOW and draft["advance_entry_id"] is None
+    assert b["income"] in {ln["account_id"] for ln in draft["lines"]}
+    posted = (await client.post(f"{API}/transactions/{draft['id']}/post", headers=own)).json()
+    assert posted["advance_entry_id"] and b["income"] not in {ln["account_id"] for ln in posted["lines"]}
+
+
+async def test_correct_turns_a_posted_entry_into_an_advance(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    plain = (await _advance(client, own, b, month=None)).json()
+    body = {"project_id": b["project"], "date": f"{LAST}-18", "currency": "USD", "status": "posted", "description": "LLA",
+            "advance_month": f"{NOW}-01",
+            "lines": [{"account_id": b["cash"], "direction": "debit", "amount": "10120"},
+                      {"account_id": b["income"], "direction": "credit", "amount": "10120"}]}
+    r = await client.post(f"{API}/transactions/{plain['id']}/correct", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    assert r.json()["advance_entry_id"]
+    # and back: correcting without a month gives one plain entry
+    r2 = await client.post(f"{API}/transactions/{r.json()['id']}/correct", json={**body, "advance_month": None}, headers=own)
+    assert r2.status_code == 201, r2.text
+    assert r2.json()["advance_entry_id"] is None and r2.json()["advance_month"] is None
+
+
+async def test_foreign_currency_advance_clears_exactly(env):
+    client, sysdb, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    await add_rate(client, own, "GHS", "USD", "0.08", f"{LAST}-01")
+    r = await _advance(client, own, b, currency="GHS")
+    assert r.status_code == 201, r.text
+    await add_rate(client, own, "GHS", "USD", "0.05", f"{NOW}-01")
+    async with sysdb() as s:
+        orig = await s.get(Transaction, uuid.UUID(r.json()["id"]))
+        clearing = await s.get(Transaction, uuid.UUID(r.json()["advance_entry_id"]))
+        assert orig.project_rate is not None and clearing.project_rate == orig.project_rate
+
+
+async def test_hidden_parts_follow_the_advance(env):
+    client, _, _ = env
+    org = uuid.uuid4()
+    own = auth(dev("own", org, "owner"))
+    assert (await client.get(f"{API}/me", headers=own)).status_code == 200
+    await set_org_currency(client, own, "USD")
+    b = await book(client, own)
+    ed = auth(signed("ed", org_id=org, org_role="editor", permissions=["transaction.create", "report.view"]))
+    assert (await client.get(f"{API}/me", headers=ed)).status_code == 200
+    r = await client.patch(f"{API}/members/ed/access",
+                           json={"project_access": [{"project_id": b["project"], "access_level": "viewer"}]}, headers=own)
+    assert r.status_code == 200, r.text
+    split = {"amount": "1000", "split_mode": "absolute", "split_primary": "100"}
+    body = {"project_id": b["project"], "date": f"{LAST}-18", "currency": "USD", "status": "posted", "advance_month": f"{NOW}-01",
+            "lines": [{"account_id": b["cash"], "direction": "debit", **split}, {"account_id": b["income"], "direction": "credit", **split}]}
+    r = await client.post(f"{API}/transactions", json=body, headers=own)
+    assert r.status_code == 201, r.text
+    clearing_id = r.json()["advance_entry_id"]
+    assert {float(ln["amount"]) for ln in (await _get(client, own, clearing_id))["lines"]} == {1000.0}
+    seen = await _get(client, ed, clearing_id)
+    assert {float(ln["amount"]) for ln in seen["lines"]} == {100.0}
+    assert "1000" not in str(seen) and "900" not in str(seen)
+
+
+async def test_advance_month_must_be_one_of_the_next_12(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    for month in (LAST, shift_period(LAST, 13)):
+        r = await _advance(client, own, b, month=month)
+        assert r.status_code == 422, (month, r.text)
+        assert r.json()["detail"] == "Choose one of the 12 months after this entry's month"
+    assert (await _advance(client, own, b, month=shift_period(LAST, 12))).status_code == 201
+
+
+async def test_only_income_or_spending_entries_can_be_advances(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    r = await post_lines(client, own, b["project"], [(b["codes"]["1110"], "debit", "50"), (b["cash"], "credit", "50")],
+                         day=f"{LAST}-18", advance_month=f"{NOW}-01")
+    assert r.status_code == 422 and r.json()["detail"] == "Only an entry with an income or spending line can be an advance"
+
+
+async def test_read_links_the_pair(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    orig = (await _advance(client, own, b)).json()
+    sources = dict(zip([ln["account_id"] for ln in orig["lines"]], orig["advance_source_accounts"]))
+    assert sources[b["cash"]] is None
+    assert [v for v in sources.values() if v] == [b["income"]]
+    listed = (await client.get(f"{API}/transactions", params={"project_id": b["project"]}, headers=own)).json()
+    by_id = {t["id"]: t for t in listed}
+    assert by_id[orig["advance_entry_id"]]["advance_of_id"] == orig["id"]
