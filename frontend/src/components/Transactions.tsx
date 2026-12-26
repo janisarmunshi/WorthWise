@@ -13,6 +13,7 @@ import { wwApi, type Transaction, type TxnLine } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { fromHalves, type CurrencyTransferState } from '@/lib/currencyTransfer'
 import { formFromTransaction, lineParts, type FormState } from '@/lib/txnForm'
+import { transactionsFiltersFor, useOpenRecord } from '@/lib/openRecord'
 
 /** A line's three figures, for everyone: without access Secondary reads 0 and Total equals Primary. */
 function figures(l: TxnLine, currency: string): string {
@@ -136,6 +137,27 @@ export function Transactions() {
     void wwApi.getTransaction(request.id).then((t) => openForm(request.action as 'edit', t)).catch((e) => setNotice(errorText(e, 'Could not load the transaction.')))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request])
+
+  // an entry, payee or account opened from search: clear the filters so it is in view, then open or filter
+  const openRequest = useOpenRecord((s) => s.request)
+  const takeOpen = useOpenRecord((s) => s.take)
+  useEffect(() => {
+    const r = takeOpen('transaction') ?? takeOpen('transactions-filter')
+    if (!r) return
+    const f = transactionsFiltersFor(r)
+    setProjectFilter(f.projectFilter)
+    setSearch(f.search)
+    setQ(f.search.trim())
+    setDateFrom(f.dateFrom)
+    setDateTo(f.dateTo)
+    setAccountId(f.accountId)
+    setStatus(f.status)
+    setAmountMin(f.amountMin)
+    setAmountMax(f.amountMax)
+    setOffset(f.offset)
+    if (r.kind === 'transaction') setSelected(r.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest])
 
   if (projects.isLoading) return <p className="text-sm text-slate-500">Loading…</p>
   if (projects.isError) return <p className="text-sm text-red-600">Could not load projects.</p>

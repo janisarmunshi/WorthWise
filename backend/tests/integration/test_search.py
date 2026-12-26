@@ -277,7 +277,8 @@ async def test_only_me_todo_private(env):
     admin = auth(signed("adm", org_id=org, org_role="admin", permissions=EDITOR_PERMS))
     assert (await client.get(f"{API}/me", headers=admin)).status_code == 200
     assert (await _search(client, admin, "kofi"))["todos"]["hits"] == []
-    assert _titles(await _search(client, own, "kofi"), "todos") == ["Call Kofi"]
+    mine = (await _search(client, own, "kofi"))["todos"]["hits"]
+    assert [h["title"] for h in mine] == ["Call Kofi"] and mine[0]["folder_id"] == folder  # opens that folder
 
 
 async def _nominee_world(client, mails, **nomination):

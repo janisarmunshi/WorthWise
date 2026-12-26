@@ -264,7 +264,7 @@ async def _todos(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchG
     hits = [
         SearchHit(kind="todos", id=t.id, title=t.title, subtitle=by_id[t.folder_id].name,
                   project_name=projects.get(by_id[t.folder_id].project_id), date=t.due_on,
-                  status="done" if t.done_at else None)
+                  status="done" if t.done_at else None, folder_id=t.folder_id)
         for (t,) in rows
     ]
     return SearchGroup(kind="todos", hits=hits, more=more)

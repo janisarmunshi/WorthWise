@@ -21,6 +21,7 @@ class SearchHit(BaseModel):
     amount: Decimal | None = None
     currency: str | None = None
     status: str | None = None
+    folder_id: uuid.UUID | None = None  # a to-do opens by picking its folder
 
 
 class SearchGroup(BaseModel):

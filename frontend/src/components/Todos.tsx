@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Lock, MoreHorizontal, Star, Users } from 'lucide-react'
 import { wwApi, type TodoFolder } from '@/lib/api'
@@ -8,6 +8,7 @@ import { errorText } from '@/lib/errors'
 import { BACKUP_NOTE, askedToChoose, folderBadge, shareChoices, sortOpen } from '@/lib/todos'
 import { QuickAddLine, useTodoRefresh } from '@/components/QuickAdd'
 import { Labelled, TodoRow, field, primary, quiet } from '@/components/TodoRow'
+import { useOpenRecord } from '@/lib/openRecord'
 
 const card = 'bg-white rounded-xl border border-slate-200 p-4'
 const SOON = 'soon'
@@ -27,6 +28,14 @@ export function Todos() {
   const folders = useQuery({ queryKey: k('todo-folders'), queryFn: wwApi.todoFolders })
   const [picked, setPicked] = useState<string>(SOON)
   const [editing, setEditing] = useState<'new' | 'edit' | 'delete' | null>(null)
+  // a record opened from search: take the request meant for this screen
+  const openRequest = useOpenRecord((s) => s.request)
+  const takeOpen = useOpenRecord((s) => s.take)
+  useEffect(() => {
+    const r = takeOpen('todo')
+    if (r) { setPicked(r.folderId); setEditing(null) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest])
   const list = folders.data ?? []
   const folder = list.find((f) => f.id === picked) ?? null
 

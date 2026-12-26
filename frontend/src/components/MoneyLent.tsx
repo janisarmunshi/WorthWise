@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { recordAccess } from '@/lib/permissions'
@@ -11,6 +11,7 @@ import { errorText } from '@/components/TransactionForm'
 import { normalizeAmount } from '@/lib/txnForm'
 import { METHOD_HELP, METHOD_LABEL, dayMonth, mailtoLink, reminderLabel, statusLines, waLink, type ReminderMode } from '@/lib/lending'
 import { accountLabel } from '@/lib/accounts'
+import { useOpenRecord } from '@/lib/openRecord'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -29,6 +30,14 @@ export function MoneyLent() {
   const { canRecord } = recordAccess(useSession((s) => s.permissions))
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
+  // a record opened from search: take the request meant for this screen
+  const openRequest = useOpenRecord((s) => s.request)
+  const takeOpen = useOpenRecord((s) => s.take)
+  useEffect(() => {
+    const r = takeOpen('lending')
+    if (r) setOpen(r.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest])
   const [error, setError] = useState<string | null>(null)
   const [f, setF] = useState({ person: '', projectId: '', currency: '', lentOn: localToday(), amount: '', payAccountId: '', dueOn: '', rate: '', notes: '', phone: '', email: '', mode: 'manual' as ReminderMode })
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))

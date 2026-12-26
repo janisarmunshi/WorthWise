@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { recordAccess } from '@/lib/permissions'
@@ -16,6 +16,7 @@ import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { AddDepositDetails, DepositFields, DepositPanel } from '@/components/Deposits'
 import { emptyDeposit, holdingValue, isDepositKind, showsUnits, toDepositIn, validateDeposit } from '@/lib/deposits'
 import { accountLabel } from '@/lib/accounts'
+import { useOpenRecord } from '@/lib/openRecord'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -33,6 +34,14 @@ export function Investments() {
   const [name, setName] = useState('')
   const [kind, setKind] = useState<HoldingKind>('stock')
   const [projectId, setProjectId] = useState('')
+  // a record opened from search: take the request meant for this screen
+  const openRequest = useOpenRecord((s) => s.request)
+  const takeOpen = useOpenRecord((s) => s.take)
+  useEffect(() => {
+    const r = takeOpen('holding')
+    if (r) { setProjectId(''); setOpen(r.id) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest])
   const [currency, setCurrency] = useState('')
   const [error, setError] = useState<string | null>(null)
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts, enabled: adding })

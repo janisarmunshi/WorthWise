@@ -9,6 +9,7 @@ import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { Subscriptions } from '@/components/Subscriptions'
 import { BillsCalendar } from '@/components/BillsCalendar'
 import { accountLabel } from '@/lib/accounts'
+import { useOpenRecord } from '@/lib/openRecord'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const link = 'text-xs text-emerald-700 hover:text-emerald-900 disabled:opacity-40'
@@ -29,6 +30,14 @@ function RecurringList() {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  // a record opened from search: take the request meant for this screen
+  const openRequest = useOpenRecord((s) => s.request)
+  const takeOpen = useOpenRecord((s) => s.take)
+  useEffect(() => {
+    const r = takeOpen('recurring')
+    if (r) setEditing(r.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest])
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: k('recurring') })
