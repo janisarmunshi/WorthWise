@@ -119,3 +119,16 @@ async def test_future_months_average_the_latest_complete_months(env):
         avg = await average_actuals(s, household_id=hh, project_id=project, period="2027-04",
                                     today=date(2027, 1, 10))
     assert avg[uuid.UUID(b["expense"])] == Decimal("450")  # (300 + 600) / 2, books start in November
+
+
+async def test_archived_categories_get_no_new_projections(env):
+    client, own, b, hh, project = await _world(env)
+    expense, cash = uuid.UUID(b["expense"]), uuid.UUID(b["cash"])
+    await post_txn(client, own, b, "300", day="2026-12-05")
+    _, sys_sessions, _ = env
+    async with sys_sessions() as s:
+        s.add(_recurring(hh, project, expense, cash, "2000", date(2026, 11, 3)))
+        await s.execute(text("UPDATE account SET is_active = false WHERE id = :a"), {"a": expense})
+        await s.commit()
+        got = await suggest(s, household_id=hh, project_id=project, period="2027-01", today=date(2027, 1, 10))
+    assert expense not in got

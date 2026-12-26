@@ -262,7 +262,11 @@ async def suggest(
         account: Suggestion(amount, "yours")
         for account, amount in (await _person_figures(db, project_id, period)).items()
     })
-    return result
+    # an archived category keeps the rows it already has, but gets no new projections
+    archived = set((await db.execute(
+        select(Account.id).where(Account.household_id == household_id, Account.is_active.is_(False))
+    )).scalars().all())
+    return {account: s for account, s in result.items() if account not in archived}
 
 
 async def _carry_limits(db: AsyncSession, household_id: uuid.UUID, project_id: uuid.UUID | None, period: str) -> None:
