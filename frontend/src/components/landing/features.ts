@@ -84,9 +84,9 @@ export const FEATURES: Feature[] = [
   f('depreciation', 'investments', P, 'Depreciation and value history', 'Watch an asset lose or gain value over time.'),
   f('family-holdings', 'investments', P, 'Holdings per family member', 'See what each person in the family owns.'),
 
-  f('budgets', 'budgets', B, 'Category and envelope budgets', 'Set a limit for each category, or give every unit of money a job.', { guide: 'budgets', demo: 'budget' }),
+  f('budgets', 'budgets', B, 'Monthly budget plan', 'The app suggests each month\'s income and spending from your recurring entries and recent months; you adjust it and compare with what happened.', { guide: 'budgets', demo: 'budget' }),
   f('goals', 'budgets', B, 'Goals tied to an account', 'Watch a goal grow with the balance of the account that holds it.', { guide: 'budgets' }),
-  f('forecast', 'budgets', B, 'Cash-flow forecast', 'See where your cash is heading in the months ahead.'),
+  f('forecast', 'budgets', B, 'Projected and actual cash flow', 'See what your cash and bank accounts should hold at the end of each month, next to what really happened.', { guide: 'plan' }),
   f('budget-alerts', 'budgets', P, 'Over-budget alerts', 'Hear about it when a budget is used up.'),
 
   f('core-reports', 'reports', B, 'Trial balance, balance sheet, income and expenses, cash flow', 'The standard reports, for any period.', { guide: 'reports' }),
