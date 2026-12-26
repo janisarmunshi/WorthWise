@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Run: bash deploy/backup/tests/test_nightly_backup.sh
+source "$(dirname "$0")/lib.sh"
+run() { bash "$SCRIPTS/nightly-backup.sh" >/dev/null 2>&1; }
+
+echo "a normal night"
+setup; export BACKUP_TODAY=20270115; run
+D="$BACKUP_ROOT/nightly/20270115"
+check "both dumps written" '[ -s "$D/worthwise.dump" ] && [ -s "$D/authyantra_prod.dump" ]'
+check "attachments archived" 'tar -tzf "$D/attachments.tgz" | grep -q "attachments/h1/file"'
+check "marked complete" '[ -f "$D/COMPLETE" ]'
+check "no leftovers" '! ls "$D" | grep -q tmp'
+check "no alert" '! alerted'
+check "dumps were listed" 'grep -c "pg_restore --list" "$STUB_LOG" | grep -q 2'
+check "not a monthly day" '[ ! -d "$BACKUP_ROOT/monthly" ]'
+teardown
+
+echo "the 1st keeps a monthly copy"
+setup; export BACKUP_TODAY=20270201; run
+check "monthly copy" '[ -f "$BACKUP_ROOT/monthly/202702/COMPLETE" ] && [ -s "$BACKUP_ROOT/monthly/202702/worthwise.dump" ]'
+teardown
+
+echo "retention"
+setup; export BACKUP_TODAY=20270115
+for d in 20261231 20270101 20270114 notadate; do mkdir -p "$BACKUP_ROOT/nightly/$d"; done
+for m in 202606 202607 202612 odd; do mkdir -p "$BACKUP_ROOT/monthly/$m"; done
+for p in backup-20261215-old backup-20261216-edge backup-20270110-new backup-misc; do mkdir -p "$T/opt/worthwise/$p" "$T/opt/authyantra/$p"; done
+mkdir -p "$T/opt/worthwise/backend"
+run
+check "daily older than 14 days removed" '[ ! -d "$BACKUP_ROOT/nightly/20261231" ]'
+check "daily 14 days back kept" '[ -d "$BACKUP_ROOT/nightly/20270101" ]'
+check "recent daily kept" '[ -d "$BACKUP_ROOT/nightly/20270114" ] && [ -d "$BACKUP_ROOT/nightly/20270115" ]'
+check "undated daily folder kept" '[ -d "$BACKUP_ROOT/nightly/notadate" ]'
+check "monthly older than 6 months removed" '[ ! -d "$BACKUP_ROOT/monthly/202606" ]'
+check "monthly 6 months back kept" '[ -d "$BACKUP_ROOT/monthly/202607" ] && [ -d "$BACKUP_ROOT/monthly/202612" ] && [ -d "$BACKUP_ROOT/monthly/odd" ]'
+check "pre-update older than 30 days removed, both places" '[ ! -d "$T/opt/worthwise/backup-20261215-old" ] && [ ! -d "$T/opt/authyantra/backup-20261215-old" ]'
+check "pre-update 30 days back kept" '[ -d "$T/opt/worthwise/backup-20261216-edge" ]'
+check "recent and undated pre-update kept" '[ -d "$T/opt/worthwise/backup-20270110-new" ] && [ -d "$T/opt/worthwise/backup-misc" ]'
+check "other folders untouched" '[ -d "$T/opt/worthwise/backend" ]'
+teardown
+
+echo "a failed dump"
+setup; export BACKUP_TODAY=20270115 FAIL_DUMP=authyantra_prod; run; code=$?
+check "exit is not zero" '[ "$code" -ne 0 ]'
+check "not marked complete" '[ ! -f "$BACKUP_ROOT/nightly/20270115/COMPLETE" ]'
+check "no half dump left looking whole" '[ ! -f "$BACKUP_ROOT/nightly/20270115/authyantra_prod.dump" ]'
+check "alerted" 'grep -q "^ALERT.*authyantra_prod" "$STUB_LOG"'
+teardown
+
+echo "a dump that cannot be read"
+setup; export BACKUP_TODAY=20270115 BAD_LIST=1; run
+check "alerted" 'grep -q "^ALERT.*cannot be read" "$STUB_LOG"'
+check "not marked complete" '[ ! -f "$BACKUP_ROOT/nightly/20270115/COMPLETE" ]'
+teardown
+
+echo "a failed night never runs retention"
+setup; export BACKUP_TODAY=20270115 FAIL_DUMP=worthwise
+mkdir -p "$BACKUP_ROOT/nightly/20261201" "$T/opt/worthwise/backup-20261101-x"; run
+check "old copies kept when the night failed" '[ -d "$BACKUP_ROOT/nightly/20261201" ] && [ -d "$T/opt/worthwise/backup-20261101-x" ]'
+teardown
+
+echo "low disk"
+setup; export BACKUP_TODAY=20270115 FREE_KB=1000; run
+check "alerted" 'grep -q "^ALERT.*2 GB" "$STUB_LOG"'
+check "nothing written" '[ ! -d "$BACKUP_ROOT/nightly/20270115" ]'
+teardown
+
+echo "already running"
+setup; export BACKUP_TODAY=20270115 LOCKED=1; run; code=$?
+check "exits quietly" '[ "$code" -eq 0 ] && ! alerted && [ ! -d "$BACKUP_ROOT/nightly/20270115" ]'
+teardown
+
+finish
