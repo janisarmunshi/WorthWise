@@ -501,3 +501,117 @@ async def test_a_deleted_projects_folder_is_emailed_to_its_maker_only(env, mails
     assert "Home" not in mine.split("Open CountPanda")[0]
     for who in ("own", "adm"):
         assert "Fix the gate" not in _body(mails, who)
+
+
+# --- credit card payments ---------------------------------------------------------------------------
+
+
+async def _card(client, own, *, due: "date", statement_offset: int | None = 20, percent: str | None = "5"):
+    """A card due on ``due``'s day, with its statement ``statement_offset`` days before that."""
+    from datetime import timedelta as td
+    codes = {a["code"]: a["id"] for a in (await client.get(f"{API}/accounts", headers=own)).json()}
+    details = {"kind": "card", "due_day": due.day}
+    if statement_offset is not None:
+        details["statement_day"] = (due - td(days=statement_offset)).day
+    if percent:
+        details["min_due_percent"] = percent
+    r = await client.post(f"{API}/accounts", json={"name": "Visa", "parent_account_id": codes["2100"], "details": details}, headers=own)
+    assert r.status_code == 201, r.text
+    return r.json()["id"], codes
+
+
+async def _move(client, own, project, debit, credit, amount, day, primary=None):
+    line = {"amount": amount} if primary is None else {"amount": amount, "split_mode": "absolute", "split_primary": primary}
+    r = await client.post(f"{API}/transactions", headers=own, json={
+        "project_id": project, "date": day.isoformat(), "currency": "INR", "status": "posted",
+        "lines": [{"account_id": debit, "direction": "debit", **line}, {"account_id": credit, "direction": "credit", **line}]})
+    assert r.status_code == 201, r.text
+
+
+def _card_mail(mails, sub):
+    return next(b for to, _s, b in mails if to == f"{sub}@example.com")
+
+
+async def test_card_payment_in_the_digest(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    stmt = due - timedelta(days=20)
+    await _move(client, own, home, codes["5100"], card, "3200", stmt - timedelta(days=5))
+    await _move(client, own, home, card, codes["1110"], "1000", stmt + timedelta(days=2))
+    await _move(client, own, home, codes["5100"], card, "450", stmt + timedelta(days=3))
+    await run_reminders(MORNING)
+    body = _card_mail(mails, sub)
+    assert "Visa payment due (Card), statement 3,200.00 INR, paid 1,000.00, left 2,200.00, minimum ≈ 110.00" in body
+
+
+async def test_paid_card_is_not_listed(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    stmt = due - timedelta(days=20)
+    await _move(client, own, home, codes["5100"], card, "3200", stmt - timedelta(days=5))
+    await _move(client, own, home, card, codes["1110"], "3000", stmt + timedelta(days=2))
+    await _move(client, own, home, card, codes["5100"], "200", stmt + timedelta(days=3))  # a refund counts as paid
+    await run_reminders(MORNING)
+    assert "Visa" not in _card_mail(mails, sub)
+
+
+async def test_card_without_statement_day_shows_owed(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due, statement_offset=None, percent=None)
+    await _move(client, own, home, codes["5100"], card, "700", MORNING.date() - timedelta(days=3))
+    await run_reminders(MORNING)
+    assert "Visa payment due (Card), owed 700.00 INR" in _card_mail(mails, sub)
+
+
+async def test_unpaid_card_stays_a_week_overdue(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() - timedelta(days=3)
+    card, codes = await _card(client, own, due=due)
+    await _move(client, own, home, codes["5100"], card, "900", due - timedelta(days=25))
+    await run_reminders(MORNING)
+    assert "Visa payment due (Card), statement 900.00 INR, left 900.00, minimum ≈ 45.00, overdue since" in _card_mail(mails, sub)
+    mails.clear()
+    await run_reminders(MORNING + timedelta(days=5))  # 8 days after the due date
+    assert all("Visa" not in b for _t, _s, b in mails)
+
+
+async def test_card_lines_only_for_people_who_see_every_project(env, mails):
+    client, _, _ = env
+    org, _sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    await _move(client, own, home, codes["5100"], card, "3200", due - timedelta(days=25))
+    msub = f"mem-{uuid.uuid4().hex[:6]}"
+    mem = auth(signed(msub, org_id=org, org_role="member", permissions=["transaction.create", "report.view"]))
+    await client.get(f"{API}/me", headers=mem)
+    r = await client.patch(f"{API}/members/{msub}/access", headers=own,
+                           json={"project_access": [{"project_id": home, "access_level": "editor"}]})
+    assert r.status_code == 200, r.text
+    await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=mem)
+    await run_reminders(MORNING)
+    body = _card_mail(mails, msub)
+    assert "Rent" in body and "Visa" not in body
+
+
+async def test_card_amounts_follow_hidden_visibility(env, mails):
+    client, _, _ = env
+    org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    await _move(client, own, home, codes["5100"], card, "3200", due - timedelta(days=25), primary="200")
+    asub = f"adm-{uuid.uuid4().hex[:6]}"
+    adm = auth(signed(asub, org_id=org, org_role="admin", permissions=["transaction.create", "report.view", "account.manage"]))
+    await client.get(f"{API}/me", headers=adm)
+    await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=adm)
+    await run_reminders(MORNING)
+    assert "statement 3,200.00" in _card_mail(mails, sub)
+    body = _card_mail(mails, asub)
+    assert "statement 200.00 INR" in body and "3,200" not in body and "3,000" not in body
+

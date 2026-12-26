@@ -31,6 +31,7 @@ from app.models.todo import Todo, TodoFolder
 from app.models.reminder import DEFAULT_FOR_MANAGERS, ReminderPref
 from app.models.user import AppUser
 from app.services import mailer
+from app.services.card_dues import CardDue, card_dues
 from app.services.lending_reminders import fmt_short_date, owed_for
 
 SEND_FROM_HOUR = 7  # local time
@@ -47,11 +48,13 @@ class Due:
     project: str
     kind: str = "other"  # "lending" for money lent, which has its own visibility rule
     estimate: bool = False  # the amount is a planned figure (deposit interest or maturity), shown with "≈"
+    detail: str = ""  # a card payment's figures, written out in full
 
 
 LENDING = "lending"
 HOLDING = "holding"
 TODO = "todo"
+CARD = "card"
 TODO_OVERDUE_DAYS = 7  # an overdue to-do stays in the email this long after its date
 
 
@@ -98,6 +101,9 @@ def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
     for d in sorted(items, key=lambda x: (x.day, x.title)):
         if d.kind == TODO:
             lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project})")
+            continue
+        if d.kind == CARD:
+            lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {d.detail}")
             continue
         money = f"{'≈ ' if d.estimate else ''}{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
         lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {money}")
@@ -230,6 +236,24 @@ async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, to
     return items
 
 
+def card_item(c: CardDue, household_id: uuid.UUID, today: date) -> Due:
+    """One card payment as a digest line: the statement, what was paid since, what is left."""
+    if not c.currency:
+        detail = "amounts in several currencies"
+    elif c.statement is None:
+        detail = f"owed {c.left:,.2f} {c.currency}"
+    else:
+        detail = f"statement {c.statement:,.2f} {c.currency}"
+        if c.paid > 0:
+            detail += f", paid {c.paid:,.2f}"
+        detail += f", left {c.left:,.2f}"
+    if c.currency and c.minimum is not None:
+        detail += f", minimum ≈ {c.minimum:,.2f}"
+    if c.due < today:
+        detail += f", overdue since {fmt_short_date(c.due, today)}"
+    return Due(c.due, f"{c.name} payment due", None, c.currency, household_id, "Card", CARD, detail=detail)
+
+
 async def run_reminders(now: datetime | None = None) -> int:
     """Send today's digests that are due; returns how many emails went out."""
     from app.services.nominees import scoped_session  # same scoped-session helper
@@ -278,8 +302,13 @@ async def run_reminders(now: datetime | None = None) -> int:
                 # money lent and deposits: only what the member could open in the app (the API's _visible rule)
                 ctx = member_context(s, user, member)
                 items = [i for i in items if i.kind not in (LENDING, HOLDING) or ctx.sees_item_in(i.project_id)]
-            items += await _todo_items(s, member_context(s, user, member), member.household_id, today,
+            ctx = member_context(s, user, member)
+            items += await _todo_items(s, ctx, member.household_id, today,
                                        today + timedelta(days=days), project_names[member.household_id])
+            if ctx.sees_all_projects:  # a card's balance spans every project
+                view = await ctx.balance_view()
+                items += [card_item(c, member.household_id, today)
+                          for c in await card_dues(s, member.household_id, today, today + timedelta(days=days), view)]
             plan.append((member.household_id, user.id, user.email, org, today, items, days))
 
     for household_id, user_id, email, org, today, items, days in plan:
