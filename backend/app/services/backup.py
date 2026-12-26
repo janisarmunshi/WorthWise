@@ -35,6 +35,7 @@ NOT_ADDING_UP = "a transaction line's amounts don't add up"
 # in the order they can be restored (each table only links to tables above it, or to itself)
 TABLES = [
     "project", "todo_folder", "todo", "account", "rule", "payee", "exchange_rate", "instrument", "budget",
+    "plan_month", "plan_line", "plan_override",
     "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
     "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "lending_entry",
     "lending_reminder",

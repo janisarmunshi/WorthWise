@@ -356,3 +356,28 @@ async def test_restore_keeps_two_shared_folders_with_the_same_name(env):
     assert r.status_code == 200, r.text
     names = sorted(f["name"] for f in (await client.get(f"{API}/todo-folders", headers=b)).json())
     assert names == ["Family", "Family 2", "My to-dos"]
+
+
+async def test_saved_plans_survive_backup_and_restore(env):
+    client, _, _ = env
+    _org, a = await _owner(client)
+    home, _bank = await _books(client, a)
+    now = date.today().strftime("%Y-%m")
+    following = date(date.today().year + (date.today().month // 12), date.today().month % 12 + 1, 1).strftime("%Y-%m")
+    a_codes = {x["code"]: x["id"] for x in (await client.get(f"{API}/accounts", headers=a)).json()}
+    assert (await client.get(f"{API}/plans/{home}", params={"period": now}, headers=a)).status_code == 200
+    r = await client.put(f"{API}/plans/{home}/lines/{a_codes['5300']}", json={"period": now, "amount": "777"}, headers=a)
+    assert r.status_code == 200, r.text
+    before = {x["account_id"]: x for x in r.json()["rows"]}[a_codes["5300"]]
+
+    backup = await client.get(f"{API}/export/data", headers=a)
+    _org2, b = await _owner(client, currency=None)
+    assert (await client.post(f"{API}/restore", headers=b, files={"file": ("backup.json", backup.content, "application/json")})).status_code == 200
+
+    b_home = (await client.get(f"{API}/projects", headers=b)).json()[0]["id"]
+    b_codes = {x["code"]: x["id"] for x in (await client.get(f"{API}/accounts", headers=b)).json()}
+    plan = (await client.get(f"{API}/plans/{b_home}", params={"period": now}, headers=b)).json()
+    after = {x["account_id"]: x for x in plan["rows"]}[b_codes["5300"]]
+    assert (after["original"], after["projected"], after["edited"]) == (before["original"], before["projected"], True)
+    later = (await client.get(f"{API}/plans/{b_home}", params={"period": following}, headers=b)).json()
+    assert float({x["account_id"]: x for x in later["rows"]}[b_codes["5300"]]["projected"]) == 777
