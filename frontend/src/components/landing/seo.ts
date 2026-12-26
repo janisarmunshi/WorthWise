@@ -1,5 +1,6 @@
 /** What search engines and link previews read: written into each public page when the site is built. */
 import { ARTICLES, articleHref } from '@/articles'
+import { LEGAL_PATHS } from '@/legal/paths'
 import type { Article } from '@/articles/types'
 import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
 
@@ -25,7 +26,7 @@ const structuredData = () => ({
 
 const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`
 
-function basicTags(page: { title: string; description: string; url: string; image: string; type: 'website' | 'article' }): string[] {
+export function basicTags(page: { title: string; description: string; url: string; image: string; type: 'website' | 'article' }): string[] {
   const { url } = page
   const title = esc(page.title)
   const description = esc(page.description)
@@ -84,6 +85,6 @@ export function bootGuard(path: string): string {
 }
 
 export const sitemapXml = (): string =>
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...PAGES.map(urlOf), `${SITE}/articles/`, ...ARTICLES.map((a) => SITE + articleHref(a.slug))].map((u) => `  <url><loc>${u}</loc></url>`).join('\n')}\n</urlset>\n`
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...PAGES.map(urlOf), `${SITE}/articles/`, ...ARTICLES.map((a) => SITE + articleHref(a.slug)), ...LEGAL_PATHS.map((p) => `${SITE}${p}/`)].map((u) => `  <url><loc>${u}</loc></url>`).join('\n')}\n</urlset>\n`
 
 export const robotsTxt = (): string => `User-agent: *\nDisallow: /api/\nDisallow: /callback\n\nSitemap: ${SITE}/sitemap.xml\n`

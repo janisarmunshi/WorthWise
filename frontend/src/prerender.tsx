@@ -4,6 +4,7 @@ import { Landing } from '@/components/landing/Landing'
 import { AUDIENCES, type Audience } from '@/components/landing/audiences'
 import { ARTICLES, articleHref } from '@/articles'
 import { ArticlePage, ArticlesIndex } from '@/articles/ArticlePages'
+import { LEGAL_PAGES, legalHead } from '@/legal/pages'
 import { articleHead, articlesHead, bootGuard, headTags, robotsTxt, sitemapXml } from '@/components/landing/seo'
 
 export const pages = () => (Object.keys(AUDIENCES) as Audience[]).map((audience) => ({
@@ -19,6 +20,7 @@ export const pages = () => (Object.keys(AUDIENCES) as Audience[]).map((audience)
 export const articles = () => [
   { picture: 'home', app: false, path: '/articles', head: articlesHead(), body: renderToString(<ArticlesIndex />) },
   ...ARTICLES.map((a) => ({ picture: a.slug, app: false, path: articleHref(a.slug), head: articleHead(a), body: renderToString(<ArticlePage article={a} />) })),
+  ...LEGAL_PAGES.map((p) => ({ picture: 'home', app: false, path: p.path, head: legalHead(p), body: renderToString(<p.Page />) })),
 ]
 
 export { robotsTxt, sitemapXml }

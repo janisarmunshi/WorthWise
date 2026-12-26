@@ -28,6 +28,7 @@ export function Hero({ page, set }: { page: AudiencePage; set: CountrySet }) {
           </div>
           <p className="mt-5 text-sm text-[#4A5550]">Free for ever, every feature. No ads, and your data is never sold.</p>
           <p className="mt-2 text-sm text-[#4A5550]">A MarketMantra product. Sign-in secured by authYantra, MarketMantra&apos;s own identity service.</p>
+          <p className="mt-2 text-sm text-[#4A5550]">By creating an account you agree to the <a href="/terms/" className="underline">Terms of service</a> and the <a href="/privacy/" className="underline">Privacy notice</a>.</p>
         </div>
         <div className="text-[#1A1A1A]">
           {page.visual === 'access' ? <AccessCard set={set} /> : page.visual === 'server' ? <ServerCard /> : null}

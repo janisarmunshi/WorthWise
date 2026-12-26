@@ -48,6 +48,7 @@ export function PassbookHero({ set }: { set: CountrySet }) {
           </div>
           <p className="mt-5 text-sm text-[#4A5550]">Free for ever, every feature. No ads. Your data is never sold.</p>
           <p className="mt-2 text-sm text-[#4A5550]">A MarketMantra product. Sign-in secured by authYantra, MarketMantra&apos;s own identity service.</p>
+          <p className="mt-2 text-sm text-[#4A5550]">By creating an account you agree to the <a href="/terms/" className="underline">Terms of service</a> and the <a href="/privacy/" className="underline">Privacy notice</a>.</p>
         </div>
 
         <div className="min-w-0">

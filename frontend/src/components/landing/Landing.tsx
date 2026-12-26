@@ -5,6 +5,7 @@ import links from './content.json'
 import { FeatureBoard } from './FeatureBoard'
 import { Hero } from './Hero'
 import { TileDemo } from './TileDemo'
+import { LegalLinks } from '@/legal/LegalLinks'
 import { PassbookHero } from './PassbookHero'
 import { COUNTRY_SETS, chosenCountry, rememberCountry, type Country } from './countries'
 import { CountrySwitcher } from './CountrySwitcher'
@@ -189,6 +190,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
             </p>
             <p>CountPanda is a MarketMantra product.</p>
             <p>Sign-in and access control are provided by authYantra, MarketMantra&apos;s identity and access management service.</p>
+            <LegalLinks />
           </div>
           <button onClick={() => void startLogin()} className="landing-focus-light rounded px-1 text-[#F4FBF6] hover:underline">Sign in</button>
         </div>

@@ -6,10 +6,11 @@ import { Logo } from '@/components/brand/Logo'
 import { AUDIENCES, publicHref, type Audience } from '@/components/landing/audiences'
 import { ARTICLES, articleHref } from '.'
 import type { Article } from './types'
+import { LegalLinks } from '@/legal/LegalLinks'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
-function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="landing flex min-h-screen flex-col bg-[#F4FBF6] text-[#1A1A1A]">
       <header className="border-b-2 border-[#1A1A1A] bg-white text-[#1A1A1A]">
@@ -27,6 +28,7 @@ function Shell({ children }: { children: ReactNode }) {
             ))}
           </p>
           <p>CountPanda is a MarketMantra product.</p>
+          <LegalLinks />
         </div>
       </footer>
     </div>
