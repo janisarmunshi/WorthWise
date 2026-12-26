@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search, X } from 'lucide-react'
-import { wwApi, type SearchHit } from '@/lib/api'
+import { wwApi, type SearchHit, type SearchResponse } from '@/lib/api'
 import { useOrgKey } from '@/lib/store'
-import { useOpenRecord } from '@/lib/openRecord'
+import { useOpenRecord, type OpenRequest } from '@/lib/openRecord'
 import { GROUP_LABELS, SEARCH_COVERS, SEARCH_EXAMPLE, hitToOpenRequest } from '@/lib/search'
 
 const DEBOUNCE_MS = 300
@@ -15,14 +15,17 @@ function amountText(hit: SearchHit): string | null {
   return hit.currency ? `${hit.currency} ${shown}` : shown
 }
 
+/** Transactions with the same words and amount range the server searched, so both lists agree. */
+function seeAllRequest(r: SearchResponse): OpenRequest {
+  return {
+    kind: 'transactions-filter', q: r.words.join(' '),
+    ...(r.amount_min != null && r.amount_max != null ? { amountMin: String(r.amount_min), amountMax: String(r.amount_max) } : {}),
+  }
+}
+
 function details(hit: SearchHit): string {
   const parts = [hit.date, hit.subtitle, hit.project_name, amountText(hit), hit.status === 'void' ? 'voided' : hit.status === 'done' ? 'done' : null]
   return parts.filter(Boolean).join(' · ')
-}
-
-/** The words of a query without its amount, for the Transactions search box (which matches text only). */
-function wordsOnly(q: string): string {
-  return q.split(/\s+/).filter((t) => t && !/\d/.test(t)).join(' ')
 }
 
 /** Global search: one box, results grouped by kind; a result opens on its own screen. */
@@ -46,11 +49,16 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups])
 
   const choose = (hit: SearchHit) => { openRecord(hitToOpenRequest(hit)); onClose() }
-  const onKeyDown = (e: React.KeyboardEvent) => {
+  // Escape closes from anywhere in the panel; the arrows and Enter belong to the search box only,
+  // so Enter on a focused button (Close, a result) does what that button says
+  const onPanelKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); onClose() }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, Math.max(flat.length - 1, 0))) }
+  }
+  const settled = text.trim() === q // Enter before the newest words have been searched would open an old result
+  const onInputKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, Math.max(flat.length - 1, 0))) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)) }
-    else if (e.key === 'Enter' && flat[active]) { e.preventDefault(); choose(flat[active]) }
+    else if (e.key === 'Enter') { e.preventDefault(); if (settled && flat[active]) choose(flat[active]) }
   }
 
   const entries = results.data?.groups.find((g) => g.kind === 'transactions')
@@ -60,10 +68,10 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/30 sm:p-6" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label="Search"
         className="flex h-full w-full flex-col bg-white sm:h-auto sm:max-h-[80vh] sm:max-w-2xl sm:rounded-2xl sm:shadow-xl"
-        onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
+        onClick={(e) => e.stopPropagation()} onKeyDown={onPanelKeyDown}>
         <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
           <Search className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
-          <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} maxLength={200}
+          <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onInputKeyDown} maxLength={200}
             aria-label="Search entries, loans and more" placeholder="Search by name or amount"
             className="min-w-0 flex-1 bg-transparent py-1 text-base outline-none placeholder:text-slate-400" />
           <button type="button" className="icon-btn text-slate-500" aria-label="Close search" onClick={onClose}><X className="h-4 w-4" /></button>
@@ -99,7 +107,7 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
               </ul>
               {g.kind === 'transactions' && entries?.more && (
                 <button type="button" className="px-3 py-1 text-sm text-emerald-700 hover:underline"
-                  onClick={() => { openRecord({ kind: 'transactions-filter', q: wordsOnly(q) }); onClose() }}>
+                  onClick={() => { openRecord(seeAllRequest(results.data!)); onClose() }}>
                   See all in Transactions
                 </button>
               )}

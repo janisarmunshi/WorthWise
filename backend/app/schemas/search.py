@@ -32,3 +32,7 @@ class SearchGroup(BaseModel):
 
 class SearchResponse(BaseModel):
     groups: list[SearchGroup]
+    # how the query was read, so "See all in Transactions" shows the same entries
+    words: list[str] = []
+    amount_min: Decimal | None = None
+    amount_max: Decimal | None = None

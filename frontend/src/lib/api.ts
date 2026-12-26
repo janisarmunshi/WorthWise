@@ -770,7 +770,13 @@ export interface SearchHit {
   folder_id: string | null
 }
 export interface SearchGroup { kind: SearchKind | string; hits: SearchHit[]; more: boolean }
-export interface SearchResponse { groups: SearchGroup[] }
+export interface SearchResponse {
+  groups: SearchGroup[]
+  /** how the server read the query: its words and the ±10% amount range, if an amount was typed */
+  words: string[]
+  amount_min: string | null
+  amount_max: string | null
+}
 
 export interface Payee {
   id: string

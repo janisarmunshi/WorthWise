@@ -49,3 +49,15 @@ def test_bounds_are_ten_percent():
 def test_the_typed_number_is_kept_as_typed_for_account_codes():
     assert parse_query("1510").amount_text == "1510"
     assert parse_query("kofi").amount_text is None
+
+
+def test_a_reference_number_is_a_word_not_an_amount():
+    q = parse_query("INV1234")
+    assert q.amount is None
+    assert q.words == ["inv1234"]
+    assert parse_query("ref500 kofi").amount is None
+
+
+def test_a_currency_code_prefix_still_makes_an_amount():
+    assert parse_query("usd50").amount == Decimal("50")
+    assert parse_query("GHS1,200").amount == Decimal("1200")

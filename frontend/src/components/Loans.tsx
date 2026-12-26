@@ -11,7 +11,7 @@ import { loanBody, loanProblem, repaidPercent, type LoanForm } from '@/lib/loans
 import { normalizeAmount } from '@/lib/txnForm'
 import { MoneyLent } from '@/components/MoneyLent'
 import { accountLabel } from '@/lib/accounts'
-import { useOpenRecord } from '@/lib/openRecord'
+import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -31,7 +31,7 @@ export function Loans() {
   const takeOpen = useOpenRecord((s) => s.take)
   useEffect(() => {
     const r = takeOpen('loan')
-    if (r) setOpen(r.id)
+    if (r) { setOpen(r.id); scrollToRecord(r.id) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest])
   const [form, setForm] = useState<LoanForm>(BLANK)
@@ -125,7 +125,7 @@ export function Loans() {
       )}
       <ul className="space-y-2">
         {rows.map((l) => (
-          <li key={l.id} className="bg-white rounded-xl border border-slate-200 p-3">
+          <li data-record-id={l.id} key={l.id} className="bg-white rounded-xl border border-slate-200 p-3">
             <button type="button" className="w-full text-left" onClick={() => setOpen(open === l.id ? null : l.id)} aria-expanded={open === l.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

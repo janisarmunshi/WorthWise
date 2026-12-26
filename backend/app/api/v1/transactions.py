@@ -302,8 +302,9 @@ async def list_transactions(
         conditions.append(Transaction.date <= date_to)
     if status_filter is not None:
         conditions.append(Transaction.status == status_filter)
-    if q:
-        pattern = _like_pattern(q)
+    # every word must match somewhere, in any order ("rent kofi" finds "Kofi rent"), as global search does
+    for word in (q or "").split():
+        pattern = _like_pattern(word)
         conditions.append(
             or_(
                 Transaction.description.ilike(pattern, escape="\\"),

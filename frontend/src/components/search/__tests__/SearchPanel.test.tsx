@@ -18,9 +18,10 @@ const { SearchButton } = await import('@/components/search/SearchButton')
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const KINDS = ['transactions', 'loans', 'lendings', 'recurring', 'holdings', 'accounts', 'payees', 'todos']
-const answer = (title: string): SearchResponse => ({
+const answer = (title: string, more = false): SearchResponse => ({
+  words: ['kofi', 'inv12'], amount_min: '450.0', amount_max: '550.0',
   groups: KINDS.map((kind) => ({
-    kind, more: false,
+    kind, more: kind === 'transactions' && more,
     hits: kind === 'transactions' ? [{ kind, id: `id-${title}`, title, subtitle: '', project_name: 'Book', date: '2026-03-01',
       amount: '520.0000', currency: 'USD', status: 'posted', folder_id: null }] : [],
   })),
@@ -98,6 +99,47 @@ describe('SearchPanel', () => {
     await act(async () => { slow(answer('Ko older')); await Promise.resolve() })
     expect(host.textContent).toContain('Kofi newer')
     expect(host.textContent).not.toContain('Ko older')
+  })
+})
+
+describe('SearchPanel keys and See all', () => {
+  beforeEach(() => { vi.useFakeTimers(); search.mockReset(); open.mockReset() })
+  afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers() })
+  const enterOn = (el: Element) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+
+  it('See all opens Transactions with the words and amount range the server used', async () => {
+    search.mockResolvedValue(answer('Paid Kofi', true))
+    const onClose = vi.fn()
+    mount(<SearchPanel onClose={onClose} />)
+    type('Kofi INV12 500')
+    await flush(300)
+    await flush()
+    const seeAll = [...host.querySelectorAll('button')].find((b) => b.textContent === 'See all in Transactions')!
+    act(() => seeAll.click())
+    expect(open).toHaveBeenCalledWith({ kind: 'transactions-filter', q: 'kofi inv12', amountMin: '450.0', amountMax: '550.0' })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('Enter while new words are still being typed does not open an old result', async () => {
+    search.mockResolvedValue(answer('Paid Kofi'))
+    mount(<SearchPanel onClose={() => {}} />)
+    type('kofi')
+    await flush(300)
+    await flush()
+    type('kofi rent')
+    enterOn(host.querySelector('input')!)
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('Enter on the Close button closes instead of opening a result', async () => {
+    search.mockResolvedValue(answer('Paid Kofi'))
+    const onClose = vi.fn()
+    mount(<SearchPanel onClose={onClose} />)
+    type('kofi')
+    await flush(300)
+    await flush()
+    enterOn(host.querySelector('button[aria-label="Close search"]')!)
+    expect(open).not.toHaveBeenCalled()
   })
 })
 

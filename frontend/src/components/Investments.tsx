@@ -16,7 +16,7 @@ import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { AddDepositDetails, DepositFields, DepositPanel } from '@/components/Deposits'
 import { emptyDeposit, holdingValue, isDepositKind, showsUnits, toDepositIn, validateDeposit } from '@/lib/deposits'
 import { accountLabel } from '@/lib/accounts'
-import { useOpenRecord } from '@/lib/openRecord'
+import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -39,7 +39,7 @@ export function Investments() {
   const takeOpen = useOpenRecord((s) => s.take)
   useEffect(() => {
     const r = takeOpen('holding')
-    if (r) { setProjectId(''); setOpen(r.id) }
+    if (r) { setOpen(r.id); scrollToRecord(r.id) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest])
   const [currency, setCurrency] = useState('')
@@ -116,7 +116,7 @@ export function Investments() {
       {holdings.isSuccess && (holdings.data ?? []).length === 0 && !adding && <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-xl p-4">{canRecord ? <>Nothing here yet. Choose <b>Add a holding</b>, then record what you bought.</> : 'No holdings.'}</p>}
       <ul className="space-y-2">
         {(holdings.data ?? []).map((h) => (
-          <li key={h.id} className={card}>
+          <li data-record-id={h.id} key={h.id} className={card}>
             <button type="button" className="w-full text-left" aria-expanded={open === h.id} onClick={() => setOpen(open === h.id ? null : h.id)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span><span className="font-medium">{h.name}</span> <span className="text-xs text-slate-500">{kindLabel(h.kind)}{showsUnits(h) && ` · ${Number(h.units)} units`}</span></span>

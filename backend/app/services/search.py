@@ -126,7 +126,14 @@ def _between(column, low: Decimal, high: Decimal):
     return and_(column >= low, column <= high)
 
 
+def _sees_loan_screens(ctx: RequestContext) -> bool:
+    """The Loans and Investments screens need one of these; their records stay out of search without it."""
+    return ctx.has_permission("transaction.create") or ctx.has_permission("report.view")
+
+
 async def _loans(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchGroup:
+    if not _sees_loan_screens(ctx):
+        return SearchGroup(kind="loans", hits=[], more=False)
     conds: list = [Loan.household_id == ctx.household_id]
     conds += _words(q, lambda p: [_like(Loan.name, p), _like(Loan.lender, p)])
     if q.amount is not None:
@@ -143,6 +150,8 @@ async def _loans(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchG
 
 
 async def _lendings(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchGroup:
+    if not _sees_loan_screens(ctx):
+        return SearchGroup(kind="lendings", hits=[], more=False)
     conds: list = [Lending.household_id == ctx.household_id]
     conds += _words(q, lambda p: [_like(Lending.person, p), _like(Lending.notes, p)])
     if q.amount is not None:
@@ -194,6 +203,8 @@ async def _recurring(ctx: RequestContext, q: SearchQuery, projects: dict) -> Sea
 
 
 async def _holdings(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchGroup:
+    if not _sees_loan_screens(ctx):
+        return SearchGroup(kind="holdings", hits=[], more=False)
     conds: list = [Holding.household_id == ctx.household_id]
     conds += _words(q, lambda p: [
         _like(Holding.name, p), _like(Holding.symbol, p), _like(Holding.deposit_ref, p), _like(Holding.notes, p),
@@ -283,8 +294,10 @@ FINDERS = {
 
 
 async def search_all(ctx: RequestContext, q: SearchQuery) -> SearchResponse:
+    low, high = amount_bounds(q.amount) if q.amount is not None else (None, None)
+    read = {"words": q.words, "amount_min": low, "amount_max": high}
     if q.is_empty:
-        return SearchResponse(groups=[SearchGroup(kind=k, hits=[]) for k in KINDS])
+        return SearchResponse(groups=[SearchGroup(kind=k, hits=[]) for k in KINDS], **read)
     projects = dict(
         (await ctx.db.execute(select(Project.id, Project.name).where(Project.household_id == ctx.household_id))).all()
     )
@@ -292,4 +305,4 @@ async def search_all(ctx: RequestContext, q: SearchQuery) -> SearchResponse:
     for kind in KINDS:
         finder = FINDERS.get(kind)
         groups.append(await finder(ctx, q, projects) if finder else SearchGroup(kind=kind, hits=[]))
-    return SearchResponse(groups=groups)
+    return SearchResponse(groups=groups, **read)

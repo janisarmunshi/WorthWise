@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { tabFor, transactionsFiltersFor, useOpenRecord } from '@/lib/openRecord'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { scrollToRecord, tabFor, transactionsFiltersFor, useOpenRecord } from '@/lib/openRecord'
 
 describe('opening a record from search', () => {
   beforeEach(() => {
@@ -39,5 +39,36 @@ describe('opening a record from search', () => {
   it('a payee or account opens Transactions searched or filtered to it', () => {
     expect(transactionsFiltersFor({ kind: 'transactions-filter', q: 'Kofi' })).toMatchObject({ search: 'Kofi', accountId: '', projectFilter: '' })
     expect(transactionsFiltersFor({ kind: 'transactions-filter', accountId: 'a1' })).toMatchObject({ search: '', accountId: 'a1' })
+  })
+})
+
+describe('See all in Transactions', () => {
+  it('carries the amount range as well as the words', () => {
+    expect(transactionsFiltersFor({ kind: 'transactions-filter', q: 'kofi', amountMin: '450', amountMax: '550' }))
+      .toMatchObject({ search: 'kofi', amountMin: '450', amountMax: '550', accountId: '' })
+  })
+})
+
+describe('scrollToRecord', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => { vi.useRealTimers(); document.body.innerHTML = '' })
+
+  it('waits for the opened record to appear, then scrolls it into view', () => {
+    scrollToRecord('m1')
+    vi.advanceTimersByTime(200)
+    const el = document.createElement('li')
+    el.dataset.recordId = 'm1'
+    const scroll = vi.fn()
+    el.scrollIntoView = scroll
+    document.body.appendChild(el)
+    vi.advanceTimersByTime(200)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(2000)
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up quietly when the record never appears', () => {
+    scrollToRecord('gone')
+    expect(() => vi.advanceTimersByTime(10000)).not.toThrow()
   })
 })

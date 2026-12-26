@@ -7,6 +7,7 @@ open may show up as a result, a count or a ``more`` flag.
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
@@ -172,9 +173,8 @@ async def test_voided_shown_deleted_hidden(env):
     assert [(h["title"], h["status"]) for h in hits] == [("Kofi voided", "void")]
 
 
-async def test_loans_lendings_recurring_holdings(env):
-    client, _, _ = env
-    own, _ = await make_org(client, currency="USD")
+async def _ama_records(client, own):
+    """A loan, money lent, a recurring entry and a deposit, all about Ama and near 300."""
     b = await book(client, own)
     codes = await accounts_by_code(client, own)
     loan_acc = await make_account(client, own, "Ama car loan", parent_account_id=codes["2200"]["id"])
@@ -200,6 +200,13 @@ async def test_loans_lendings_recurring_holdings(env):
     r = await client.post(f"{API}/holdings/{h.json()['id']}/trades", headers=own, json={
         "kind": "buy", "on": "2026-02-01", "units": "1", "amount": "305", "pay_account_id": b["cash"]})
     assert r.status_code == 201, r.text
+    return b
+
+
+async def test_loans_lendings_recurring_holdings(env):
+    client, _, _ = env
+    own, _ = await make_org(client, currency="USD")
+    await _ama_records(client, own)
     found = await _search(client, own, "ama 300")
     assert _titles(found, "loans") == ["Ama car"]
     assert _titles(found, "lendings") == ["Ama"]
@@ -313,3 +320,41 @@ async def test_project_nominee_limited(env, mails):
                                all_projects=False, project_ids=[w["India"]["project"]])
     assert _titles(await _search(client, view, "car"), "loans") == ["India car"]
     assert _titles(await _search(client, view, "friend"), "lendings") == ["India friend"]
+
+
+async def test_role_without_loan_screens_finds_no_loans_lendings_or_deposits(env):
+    # the Loans and Investments screens need transaction.create or report.view; search follows them
+    client, _, _ = env
+    own, org = await make_org(client, currency="USD")
+    b = await _ama_records(client, own)
+    bare = await _member(client, own, org, f"cr-{uuid.uuid4().hex[:6]}", ["transaction.view_shadow"], "viewer", b["project"], "viewer", shadow=True)
+    assert (await client.get(f"{API}/loans", headers=bare)).status_code == 403
+    found = await _search(client, bare, "ama")
+    assert all(found[k]["hits"] == [] for k in ("loans", "lendings", "holdings"))
+    reader = await _member(client, own, org, f"rv-{uuid.uuid4().hex[:6]}", ["report.view", "transaction.view_shadow"], "viewer", b["project"], "viewer", shadow=True)
+    seen = await _search(client, reader, "ama")
+    assert all(len(seen[k]["hits"]) == 1 for k in ("loans", "lendings", "holdings"))
+
+
+async def test_answer_carries_the_words_and_amount_range_it_used(env):
+    # "See all in Transactions" hands these to the Transactions screen, so both lists agree
+    client, _, _ = env
+    own, _ = await make_org(client, currency="USD")
+    r = await client.get(f"{API}/search", params={"q": "Kofi INV12 500"}, headers=own)
+    body = r.json()
+    assert body["words"] == ["kofi", "inv12"]
+    assert Decimal(body["amount_min"]) == Decimal("450")
+    assert Decimal(body["amount_max"]) == Decimal("550")
+    words_only = (await client.get(f"{API}/search", params={"q": "kofi"}, headers=own)).json()
+    assert words_only["amount_min"] is None and words_only["amount_max"] is None
+
+
+async def test_transactions_list_search_matches_every_word_in_any_order(env):
+    client, _, _ = env
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    await _entry(client, own, b, "Kofi rent for March")
+    await _entry(client, own, b, "Kofi school fees")
+    r = await client.get(f"{API}/transactions", params={"q": "rent kofi"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert [t["description"] for t in r.json()] == ["Kofi rent for March"]

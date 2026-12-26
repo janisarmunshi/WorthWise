@@ -9,7 +9,7 @@ export type OpenRequest =
   | { kind: 'recurring'; id: string }
   | { kind: 'holding'; id: string }
   | { kind: 'todo'; id: string; folderId: string }
-  | { kind: 'transactions-filter'; q?: string; accountId?: string }
+  | { kind: 'transactions-filter'; q?: string; accountId?: string; amountMin?: string; amountMax?: string }
 
 export type OpenKind = OpenRequest['kind']
 
@@ -45,7 +45,21 @@ export function transactionsFiltersFor(request: OpenRequest): TransactionsFilter
     projectFilter: '', search: '', dateFrom: '', dateTo: '', accountId: '', status: '', amountMin: '', amountMax: '', offset: 0,
   }
   if (request.kind !== 'transactions-filter') return cleared
-  return { ...cleared, search: request.q ?? '', accountId: request.accountId ?? '' }
+  return {
+    ...cleared, search: request.q ?? '', accountId: request.accountId ?? '',
+    amountMin: request.amountMin ?? '', amountMax: request.amountMax ?? '',
+  }
+}
+
+/** Scroll a record opened from search into view once its row (data-record-id) has rendered; give up after ~5 s. */
+export function scrollToRecord(id: string): void {
+  let tries = 0
+  const look = () => {
+    const el = [...document.querySelectorAll<HTMLElement>('[data-record-id]')].find((x) => x.dataset.recordId === id)
+    if (el) { el.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); return }
+    if (++tries < 50) setTimeout(look, 100)
+  }
+  setTimeout(look, 0)
 }
 
 interface OpenState {

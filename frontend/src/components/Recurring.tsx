@@ -9,7 +9,7 @@ import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { Subscriptions } from '@/components/Subscriptions'
 import { BillsCalendar } from '@/components/BillsCalendar'
 import { accountLabel } from '@/lib/accounts'
-import { useOpenRecord } from '@/lib/openRecord'
+import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const link = 'text-xs text-emerald-700 hover:text-emerald-900 disabled:opacity-40'
@@ -35,7 +35,7 @@ function RecurringList() {
   const takeOpen = useOpenRecord((s) => s.take)
   useEffect(() => {
     const r = takeOpen('recurring')
-    if (r) setEditing(r.id)
+    if (r) { setEditing(r.id); scrollToRecord(r.id) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest])
 
@@ -108,7 +108,7 @@ function RecurringList() {
         {rows.map((e) => {
           const st = STATUS[e.status]
           return (
-            <li key={e.id} className="bg-white border border-slate-200 rounded-xl p-3">
+            <li data-record-id={e.id} key={e.id} className="bg-white border border-slate-200 rounded-xl p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -266,6 +266,9 @@ function EditPanel({ e, accountName, busy, onSave }: {
 export function Recurring() {
   const [view, setView] = useState<'list' | 'subscriptions' | 'calendar'>('list')
   const views = [['list', 'All'], ['subscriptions', 'Subscriptions'], ['calendar', 'Calendar']] as const
+  // an entry opened from search opens in the list, so show the list (it takes the request itself)
+  const pendingKind = useOpenRecord((s) => s.request?.kind)
+  useEffect(() => { if (pendingKind === 'recurring') setView('list') }, [pendingKind])
   return (
     <div className="space-y-3">
       <div role="tablist" aria-label="Recurring views" className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-sm">
