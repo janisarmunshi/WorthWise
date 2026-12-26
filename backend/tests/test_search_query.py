@@ -44,3 +44,8 @@ def test_query_is_cut_at_200_characters():
 
 def test_bounds_are_ten_percent():
     assert amount_bounds(Decimal("500")) == (Decimal("450.0"), Decimal("550.0"))
+
+
+def test_the_typed_number_is_kept_as_typed_for_account_codes():
+    assert parse_query("1510").amount_text == "1510"
+    assert parse_query("kofi").amount_text is None

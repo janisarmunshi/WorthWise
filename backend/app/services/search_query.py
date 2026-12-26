@@ -23,6 +23,7 @@ _AMOUNT = re.compile(r"^(?:[₵₦₹$£€]|[A-Za-z]{3})?(\d{1,3}(?:,\d{3})+(?:
 class SearchQuery:
     words: list[str] = field(default_factory=list)
     amount: Decimal | None = None
+    amount_text: str | None = None  # the number as typed: an account code to owners and admins
 
     @property
     def is_empty(self) -> bool:
@@ -32,15 +33,17 @@ class SearchQuery:
 def parse_query(q: str) -> SearchQuery:
     words: list[str] = []
     amount: Decimal | None = None
+    amount_text: str | None = None
     for token in q[:MAX_QUERY].split():
         m = _AMOUNT.match(token)
         if m and amount is None:
             amount = Decimal(m.group(1).replace(",", ""))
+            amount_text = token
             continue
         word = token.lower()
         if len(word) >= MIN_WORD or (m is not None):
             words.append(word)
-    return SearchQuery(words=words, amount=amount)
+    return SearchQuery(words=words, amount=amount, amount_text=amount_text)
 
 
 def amount_bounds(amount: Decimal) -> tuple[Decimal, Decimal]:

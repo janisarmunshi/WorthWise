@@ -21,6 +21,7 @@ from app.api.v1 import lendings as lendings_api
 from app.api.v1 import loans as loans_api
 from app.api.v1.recurring import recurring_visible
 from app.api.v1.transactions import _amount_match, _like_pattern, _read
+from app.models.account import Account
 from app.models.enums import EntryDirection
 from app.models.holding import Holding, HoldingTrade
 from app.models.lending import Lending, LendingEntry
@@ -28,9 +29,12 @@ from app.models.loan import Loan
 from app.models.payee import Payee
 from app.models.project import Project
 from app.models.recurring_entry import RecurringEntry
+from app.models.todo import Todo, TodoFolder
 from app.models.transaction import Transaction
 from app.schemas.search import KINDS, SearchGroup, SearchHit, SearchResponse
+from app.services.account_visibility import hidden_account_ids, hidden_payee_ids
 from app.services.search_query import SearchQuery, amount_bounds
+from app.services.todo_access import visible_folders
 
 LIMIT = 8
 BATCH = 50
@@ -212,12 +216,69 @@ async def _holdings(ctx: RequestContext, q: SearchQuery, projects: dict) -> Sear
     return SearchGroup(kind="holdings", hits=hits, more=more)
 
 
+# --- kinds without an amount: matched on words only, and nothing at all for an amount-only query ---
+async def _accounts(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchGroup:
+    by_code = ctx.sees_all_projects  # codes are blanked for everyone else, so they can't be searched
+    # codes are numbers: a number typed on its own is tried as an exact code, by people who see codes
+    code_typed = q.amount_text if by_code and not q.words else None
+    if not q.words and not code_typed:
+        return SearchGroup(kind="accounts", hits=[])
+    hidden = await hidden_account_ids(ctx)  # private account names, as on the Accounts screen
+    conds: list = [Account.household_id == ctx.household_id, Account.is_active.is_(True)]
+    conds += _words(q, lambda p: [_like(Account.name, p), *([_like(Account.code, p)] if by_code else [])])
+    if code_typed:  # exactly that code, so "500" doesn't list 5000 and 5500
+        conds.append(Account.code == code_typed)
+    stmt = select(Account).where(*conds).order_by(Account.name, Account.code, Account.id)
+    rows, more = await _visible_rows(ctx, stmt, lambda a: a.id not in hidden)
+    hits = [
+        SearchHit(kind="accounts", id=a.id, title=a.name, subtitle=ctx.shown_code(a.code), currency=a.currency)
+        for (a,) in rows
+    ]
+    return SearchGroup(kind="accounts", hits=hits, more=more)
+
+
+async def _payees(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchGroup:
+    if not q.words:
+        return SearchGroup(kind="payees", hits=[])
+    hidden = await hidden_payee_ids(ctx)  # names used only in projects the caller can't open
+    conds: list = [Payee.household_id == ctx.household_id, *_words(q, lambda p: [_like(Payee.name, p)])]
+    stmt = select(Payee).where(*conds).order_by(Payee.name, Payee.id)
+    rows, more = await _visible_rows(ctx, stmt, lambda p: p.id not in hidden)
+    return SearchGroup(kind="payees", hits=[SearchHit(kind="payees", id=p.id, title=p.name) for (p,) in rows], more=more)
+
+
+async def _todos(ctx: RequestContext, q: SearchQuery, projects: dict) -> SearchGroup:
+    if not q.words or ctx.nominee:  # nominees have no to-dos screen
+        return SearchGroup(kind="todos", hits=[])
+    folders, _live = await visible_folders(ctx)  # Only-me folders for their maker alone
+    by_id = {f.id: f for f in folders}
+    if not by_id:
+        return SearchGroup(kind="todos", hits=[])
+    conds: list = [Todo.household_id == ctx.household_id, Todo.folder_id.in_(list(by_id))]
+    conds += _words(q, lambda p: [_like(Todo.title, p), _like(Todo.notes, p), _like(TodoFolder.name, p)])
+    stmt = (
+        select(Todo).join(TodoFolder, TodoFolder.id == Todo.folder_id).where(*conds)
+        .order_by(Todo.created_at.desc(), Todo.id)
+    )
+    rows, more = await _visible_rows(ctx, stmt, lambda t: t.folder_id in by_id)
+    hits = [
+        SearchHit(kind="todos", id=t.id, title=t.title, subtitle=by_id[t.folder_id].name,
+                  project_name=projects.get(by_id[t.folder_id].project_id), date=t.due_on,
+                  status="done" if t.done_at else None)
+        for (t,) in rows
+    ]
+    return SearchGroup(kind="todos", hits=hits, more=more)
+
+
 FINDERS = {
     "transactions": _transactions,
     "loans": _loans,
     "lendings": _lendings,
     "recurring": _recurring,
     "holdings": _holdings,
+    "accounts": _accounts,
+    "payees": _payees,
+    "todos": _todos,
 }
 
 

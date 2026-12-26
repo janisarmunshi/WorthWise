@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import text
 
 from tests.integration.helpers import API, TEST_DB_URL, accounts_by_code, auth, book, make_account, make_org, signed
+from tests.integration.test_nominees import _open_nominee, _project_world, mails  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -221,3 +222,93 @@ async def test_viewer_gets_no_recurring(env):
     viewer = await _member(client, own, org, f"vw-{uuid.uuid4().hex[:6]}", VIEWER_PERMS, "viewer", b["project"], "viewer")
     assert (await _search(client, viewer, "kofi"))["recurring"]["hits"] == []
     assert _titles(await _search(client, own, "kofi"), "recurring") == ["Kofi rent"]
+
+
+# --- accounts, payees, to-dos and nominee mode -------------------------------------------------------
+async def test_name_only_kinds_ignore_amount(env):
+    client, _, _ = env
+    own, _ = await make_org(client, currency="USD")
+    await book(client, own)
+    assert (await client.post(f"{API}/payees", json={"name": "Kofi"}, headers=own)).status_code == 201
+    await make_account(client, own, "Kofi savings", "asset")
+    found = await _search(client, own, "kofi 500")
+    assert _titles(found, "payees") == ["Kofi"] and _titles(found, "accounts") == ["Kofi savings"]
+    only_amount = await _search(client, own, "500")
+    assert only_amount["payees"]["hits"] == [] and only_amount["accounts"]["hits"] == []
+
+
+async def test_hidden_payee_and_private_account_not_found(env):
+    client, _, _ = env
+    own, org = await make_org(client, currency="USD")
+    a = await book(client, own, "A")
+    b = await book(client, own, "B")
+    payee = (await client.post(f"{API}/payees", json={"name": "Mensah"}, headers=own)).json()["id"]
+    fund = await make_account(client, own, "Mensah fund", "expense")
+    r = await client.post(f"{API}/transactions", headers=own, json={
+        "project_id": b["project"], "date": "2026-03-01", "currency": "USD", "status": "posted", "payee_id": payee,
+        "lines": [{"account_id": fund["id"], "direction": "debit", "amount": "10"},
+                  {"account_id": b["cash"], "direction": "credit", "amount": "10"}]})
+    assert r.status_code == 201, r.text
+    ed = await _member(client, own, org, "ed", EDITOR_PERMS, "editor", a["project"], "editor")
+    theirs = await _search(client, ed, "mensah")
+    assert theirs["payees"]["hits"] == [] and theirs["accounts"]["hits"] == []
+    mine = await _search(client, own, "mensah")
+    assert _titles(mine, "payees") == ["Mensah"] and _titles(mine, "accounts") == ["Mensah fund"]
+
+
+async def test_codes_hidden_from_limited_member(env):
+    client, _, _ = env
+    own, org = await make_org(client, currency="USD")
+    a = await book(client, own, "A")
+    savings = await make_account(client, own, "Kofi savings", "asset")
+    ed = await _member(client, own, org, "ed", EDITOR_PERMS, "editor", a["project"], "editor")
+    assert (await _search(client, ed, savings["code"]))["accounts"]["hits"] == []
+    for hit in (await _search(client, ed, "kofi"))["accounts"]["hits"]:
+        assert savings["code"] not in hit["subtitle"] and savings["code"] not in hit["title"]
+    assert _titles(await _search(client, own, savings["code"]), "accounts") == ["Kofi savings"]
+
+
+async def test_only_me_todo_private(env):
+    client, _, _ = env
+    own, org = await make_org(client, currency="USD")
+    folder = (await client.post(f"{API}/todo-folders", json={"name": "Mine", "project_id": None}, headers=own)).json()["id"]
+    r = await client.post(f"{API}/todos", json={"title": "Call Kofi", "folder_id": folder}, headers=own)
+    assert r.status_code == 201, r.text
+    admin = auth(signed("adm", org_id=org, org_role="admin", permissions=EDITOR_PERMS))
+    assert (await client.get(f"{API}/me", headers=admin)).status_code == 200
+    assert (await _search(client, admin, "kofi"))["todos"]["hits"] == []
+    assert _titles(await _search(client, own, "kofi"), "todos") == ["Call Kofi"]
+
+
+async def _nominee_world(client, mails, **nomination):
+    w = await _project_world(client)
+    own, india = w["own"], w["India"]["project"]
+    folder = (await client.post(f"{API}/todo-folders", json={"name": "India jobs", "project_id": india}, headers=own)).json()["id"]
+    assert (await client.post(f"{API}/todos", json={"title": "India call", "folder_id": folder}, headers=own)).status_code == 201
+    codes = w["codes"]
+    r = await client.post(f"{API}/recurring", headers=own, json={
+        "name": "India rent", "project_id": india, "currency": "INR", "mode": "draft", "frequency": "monthly",
+        "interval": 1, "start_date": "2027-01-31", "lines": [
+            {"account_id": codes["5300"], "direction": "debit", "amount": "290"},
+            {"account_id": codes["1120"], "direction": "credit", "amount": "290"}]})
+    assert r.status_code == 201, r.text
+    view = await _open_nominee(client, own, w["nom"], w["nom_sub"], mails, **nomination)
+    return w, view
+
+
+async def test_nominee_view(env, mails):
+    client, _, _ = env
+    w, view = await _nominee_world(client, mails)
+    assert _titles(await _search(client, w["own"], "india"), "todos") == ["India call"]
+    seen = await _search(client, view, "india")
+    assert seen["loans"]["hits"] and seen["todos"]["hits"] == [] and seen["recurring"]["hits"] == []
+    assert sorted(_titles(await _search(client, view, "car"), "loans")) == ["India car", "UAE car"]
+
+
+async def test_project_nominee_limited(env, mails):
+    client, _, _ = env
+    w = await _project_world(client)
+    view = await _open_nominee(client, w["own"], w["nom"], w["nom_sub"], mails,
+                               all_projects=False, project_ids=[w["India"]["project"]])
+    assert _titles(await _search(client, view, "car"), "loans") == ["India car"]
+    assert _titles(await _search(client, view, "friend"), "lendings") == ["India friend"]
