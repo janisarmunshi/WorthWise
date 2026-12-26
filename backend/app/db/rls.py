@@ -58,6 +58,9 @@ HOUSEHOLD_SCOPED_TABLES = [
     "todo",
     "todo_pref",
     "payee_known",
+    "plan_month",
+    "plan_line",
+    "plan_override",
 ]
 
 # Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.

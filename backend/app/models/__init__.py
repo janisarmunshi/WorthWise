@@ -22,6 +22,7 @@ from app.models.loan import Loan, LoanInstallment
 from app.models.member_invite import MemberInviteAccess
 from app.models.nominee import Nominee, NomineeProject
 from app.models.payee import Payee, PayeeKnown
+from app.models.plan import PlanLine, PlanMonth, PlanOverride
 from app.models.project import Project
 from app.models.reconciliation import Reconciliation
 from app.models.recurring_entry import RecurringEntry
@@ -41,6 +42,9 @@ __all__ = [
     "AuditLog",
     "Budget",
     "CategoryBudget",
+    "PlanLine",
+    "PlanMonth",
+    "PlanOverride",
     "Currency",
     "ExchangeRate",
     "Household",

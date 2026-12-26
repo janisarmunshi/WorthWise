@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import Date, ForeignKey, Numeric, String, Text
+from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,5 +34,7 @@ class Budget(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     period: Mapped[str] = mapped_column(String(7), nullable=False)
     limit_amount: Mapped[float] = mapped_column(Numeric(20, 4), default=0, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # copied into the next month when that month's plan is saved
+    carry_forward: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
     project: Mapped[object | None] = relationship("Project")
