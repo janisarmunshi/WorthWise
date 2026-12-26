@@ -30,6 +30,11 @@ def guard(bind) -> None:
     """Stop the drop when any organization still has envelope allocations."""
     if bind.execute(sa.text("SELECT to_regclass(:t)"), {"t": TABLE}).scalar() is None:
         return
+    # Migrations run as the table's owner under FORCE row-level security with no household set, so the
+    # policy would hide every row. Lift FORCE for the owner (the table is dropped next anyway) and turn
+    # row security off for the count, so a row that is still hidden raises instead of reading as "empty".
+    bind.execute(sa.text(f"ALTER TABLE {TABLE} NO FORCE ROW LEVEL SECURITY"))
+    bind.execute(sa.text("SET LOCAL row_security = off"))
     if bind.execute(sa.text(f"SELECT EXISTS (SELECT 1 FROM {TABLE})")).scalar():
         raise RuntimeError("category_budget has rows; export them before dropping")
 
