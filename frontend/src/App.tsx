@@ -20,6 +20,7 @@ import { resolvePublicPath } from '@/components/landing/audiences'
 import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { QuickAddButton } from '@/components/QuickAdd'
+import { SearchButton } from '@/components/search/SearchButton'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 
 // each screen loads when first opened, so signing in does not download all of them
@@ -235,6 +236,7 @@ export default function App() {
             <Logo />
           </div>
           <div className="flex items-center gap-3">
+            {orgId && <SearchButton />}
             {orgId && viewingAs == null && <QuickAddButton />}
             <InstallButton />
             <button

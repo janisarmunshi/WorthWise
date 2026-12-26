@@ -755,6 +755,23 @@ export interface BudgetSummary {
   to_budget: string
 }
 
+/** Global search: one group per kind, always all kinds, in a fixed order. */
+export type SearchKind = 'transactions' | 'loans' | 'lendings' | 'recurring' | 'holdings' | 'accounts' | 'payees' | 'todos'
+export interface SearchHit {
+  kind: SearchKind | string
+  id: string
+  title: string
+  subtitle: string
+  project_name: string | null
+  date: string | null
+  amount: string | null
+  currency: string | null
+  status: string | null
+  folder_id: string | null
+}
+export interface SearchGroup { kind: SearchKind | string; hits: SearchHit[]; more: boolean }
+export interface SearchResponse { groups: SearchGroup[] }
+
 export interface Payee {
   id: string
   household_id: string
@@ -996,6 +1013,7 @@ export interface TodoInput {
 }
 
 export const wwApi = {
+  search: (q: string) => api.get<SearchResponse>('/search', { params: { q } }).then((r) => r.data),
   todoFolders: () => api.get<TodoFolder[]>('/todo-folders').then((r) => r.data),
   addTodoFolder: (body: { name: string; project_id?: string | null }) => api.post<TodoFolder>('/todo-folders', body).then((r) => r.data),
   updateTodoFolder: (id: string, body: { name?: string; project_id?: string | null }) => api.patch<TodoFolder>(`/todo-folders/${id}`, body).then((r) => r.data),
