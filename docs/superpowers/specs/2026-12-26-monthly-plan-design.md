@@ -211,8 +211,8 @@ small label, so the person knows which figures they have checked.
 
 ## Calls I made after the builder check (owner can overturn)
 
-- **Category key:** income and expense accounts are a flat list (no parent accounts), so a plan row is
-  one account. A frozen row for an account later archived (`is_active` false) still shows, marked
+- **Category key:** income and expense accounts can sit under headings (`parent_account_id`), but a plan
+  row is always one account that takes entries; headings get no row of their own. A frozen row for an account later archived (`is_active` false) still shows, marked
   archived; it gets no new projections.
 - **Carry-forward storage:** a person's carried figure is stored once as "from month X on" for that
   category; the monthly save reads it. "This month only" is stored on that month's row. (Schema
