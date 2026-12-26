@@ -87,10 +87,11 @@ export interface CardDue {
   currency: string | null
 }
 
-/** Cards with a due day and something owed: the next due date, the amount owed and the estimated minimum. */
+/** Credit cards under liabilities with a due day and something owed (the same cards the morning email
+ * lists): the next due date, the amount owed and the estimated minimum. */
 export function cardDues(accounts: Account[], today: string): CardDue[] {
   return accounts
-    .filter((a) => a.is_active && !a.is_heading && a.details?.due_day)
+    .filter((a) => a.is_active && !a.is_heading && a.normal_balance === 'credit' && a.details?.kind === 'card' && a.details.due_day)
     .map((a) => {
       const owed = a.current_balance && Number(a.current_balance) > 0 ? a.current_balance : null
       return { id: a.id, name: a.name, date: nextDayOfMonth(a.details!.due_day!, today), owed, minimum: owed ? minimumDue(owed, a.details!.min_due_percent) : null, currency: a.balance_currency }

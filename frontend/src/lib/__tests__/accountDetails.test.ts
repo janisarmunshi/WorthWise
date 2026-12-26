@@ -30,8 +30,18 @@ describe('card dates and minimum due', () => {
     expect(minimumDue('1000', null)).toBeNull()
   })
   it('lists cards that owe something, soonest first', () => {
-    const card = (over: Partial<Account>): Account => ({ id: 'c', name: 'Visa', is_active: true, is_heading: false, current_balance: '2000', balance_currency: 'INR', details: { kind: 'card', due_day: 25, min_due_percent: '5' }, ...over }) as Account
-    const got = cardDues([card({}), card({ id: 'd', name: 'Amex', details: { due_day: 10 } }), card({ id: 'z', current_balance: '0' }), card({ id: 'n', details: null })], '2026-12-06')
+    const card = (over: Partial<Account>): Account => ({ id: 'c', name: 'Visa', is_active: true, is_heading: false, normal_balance: 'credit', current_balance: '2000', balance_currency: 'INR', details: { kind: 'card', due_day: 25, min_due_percent: '5' }, ...over }) as Account
+    const got = cardDues([card({}), card({ id: 'd', name: 'Amex', details: { kind: 'card', due_day: 10 } }), card({ id: 'z', current_balance: '0' }), card({ id: 'n', details: null })], '2026-12-06')
     expect(got.map((c) => [c.name, c.date, c.minimum])).toEqual([['Amex', '2026-12-10', null], ['Visa', '2026-12-25', '100.0000']])
+  })
+  it('picks cards the way the morning email does: a credit card under liabilities', () => {
+    const card = (over: Partial<Account>): Account => ({ id: 'c', name: 'Visa', is_active: true, is_heading: false, normal_balance: 'credit', current_balance: '2000', balance_currency: 'INR', details: { kind: 'card', due_day: 25 }, ...over }) as Account
+    const got = cardDues([
+      card({}),
+      card({ id: 'b', name: 'Savings', details: { kind: 'bank', due_day: 10 } }),
+      card({ id: 'u', name: 'No kind', details: { due_day: 10 } }),
+      card({ id: 'a', name: 'Under assets', normal_balance: 'debit' }),
+    ], '2026-12-06')
+    expect(got.map((c) => c.name)).toEqual(['Visa'])
   })
 })
