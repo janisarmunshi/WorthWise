@@ -7,6 +7,7 @@
 # Clean-up goes by the date in each folder's name and runs only after a complete night; a folder without a
 # date in its name is never removed. Every setting below can be changed from the environment for tests.
 set -uo pipefail
+umask 077  # copies hold personal data: only the worker account may read them
 
 ROOT=${BACKUP_ROOT:-/home/worker/backups}
 TODAY=${BACKUP_TODAY:-$(date -u +%Y%m%d)}

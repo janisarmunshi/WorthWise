@@ -1,0 +1,5 @@
+# CountPanda backups, installed in the worker's crontab with: crontab /home/worker/backups/bin/crontab.txt
+# The server runs on UTC. Output goes to backup.log through the scripts themselves.
+15 2 * * * /home/worker/backups/bin/nightly-backup.sh >/dev/null 2>&1
+0 6 * * * /home/worker/backups/bin/check-backup.sh >/dev/null 2>&1
+30 3 2 * * /home/worker/backups/bin/restore-drill.sh >/dev/null 2>&1
