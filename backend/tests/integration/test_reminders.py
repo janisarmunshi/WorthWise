@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.services import mailer
 from app.services.reminders import entry_amount, run_reminders
-from tests.integration.helpers import API, TEST_DB_URL, auth, set_org_currency, signed
+from tests.integration.helpers import API, TEST_DB_URL, add_rate, auth, set_org_currency, signed
 
 pytestmark = pytest.mark.skipif(
     not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests"
@@ -520,10 +520,10 @@ async def _card(client, own, *, due: "date", statement_offset: int | None = 20, 
     return r.json()["id"], codes
 
 
-async def _move(client, own, project, debit, credit, amount, day, primary=None):
+async def _move(client, own, project, debit, credit, amount, day, primary=None, currency="INR"):
     line = {"amount": amount} if primary is None else {"amount": amount, "split_mode": "absolute", "split_primary": primary}
     r = await client.post(f"{API}/transactions", headers=own, json={
-        "project_id": project, "date": day.isoformat(), "currency": "INR", "status": "posted",
+        "project_id": project, "date": day.isoformat(), "currency": currency, "status": "posted",
         "lines": [{"account_id": debit, "direction": "debit", **line}, {"account_id": credit, "direction": "credit", **line}]})
     assert r.status_code == 201, r.text
 
@@ -679,3 +679,38 @@ async def test_a_card_database_error_does_not_stop_other_emails(env, mails, monk
     await client.get(f"{API}/me", headers=adm)
     await run_reminders(MORNING)
     assert "Rent" in _card_mail(mails, sub) and "Rent" in _card_mail(mails, asub)
+
+
+async def test_a_paid_off_foreign_purchase_leaves_the_card_line_alone(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    stmt = due - timedelta(days=20)
+    await add_rate(client, own, "USD", "INR", "83", (stmt - timedelta(days=60)).isoformat())
+    await _move(client, own, home, codes["5100"], card, "3200", stmt - timedelta(days=5))
+    await _move(client, own, home, codes["5100"], card, "100", stmt - timedelta(days=40), currency="USD")
+    await _move(client, own, home, card, codes["1110"], "100", stmt - timedelta(days=30), currency="USD")
+    await _move(client, own, home, codes["5100"], card, "60", stmt + timedelta(days=2), currency="USD")  # after the statement
+    await run_reminders(MORNING)
+    body = _card_mail(mails, sub)
+    assert "Visa payment due (Card), statement 3,200.00 INR, left 3,200.00, minimum ≈ 160.00" in body
+    assert "several currencies" not in body and "USD" not in body
+
+
+async def test_each_currency_still_owed_gets_its_own_card_line(env, mails):
+    client, _, _ = env
+    _org, sub, own, home, _shop = await _org_with_bill(client)
+    due = MORNING.date() + timedelta(days=2)
+    card, codes = await _card(client, own, due=due)
+    stmt = due - timedelta(days=20)
+    await add_rate(client, own, "USD", "INR", "83", (stmt - timedelta(days=60)).isoformat())
+    await _move(client, own, home, codes["5100"], card, "3200", stmt - timedelta(days=5))
+    await _move(client, own, home, codes["5100"], card, "100", stmt - timedelta(days=5), currency="USD")
+    await _move(client, own, home, card, codes["1110"], "40", stmt + timedelta(days=1), currency="USD")
+    await run_reminders(MORNING)
+    body = _card_mail(mails, sub)
+    assert "Visa payment due (Card), statement 3,200.00 INR, left 3,200.00, minimum ≈ 160.00" in body
+    assert "Visa payment due (Card), statement 100.00 USD, paid 40.00, left 60.00, minimum ≈ 3.00" in body
+    assert "several currencies" not in body
+

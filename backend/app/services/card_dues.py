@@ -67,7 +67,7 @@ class CardDue:
     account_id: uuid.UUID
     name: str
     due: date
-    currency: str  # "" when the figures are in several currencies
+    currency: str  # a card used in several currencies has one CardDue per currency still owed
     statement: Decimal | None  # None without a statement day: ``left`` is then today's balance
     paid: Decimal
     left: Decimal
@@ -130,13 +130,11 @@ async def card_dues(db, household_id: uuid.UUID, today: date, end: date, view: B
                 o = owed.get(currency, {})
                 stmt = o.get(EntryDirection.credit, Decimal("0")) - o.get(EntryDirection.debit, Decimal("0"))
                 figures[currency] = (stmt, paid.get(currency, {}).get(EntryDirection.debit, Decimal("0")))
-            if not any(s - p > 0 for s, p in figures.values()):
-                continue
-            if len(figures) > 1:
-                out.append(CardDue(account.id, account.name, due, "", None, Decimal("0"), Decimal("0"), None))
-                continue
-            (currency, (stmt, p)), = figures.items()
-            left = stmt - p
-            out.append(CardDue(account.id, account.name, due, currency, stmt if issued else None, p, left,
-                               minimum_of(left, details.get("min_due_percent"))))
+            # one line per currency with something left; a currency paid off (or never owed) drops out
+            for currency, (stmt, p) in sorted(figures.items()):
+                left = stmt - p
+                if left <= 0:
+                    continue
+                out.append(CardDue(account.id, account.name, due, currency, stmt if issued else None, p, left,
+                                   minimum_of(left, details.get("min_due_percent"))))
     return out

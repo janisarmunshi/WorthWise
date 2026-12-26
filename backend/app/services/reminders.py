@@ -241,16 +241,14 @@ async def _todo_items(s, member_ctx: RequestContext, household_id: uuid.UUID, to
 
 def card_item(c: CardDue, household_id: uuid.UUID, today: date) -> Due:
     """One card payment as a digest line: the statement, what was paid since, what is left."""
-    if not c.currency:
-        detail = "amounts in several currencies"
-    elif c.statement is None:
+    if c.statement is None:
         detail = f"owed {c.left:,.2f} {c.currency}"
     else:
         detail = f"statement {c.statement:,.2f} {c.currency}"
         if c.paid > 0:
             detail += f", paid {c.paid:,.2f}"
         detail += f", left {c.left:,.2f}"
-    if c.currency and c.minimum is not None:
+    if c.minimum is not None:
         detail += f", minimum ≈ {c.minimum:,.2f}"
     if c.due < today:
         detail += f", overdue since {fmt_short_date(c.due, today)}"

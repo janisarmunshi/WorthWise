@@ -23,8 +23,8 @@ statements: they would duplicate the ledger and go stale when older entries are 
 8. Not included: paying the card; emails at other times.
 
 Line: `- Fri 05 Jan: Visa payment due (Card), statement 3,200.00 GHS, paid 1,000.00, left 2,200.00, minimum ≈ 110.00`
-(paid shown only when there was a payment). A card used in several currencies with no fixed
-currency gets the due line without amounts ("amounts in several currencies").
+(paid shown only when there was a payment). A card used in several currencies gets one line per
+currency still owed; a currency paid off, or bought in only after the statement, drops out.
 
 **Non-goals.** Paying the card, card screens, new settings, stored statements.
 
