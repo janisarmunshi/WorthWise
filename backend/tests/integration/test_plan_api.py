@@ -189,3 +189,25 @@ async def test_use_suggestion_later_keeps_months_in_between(env):
         row = _row(await _plan(client, own, b["project"], month), b["expense"])
         assert float(row["projected"]) == 2600 and row["source"] == "yours"
     assert not any(r["account_id"] == b["expense"] for r in (await _plan(client, own, b["project"], later))["rows"])
+
+
+async def test_organization_limits_need_every_project(env):
+    client, _, _ = env
+    own, org = await make_org(client)
+    b = await book(client, own)
+    limit = {"project_id": None, "name": "Spending limit", "period": NOW, "limit_amount": "5000"}
+    org_limit = (await client.post(f"{API}/budgets", json=limit, headers=own)).json()["id"]
+    # an editor of one project who may manage budgets
+    sub = f"bm-{uuid.uuid4().hex[:6]}"
+    bm = auth(signed(sub, org_id=org, org_role="editor", permissions=["transaction.create", "report.view", "budget.manage"]))
+    assert (await client.get(f"{API}/me", headers=bm)).status_code == 200
+    r = await client.patch(f"{API}/members/{sub}/access",
+                           json={"project_access": [{"project_id": b["project"], "access_level": "editor"}]}, headers=own)
+    assert r.status_code == 200, r.text
+    assert (await client.post(f"{API}/budgets", json=limit, headers=bm)).status_code == 403
+    assert (await client.patch(f"{API}/budgets/{org_limit}", json={"limit_amount": "1"}, headers=bm)).status_code in (403, 404)
+    assert (await client.delete(f"{API}/budgets/{org_limit}", headers=bm)).status_code in (403, 404)
+    assert org_limit not in {x["id"] for x in (await client.get(f"{API}/budgets", headers=bm)).json()}
+    # their own project's limit is fine
+    mine = await client.post(f"{API}/budgets", json={**limit, "project_id": b["project"]}, headers=bm)
+    assert mine.status_code == 201, mine.text

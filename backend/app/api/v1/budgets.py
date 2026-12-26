@@ -40,13 +40,13 @@ async def list_budgets(
     stmt = select(Budget).where(Budget.household_id == ctx.household_id)
     result = await ctx.db.execute(stmt)
     view = await ctx.balance_view()
-    # a budget of a project the caller cannot open is not theirs to see; nor, for a nominee of some
-    # projects only, one of the whole organization
+    # a budget of a project the caller cannot open is not theirs to see; nor, unless they see every
+    # project, one of the whole organization (its spending adds up every project)
     return [
         await _read(ctx, budget, view)
         for budget in result.scalars().all()
         if (
-            ctx.sees_org_wide
+            ctx.sees_all_projects
             if budget.project_id is None
             else ctx.can_access_project(budget.project_id)
         )
@@ -59,6 +59,8 @@ async def create_budget(
     ctx: RequestContext = Depends(require_permission("budget.manage")),
 ) -> BudgetRead:
     if payload.project_id is None:
+        if not ctx.sees_all_projects:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="needs access to every project")
         currency = await household_currency(ctx.db, ctx.household_id)
     else:
         ctx.require_project_write(payload.project_id)
@@ -95,7 +97,7 @@ async def _own_budget(ctx: RequestContext, budget_id) -> Budget:
     if budget is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="budget not found")
     if budget.project_id is None:
-        if not ctx.sees_org_wide:
+        if not ctx.sees_all_projects:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="no access to this budget")
     else:
         ctx.require_project_write(budget.project_id)
