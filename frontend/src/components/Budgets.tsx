@@ -4,7 +4,7 @@ import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi, type Account, type MissingRate, type OrgPlanView, type PlanRow, type PlanView } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 import { formatMoney, plainDecimal } from '@/lib/money'
-import { isEditable, overPlan, shiftPeriod } from '@/lib/budgetPlan'
+import { isEditable, limitLeft, overPlan, shiftPeriod, standing, type Standing } from '@/lib/budgetPlan'
 import { InfoButton } from '@/components/InfoButton'
 
 const ORG = '__organization'
@@ -122,9 +122,15 @@ function useInvalidatePlans() {
   }
 }
 
+function inWords(s: Standing | null, currency: string): string {
+  if (!s) return '—'
+  return s.word === 'on plan' ? 'on plan' : `${money(s.amount, currency)} ${s.word}`
+}
+
 function PlanTable({ title, rows, total, plan, canEdit, names }: {
   title: string; rows: PlanRow[]; total: PlanView['totals']['income']; plan: PlanView; canEdit: boolean; names: Map<string, Account>
 }) {
+  const ended = !isEditable(plan.period, localToday())
   return (
     <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
       <table className="w-full text-sm">
@@ -135,7 +141,7 @@ function PlanTable({ title, rows, total, plan, canEdit, names }: {
             <th className="px-4 py-2 text-right font-medium"><span className="inline-flex items-center gap-1">Projected <InfoButton id="budget.projected" /></span></th>
             <th className="px-4 py-2 font-medium"><span className="inline-flex items-center gap-1">From <InfoButton id="budget.source" /></span></th>
             <th className="px-4 py-2 text-right font-medium"><span className="inline-flex items-center gap-1">Actual <InfoButton id="budget.actual" /></span></th>
-            <th className="px-4 py-2 text-right font-medium"><span className="inline-flex items-center gap-1">Difference <InfoButton id="budget.difference" /></span></th>
+            <th className="px-4 py-2 text-right font-medium"><span className="inline-flex items-center gap-1">Against plan <InfoButton id="budget.difference" /></span></th>
             {canEdit && <th className="px-4 py-2" />}
           </tr>
         </thead>
@@ -151,7 +157,7 @@ function PlanTable({ title, rows, total, plan, canEdit, names }: {
             <td className="px-4 py-2 text-right">{money(total.projected, plan.currency)}</td>
             <td />
             <td className="px-4 py-2 text-right">{money(total.actual, plan.currency)}</td>
-            <td className="px-4 py-2 text-right">{money(total.difference, plan.currency)}</td>
+            <td className="px-4 py-2 text-right">{inWords(standing(title === 'Income' ? 'income' : 'expense', total.difference, ended), plan.currency)}</td>
             {canEdit && <td />}
           </tr>
         </tfoot>
@@ -206,7 +212,7 @@ function PlanRowView({ row, plan, canEdit, name }: { row: PlanRow; plan: PlanVie
       </td>
       <td className="px-4 py-2 text-xs text-slate-500">{SOURCE[row.source]}</td>
       <td className="px-4 py-2 text-right">{money(row.actual, plan.currency)}</td>
-      <td className={`px-4 py-2 text-right ${over ? 'font-medium text-rose-700' : ''}`}>{money(row.difference, plan.currency)}</td>
+      <td className={`px-4 py-2 text-right ${over ? 'font-medium text-rose-700' : ''}`}>{inWords(standing(row.kind, row.difference, !isEditable(plan.period, localToday())), plan.currency)}</td>
       {canEdit && (
         <td className="whitespace-nowrap px-4 py-2 text-right">
           {editing ? (
@@ -299,11 +305,12 @@ function SpendingLimit({ projectId, period, currency, canEdit, limit, planned, n
   const spentPct = amount > 0 && limit.spent != null ? Math.min(100, (Number(limit.spent) / amount) * 100) : 0
   const plannedPct = amount > 0 && planned != null ? Math.min(100, (Number(planned) / amount) * 100) : 0
   const over = limit.spent != null && Number(limit.spent) > amount
+  const left = limitLeft(limit.amount, limit.spent)
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-2">
-          <span>{name} {money(limit.amount, currency)} · planned {money(planned, currency)} · spent {money(limit.spent, currency)}</span>
+          <span>{name} {money(limit.amount, currency)} · planned {money(planned, currency)} · spent {money(limit.spent, currency)}{left && <> · <strong className={left.word === 'over' ? 'text-rose-700' : ''}>{money(left.amount, currency)} {left.word}</strong></>}</span>
           <InfoButton id="budget.limit" />
         </p>
         {canEdit && !editing && (

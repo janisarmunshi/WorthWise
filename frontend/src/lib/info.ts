@@ -18,7 +18,7 @@ const ENTRIES = {
       'Pick a project, or the whole organization, and a month.',
       'CountPanda fills in each category from your recurring entries, or from your average of the last three months.',
       'Change any figure to your own; the app keeps its original figure beside yours.',
-      'Watch the Actual and Difference columns as entries come in.',
+      'Watch the Actual and Against plan columns as entries come in: what is left, over or still to come.',
     ],
     example: 'Rent is filled in as GHS 2,000 from a recurring entry. School fees rise, so you change them from GHS 1,500 to GHS 1,800 for this month only.',
     guide: 'budgets',
@@ -39,10 +39,14 @@ const ENTRIES = {
     example: 'You planned GHS 1,200 for groceries; three shopping trips so far add up to GHS 830.',
   },
   'budget.difference': {
-    title: 'Difference',
-    what: 'How far the month is from the plan. For spending it is projected minus actual; for income it is actual minus projected.',
-    how: ['A positive figure is good news: less spent, or more earned, than planned.', 'Rows that have gone over the plan are highlighted.'],
-    example: 'Electricity: projected GHS 400, actual GHS 460, difference −GHS 60.',
+    title: 'Against plan',
+    what: 'Where each category stands against its projected figure, in words.',
+    how: [
+      'Spending: "left" is what you can still spend before reaching the plan; "over" is how much you have spent above it.',
+      'Income: "to come" is what you still expect this month; "short" is what never arrived in a month that has ended; "extra" is more than planned.',
+      'Rows that have gone over the plan are highlighted. The total row adds up the whole table the same way.',
+    ],
+    example: 'Electricity: projected GHS 400, actual GHS 460, shown as GHS 60 over. Salary: projected GHS 10,000, nothing yet, shown as GHS 10,000 to come.',
   },
   'budget.source': {
     title: 'Where a figure comes from',
@@ -54,7 +58,7 @@ const ENTRIES = {
     title: 'Spending limit',
     what: 'An overall ceiling for the month\'s spending, beside the category plan.',
     how: [
-      'Set it once for the month; the bar shows the limit, what is planned and what is spent.',
+      'Set it once for the month; the line shows the limit, what is planned, what is spent and what is left of the limit.',
       'Turn on carry forward to start next month with the same limit.',
     ],
     example: 'Limit GHS 7,000: planned GHS 6,400, spent GHS 3,100 by the middle of the month.',

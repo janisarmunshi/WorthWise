@@ -131,4 +131,14 @@ describe('Budget screen', () => {
     await flush()
     expect(api.createBudget).toHaveBeenCalledWith(expect.objectContaining({ project_id: 'p1', limit_amount: 7000, carry_forward: true }))
   })
+
+  it('says in words where each row and the limit stand against the plan', async () => {
+    api.getPlan.mockImplementation(async (_p, period) => ({ ...plan(period), limit: { budget_id: 'b1', amount: '7000', carry_forward: true, spent: '3635' } }))
+    await mount()
+    expect(host.textContent).toContain('Against plan')
+    expect(host.textContent).toContain('2,400.00 left')
+    expect(host.textContent).toContain('3,365.00 left')
+    const salary = [...host.querySelectorAll('tr')].find((r) => r.textContent?.includes('Salary'))!
+    expect(salary.textContent).toContain('on plan')
+  })
 })

@@ -27,4 +27,9 @@ describe('info coverage', () => {
     expect(how).toContain('Change')
     expect(how).not.toContain('click it')
   })
+  it('explains the words in the Against plan column', () => {
+    const e = INFO['budget.difference']
+    expect(e.title).toBe('Against plan')
+    for (const w of ['left', 'over', 'to come', 'short', 'extra']) expect([e.what, ...e.how].join(' ')).toContain(w)
+  })
 })
