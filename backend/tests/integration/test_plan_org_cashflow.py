@@ -125,3 +125,23 @@ async def test_cash_flow_projected_and_actual(env):
     assert (f(now["projected_in"]), f(now["projected_out"]), f(now["ends_with_projected"])) == (1000, 200, 1900)
     assert (f(nxt["starts_with"]), f(nxt["projected_in"]), f(nxt["projected_out"]), f(nxt["ends_with_projected"])) == (1900, 1000, 200, 2700)
     assert (f(two["loan_principal"]), f(two["ends_with_projected"])) == (100, 3400)
+
+
+async def test_moving_money_between_cash_accounts_is_not_money_in_or_out(env):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    bank, wallet, income = b["cash"], b["codes"]["1110"], b["income"]
+    await post_txn(client, own, b, "1000", day=day(LAST, 5), debit=bank, credit=income)
+    await post_txn(client, own, b, "300", day=day(LAST, 6), debit=wallet, credit=bank)
+    await post_txn(client, own, b, "200", day=day(LAST, 9))
+    await post_txn(client, own, b, "500", day=day(NOW, 1), debit=wallet, credit=bank)
+    r = await client.get(f"{API}/plans/cash-flow", params={"project_id": b["project"], "months_back": 1, "months_ahead": 3}, headers=own)
+    assert r.status_code == 200, r.text
+    months = {m["month"]: m for m in r.json()["months"]}
+    f = lambda v: float(v) if v is not None else None  # noqa: E731
+    last, now = months[LAST], months[NOW]
+    assert (f(last["actual_in"]), f(last["actual_out"]), f(last["ends_with_actual"])) == (1000, 200, 800)
+    assert (f(now["actual_in"]), f(now["actual_out"]), f(now["ends_with_actual"])) == (0, 0, 800)
+    # nothing planned has happened yet this month: 800 + 1000 in - 200 out
+    assert f(now["ends_with_projected"]) == 1600

@@ -723,13 +723,26 @@ async def cash_flow(ctx, project_id: uuid.UUID | None, months_back: int, months_
     ] if scope else []
     moves = [(r.date, converter.movement(r)) for r in rows]
     moves = [(d, v) for d, v in moves if v is not None]
+    # money in and out is read from the other side of each entry that touches cash, so moving money
+    # between two cash accounts (an entry with no other side) is neither
+    others = await ledger_rows(db, household_id=household_id, view=await ctx.balance_view(), project_ids=scope,
+                               date_to=today, cash_account_ids=cash) if scope and cash else []
+    debit_side = {a for a, in (await db.execute(
+        select(Account.id).where(Account.household_id == household_id,
+                                 Account.type.in_([AccountType.asset, AccountType.expense]))
+    )).all()}
+    effects = []
+    for r in others:
+        v = converter.movement(r)
+        if v is not None:  # positive = the account's natural side; a debit takes cash, a credit brings it
+            effects.append((r.date, -v if r.account_id in debit_side else v))
     missing: dict[tuple[str, str], date] = dict(converter.missing)
 
     def balance_before(day: date) -> Decimal:
         return sum((v for d, v in moves if d < day), ZERO)
 
     def flows(start: date, end: date) -> tuple[Decimal, Decimal]:
-        inside = [v for d, v in moves if start <= d <= end]
+        inside = [v for d, v in effects if start <= d <= end]
         return sum((v for v in inside if v > 0), ZERO), -sum((v for v in inside if v < 0), ZERO)
 
     def to_currency(amount: Decimal, from_currency: str, on: date) -> Decimal | None:
@@ -761,7 +774,7 @@ async def cash_flow(ctx, project_id: uuid.UUID | None, months_back: int, months_
             opening = balance_before(start)
             months.append(CashFlowMonth(month=month, kind=kind, starts_with=opening, actual_in=got_in,
                                         actual_out=got_out, projected_in=None, projected_out=None,
-                                        loan_principal=None, ends_with_actual=opening + got_in - got_out,
+                                        loan_principal=None, ends_with_actual=balance_before(end + timedelta(days=1)),
                                         ends_with_projected=None))
             continue
         planned_in = planned_out = ZERO
@@ -778,7 +791,7 @@ async def cash_flow(ctx, project_id: uuid.UUID | None, months_back: int, months_
         if kind == "current":
             got_in, got_out = flows(start, today)
             opening = balance_before(start)
-            now = opening + got_in - got_out
+            now = balance_before(today + timedelta(days=1))
             # what is still to come this month: the planned part not yet seen, and unpaid instalments
             expected = now + max(planned_in - got_in, ZERO) - max(planned_out - got_out, ZERO) - principal
             months.append(CashFlowMonth(month=month, kind=kind, starts_with=opening, actual_in=got_in,
