@@ -172,8 +172,10 @@ h1, h2, h3 { font-family: var(--font-heading); }
 .dark :is(button, a):not(.landing *):is(.bg-emerald-600, .bg-emerald-700, .bg-rose-600, .bg-slate-800, .border) { border-radius: 9999px; }
 .dark :not(.landing *).rounded:is(.text-xs) { border-radius: 9999px; }
 
-/* the panda mark keeps its ears visible on the black app background */
-.dark :not(.landing *).cp-mark .cp-ear { stroke: #F4FBF6; stroke-width: 1.2; }
+/* the wordmark: black text on light pages, the white-text cut on the black app background (the landing stays light) */
+.cp-word-paper { display: none; }
+.dark .cp-word-ink:not(.landing *) { display: none; }
+.dark .cp-word-paper:not(.landing *) { display: block; }
 /* white is also the text colour on buttons, so only the background is themed */
 .dark .bg-white { background-color: rgb(var(--c-card)); }
 .dark .shadow-lg, .dark .shadow-xl { --tw-shadow-color: rgb(0 0 0 / 0.5); }
