@@ -28,7 +28,6 @@ HOUSEHOLD_SCOPED_TABLES = [
     "account",
     "exchange_rate",
     "transaction",
-    "category_budget",
     "budget",
     "payee",
     "rule",

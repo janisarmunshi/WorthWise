@@ -27,7 +27,6 @@ import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 const Accounts = lazy(() => import('@/components/Accounts').then((m) => ({ default: m.Accounts })))
 const Instruments = lazy(() => import('@/components/Instruments').then((m) => ({ default: m.Instruments })))
 const Budgets = lazy(() => import('@/components/Budgets').then((m) => ({ default: m.Budgets })))
-const EnvelopeBudget = lazy(() => import('@/components/EnvelopeBudget').then((m) => ({ default: m.EnvelopeBudget })))
 const Vaults = lazy(() => import('@/components/Vaults').then((m) => ({ default: m.Vaults })))
 const Transactions = lazy(() => import('@/components/Transactions').then((m) => ({ default: m.Transactions })))
 const Recurring = lazy(() => import('@/components/Recurring').then((m) => ({ default: m.Recurring })))
@@ -55,7 +54,6 @@ const TABS = [
   { key: 'plan', label: 'Plan', Component: Plan },
   { key: 'accounts', label: 'Accounts', Component: Accounts },
   { key: 'reconcile', label: 'Reconcile', Component: Reconcile },
-  { key: 'envelope', label: 'Envelope Budget', Component: EnvelopeBudget },
   { key: 'budgets', label: 'Budgets', Component: Budgets },
   { key: 'rules', label: 'Rules', Component: Rules },
   { key: 'reports', label: 'Reports', Component: Reports },
@@ -208,9 +206,8 @@ export default function App() {
     return <Landing audience={publicPage.audience} />
   }
 
-  const limitedNominee = viewingAs != null && viewingAs.allProjects === false
   // nominees never see to-dos
-  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions, { limitedNominee }) && (t.key !== 'signups' || productAdmin) && (t.key !== 'todos' || viewingAs == null))
+  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions) && (t.key !== 'signups' || productAdmin) && (t.key !== 'todos' || viewingAs == null))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
   const Active = current?.Component ?? Dashboard
   // entry needs room for the line columns beside the list

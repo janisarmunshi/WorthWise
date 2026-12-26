@@ -10,11 +10,7 @@ const TAB_PERMISSION: Record<string, string> = {
   reconcile: 'transaction.create',
 }
 
-/** Screens a nominee limited to some projects cannot use: the envelope budget spans every project. */
-const ALL_PROJECTS_ONLY = new Set(['envelope'])
-
-export function canSeeTab(key: string, permissions: readonly string[], opts: { limitedNominee?: boolean } = {}): boolean {
-  if (opts.limitedNominee && ALL_PROJECTS_ONLY.has(key)) return false
+export function canSeeTab(key: string, permissions: readonly string[]): boolean {
   const needed = TAB_PERMISSION[key]
   return !needed || permissions.includes(needed)
 }

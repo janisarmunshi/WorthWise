@@ -32,6 +32,8 @@ NEW_TABLES = ["category_budget", "payee", "rule", "instrument", "vault"]
 RLS_TABLES = ["category_budget", "payee", "rule", "instrument", "vault"]
 ENUMS = ["carryover_mode", "rule_stage"]
 PROD_RLS = ["category_budget", "payee", "rule"]
+# 0035 drops the envelope budget table and its enum again, so the latest schema has the other four
+HEAD_TABLES = [t for t in NEW_TABLES if t != "category_budget"]
 REV_0002 = "0002_add_budget_table"
 
 
@@ -115,15 +117,16 @@ def _enums(eng) -> set[str]:
 
 def _assert_full_schema(eng) -> None:
     insp = inspect(eng)
-    for t in NEW_TABLES:
+    for t in HEAD_TABLES:
         assert insp.has_table(t), t
-    assert {"carryover_mode", "rule_stage"} <= _enums(eng)
+    assert not insp.has_table("category_budget")
+    assert "rule_stage" in _enums(eng) and "carryover_mode" not in _enums(eng)
     cols = {c["name"]: c for c in insp.get_columns("account")}
     assert not cols["opening_balance"]["nullable"]
     pcol = {c["name"]: c for c in insp.get_columns("transaction")}["payee_id"]
     assert pcol["nullable"]
     pol = _policies(eng)
-    for t in RLS_TABLES:
+    for t in HEAD_TABLES:
         assert pol.get(t) == 1, (t, pol)
 
 
@@ -156,6 +159,13 @@ def test_upgrade_on_ahead_of_chain_db(db_url):
     eng = create_engine(db_url)
     try:
         Base.metadata.create_all(eng)  # production-like: schema ahead of the chain
+        with eng.begin() as c:  # production also has the envelope table the models no longer describe
+            c.execute(text("CREATE TYPE carryover_mode AS ENUM ('rollover', 'reset')"))
+            c.execute(text(
+                "CREATE TABLE category_budget (id uuid PRIMARY KEY, household_id uuid NOT NULL REFERENCES household(id) ON DELETE CASCADE, "
+                "account_id uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE, period varchar(7) NOT NULL, allocated numeric(20,4) NOT NULL, "
+                "carryover_mode carryover_mode NOT NULL, hold_for_next_month boolean NOT NULL, "
+                "created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())"))
         # ...and the two columns on pre-existing tables were added by manual ALTERs
         with eng.begin() as c:
             c.execute(text("ALTER TABLE account ADD COLUMN opening_balance numeric(20,4) NOT NULL DEFAULT 0"))
@@ -690,6 +700,7 @@ def test_0008_downgrade_keeps_created_objects_still_in_use(db_url):
         owner = _make_non_superuser_owner(eng)
         settings.database_url_sync = make_url(db_url).set(username=owner, password="pw").render_as_string(hide_password=False)
         command.upgrade(cfg, "head")
+        command.downgrade(cfg, "0034_monthly_plan")  # brings back the (empty) envelope table 0035 drops
         with eng.begin() as c:  # used after the upgrade: a template in Personal, a budget on 3100
             pid = c.execute(text("SELECT id FROM project WHERE household_id = :h"), {"h": hid}).scalar_one()
             equity = c.execute(

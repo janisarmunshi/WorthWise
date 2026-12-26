@@ -54,19 +54,6 @@ class TransactionStatus(enum.StrEnum):
     void = "void"
 
 
-class CarryoverMode(enum.StrEnum):
-    """How a category's leftover/overspent balance behaves at month end.
-
-    ``rollover``: the balance (positive or negative) carries into next month as-is.
-    ``reset``: overspend is deducted from next month's "to budget" pool instead of leaving the
-    category negative; underspend still carries forward (matches Actual Budget's documented rule
-    that overspending never silently drains savings).
-    """
-
-    rollover = "rollover"
-    reset = "reset"
-
-
 class RuleStage(enum.StrEnum):
     pre = "pre"
     default = "default"

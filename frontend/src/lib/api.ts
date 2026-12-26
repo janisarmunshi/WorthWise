@@ -718,6 +718,7 @@ export interface Budget {
   period: string
   limit_amount: string
   notes: string | null
+  carry_forward: boolean
   spent: string | null
   is_over_budget: boolean
   missing_rates: MissingRate[]
@@ -731,29 +732,67 @@ export interface BudgetCreatePayload {
   period: string
   limit_amount: number
   notes: string | null
+  carry_forward?: boolean
 }
 
-export interface CategoryBudget {
+/** The monthly plan (Budget screen). Amounts are decimal strings; null means there is no figure. */
+export type PlanState = 'saved' | 'estimate' | 'actual_only'
+export interface PlanRow {
   account_id: string
-  account_code: string
-  account_name: string
-  account_type: string
+  kind: 'income' | 'expense'
+  original: string | null
+  projected: string | null
+  source: 'yours' | 'recurring' | 'average' | 'none'
+  edited: boolean
+  actual: string
+  difference: string | null
+  archived: boolean
+}
+export interface PlanFigures { original: string | null; projected: string | null; actual: string; difference: string | null }
+export interface PlanLimit { budget_id: string; amount: string; carry_forward: boolean; spent: string | null }
+export interface PlanView {
+  project_id: string
   period: string
-  allocated: string
-  carryover_mode: 'rollover' | 'reset'
-  hold_for_next_month: boolean
-  activity: string
-  available: string
+  currency: string
+  state: PlanState
+  rows: PlanRow[]
+  totals: { income: PlanFigures; spending: PlanFigures }
+  net: { original: string | null; projected: string | null; actual: string }
+  limit: PlanLimit | null
+  missing_rates: MissingRate[]
+  planning_since: string | null
 }
-export interface CategoryBudgetSetPayload {
-  allocated: number
-  carryover_mode: 'rollover' | 'reset'
-  hold_for_next_month: boolean
+export interface PlanFigureUpdate { period: string; amount: number; this_month_only: boolean }
+export interface OrgFigures { original: string | null; projected: string | null; actual: string }
+export interface OrgPlanProject {
+  project_id: string
+  name: string
+  currency: string
+  state: PlanState
+  income: OrgFigures | null
+  spending: OrgFigures | null
+  missing_rates: MissingRate[]
 }
-export interface BudgetSummary {
+export interface OrgPlanView {
   period: string
-  to_budget: string
+  currency: string
+  projects: OrgPlanProject[]
+  totals: { income: OrgFigures; spending: OrgFigures }
+  limits: { budget_id: string; name: string; amount: string; carry_forward: boolean; spent: string | null }[]
 }
+export interface CashFlowMonth {
+  month: string
+  kind: 'past' | 'current' | 'future'
+  starts_with: string
+  actual_in: string | null
+  actual_out: string | null
+  projected_in: string | null
+  projected_out: string | null
+  loan_principal: string | null
+  ends_with_actual: string | null
+  ends_with_projected: string | null
+}
+export interface CashFlowView { currency: string; project_id: string | null; months: CashFlowMonth[]; missing_rates: MissingRate[] }
 
 /** Global search: one group per kind, always all kinds, in a fixed order. */
 export type SearchKind = 'transactions' | 'loans' | 'lendings' | 'recurring' | 'holdings' | 'accounts' | 'payees' | 'todos'
@@ -1092,14 +1131,20 @@ export const wwApi = {
   createInstrument: (body: InstrumentCreatePayload) =>
     api.post<Instrument>('/instruments', body).then((r) => r.data),
   listBudgets: () => api.get<Budget[]>('/budgets').then((r) => r.data),
+  updateBudget: (id: string, body: { limit_amount?: number; carry_forward?: boolean }) =>
+    api.patch<Budget>(`/budgets/${id}`, body).then((r) => r.data),
+  deleteBudget: (id: string) => api.delete(`/budgets/${id}`).then(() => undefined),
+  getPlan: (projectId: string, period: string) =>
+    api.get<PlanView>(`/plans/${projectId}`, { params: { period } }).then((r) => r.data),
+  setPlanFigure: (projectId: string, accountId: string, body: PlanFigureUpdate) =>
+    api.put(`/plans/${projectId}/lines/${accountId}`, body).then(() => undefined),
+  resetToSuggestion: (projectId: string, accountId: string, period: string) =>
+    api.delete(`/plans/${projectId}/lines/${accountId}`, { params: { period } }).then(() => undefined),
+  getOrgPlan: (period: string) => api.get<OrgPlanView>('/plans/organization', { params: { period } }).then((r) => r.data),
+  getCashFlow: (params: { project_id?: string; months_back?: number; months_ahead?: number }) =>
+    api.get<CashFlowView>('/plans/cash-flow', { params }).then((r) => r.data),
   createBudget: (body: BudgetCreatePayload) =>
     api.post<Budget>('/budgets', body).then((r) => r.data),
-  listCategoryBudgets: (period: string) =>
-    api.get<CategoryBudget[]>('/category-budgets', { params: { period } }).then((r) => r.data),
-  getBudgetSummary: (period: string) =>
-    api.get<BudgetSummary>('/budget-summary', { params: { period } }).then((r) => r.data),
-  setCategoryBudget: (accountId: string, period: string, body: CategoryBudgetSetPayload) =>
-    api.put<CategoryBudget>(`/category-budgets/${accountId}`, body, { params: { period } }).then((r) => r.data),
   listPayees: () => api.get<Payee[]>('/payees').then((r) => r.data),
   createPayee: (name: string) => api.post<Payee>('/payees', { name }).then((r) => r.data),
   listRules: () => api.get<Rule[]>('/rules').then((r) => r.data),

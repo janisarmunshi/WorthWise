@@ -439,18 +439,6 @@ async def test_org_wide_items_only_for_all_projects_nominees(env, mails):
     assert _ids(await client.get(f"{API}/budgets", headers=project_view)) == {india["budget"]}
     reveal = await client.post(f"{API}/vaults/{w['org_vault']}/reveal", headers=_fresh(w["nom_sub"], w["org"]))
     assert reveal.status_code == 404, reveal.text
-    # envelope allocations belong to the whole organization
-    month = {"period": "2026-12"}
-    put = await client.put(f"{API}/category-budgets/{w['codes']['5300']}", params=month, json={"allocated": "300"}, headers=w["own"])
-    assert put.status_code == 200, put.text
-    assert (await client.get(f"{API}/category-budgets", params=month, headers=project_view)).json() == []
-    summary = await client.get(f"{API}/budget-summary", params=month, headers=project_view)
-    assert summary.status_code == 403 and summary.json()["detail"] == "budget summary requires access to all projects"
-    # the owner is unchanged
-    owners = {e["account_code"]: e for e in (await client.get(f"{API}/category-budgets", params=month, headers=w["own"])).json()}
-    assert float(owners["5300"]["allocated"]) == 300
-    assert (await client.get(f"{API}/budget-summary", params=month, headers=w["own"])).status_code == 200
-
     all_sub = f"all-{uuid.uuid4().hex[:6]}"
     all_nom = auth(signed(all_sub, org_id=uuid.uuid4(), org_role="owner", permissions=OWNER))
     await set_org_currency(client, all_nom)
@@ -462,12 +450,12 @@ async def test_org_wide_items_only_for_all_projects_nominees(env, mails):
     assert _ids(await client.get(f"{API}/loans", headers=all_view)) == {w["India"]["loan"], w["UAE"]["loan"]}
     reveal = await client.post(f"{API}/vaults/{w['org_vault']}/reveal", headers=_fresh(all_sub, w["org"]))
     assert reveal.status_code == 200 and reveal.json()["value"] == "secret-org"
-    theirs = {e["account_code"]: e for e in (await client.get(f"{API}/category-budgets", params=month, headers=all_view)).json()}
-    assert float(theirs["5300"]["allocated"]) == 300
-    all_summary = await client.get(f"{API}/budget-summary", params=month, headers=all_view)
-    assert all_summary.status_code == 200, all_summary.text
-    owner_summary = await client.get(f"{API}/budget-summary", params=month, headers=w["own"])
-    assert all_summary.json() == owner_summary.json()
+    # the organization-wide plan needs every project: the all-projects nominee gets it, the project nominee does not
+    month = {"period": "2026-12"}
+    org_plan = await client.get(f"{API}/plans/organization", params=month, headers=all_view)
+    assert org_plan.status_code == 200, org_plan.text
+    limited = await client.get(f"{API}/plans/organization", params=month, headers=project_view)
+    assert limited.status_code == 403, limited.text
 
 
 async def test_project_nominee_cannot_write(env, mails):

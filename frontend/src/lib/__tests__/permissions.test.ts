@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { canSeeTab, projectAccess, vaultAccess } from '@/lib/permissions'
 
@@ -28,16 +30,13 @@ describe('tab permissions', () => {
       expect(canSeeTab(tab, readOnly)).toBe(false)
       expect(canSeeTab(tab, ['transaction.create'])).toBe(true)
     }
-    for (const tab of ['dashboard', 'transactions', 'reports', 'accounts', 'loans', 'investments', 'plan', 'budgets', 'envelope']) {
+    for (const tab of ['dashboard', 'transactions', 'reports', 'accounts', 'loans', 'investments', 'plan', 'budgets']) {
       expect(canSeeTab(tab, readOnly)).toBe(true)
     }
   })
 
-  it('hides the envelope budget from a nominee limited to some projects', () => {
-    const nominee = ['report.view', 'vault.read', 'transaction.view_shadow']
-    expect(canSeeTab('envelope', nominee, { limitedNominee: true })).toBe(false)
-    expect(canSeeTab('envelope', nominee, { limitedNominee: false })).toBe(true)
-    expect(canSeeTab('reports', nominee, { limitedNominee: true })).toBe(true)
+  it('has no envelope budget screen', () => {
+    expect(readFileSync(resolve(__dirname, '../../App.tsx'), 'utf8')).not.toContain("key: 'envelope'")
   })
 })
 

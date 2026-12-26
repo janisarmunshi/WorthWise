@@ -16,7 +16,6 @@ from sqlalchemy import text
 
 from tests.integration.helpers import API, EDITOR_PERMS, TEST_DB_URL, auth, make_account, signed
 from tests.integration.test_currency_transfer import send, world
-from tests.integration.test_hidden_names import _budgeter
 
 pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests")
 
@@ -128,20 +127,6 @@ async def test_reports_show_no_codes_to_a_limited_member(env):
         assert r.status_code == 403, f"{name}: {r.text}"
     tb = await client.get(f"{API}/reports/trial-balance", headers=w["own"], params={**YEAR, "show_zero": True})
     assert any(CODE.match(row["label"]) for row in tb.json()["rows"])
-
-
-async def test_budget_lines_show_no_codes_to_a_limited_member(env):
-    client, sysdb, _ = env
-    w = await _setup(client, sysdb)
-    groceries = await make_account(client, w["own"], "Groceries", "expense")
-    month = {"period": "2026-06"}
-    r = await client.put(f"{API}/category-budgets/{groceries['id']}", params=month, json={"allocated": "300"}, headers=w["own"])
-    assert r.status_code == 200, r.text
-    helper = await _budgeter(client, sysdb, w)
-    mine = (await client.get(f"{API}/category-budgets", params=month, headers=helper)).json()
-    assert mine and {x["account_code"] for x in mine} == {""}
-    owner = (await client.get(f"{API}/category-budgets", params=month, headers=w["own"])).json()
-    assert all(x["account_code"] for x in owner)
 
 
 async def test_posting_to_a_heading_names_it_without_its_code(env):

@@ -6,7 +6,6 @@ from app.db.base import Base
 from app.models.account import Account, AccountProjectVisibility
 from app.models.audit_log import AuditLog
 from app.models.budget import Budget
-from app.models.category_budget import CategoryBudget
 from app.models.currency import Currency, ExchangeRate
 from app.models.goal import Goal
 from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
@@ -41,7 +40,6 @@ __all__ = [
     "AccountProjectVisibility",
     "AuditLog",
     "Budget",
-    "CategoryBudget",
     "PlanLine",
     "PlanMonth",
     "PlanOverride",
