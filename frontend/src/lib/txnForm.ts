@@ -1,4 +1,4 @@
-import type { Template, TemplateLine, Transaction, TxnBody, TxnLine, TxnLineInput } from './api'
+import type { Account, Template, TemplateLine, Transaction, TxnBody, TxnLine, TxnLineInput } from './api'
 import { localToday } from './dates'
 
 export interface FormRow {
@@ -27,6 +27,8 @@ export interface FormState {
   reference_no: string
   status: 'draft' | 'posted'
   lines: FormRow[]
+  /** "YYYY-MM" when the entry is received or paid in advance for that month; "" otherwise. */
+  advance_month: string
 }
 
 let rowSeq = 0
@@ -39,12 +41,14 @@ export const emptyRow = (direction: 'debit' | 'credit'): FormRow => ({
 export function emptyForm(project_id = '', currency = ''): FormState {
   return {
     project_id, date: localToday(), currency, description: '', notes: '', payee_id: '', reference_no: '',
-    status: 'posted', lines: [emptyRow('debit'), emptyRow('credit')],
+    status: 'posted', lines: [emptyRow('debit'), emptyRow('credit')], advance_month: '',
   }
 }
 
 /** Prefills the form from an existing entry. Duplicate dates it today; correct keeps its date. */
 export function formFromTransaction(t: Transaction, mode: 'correct' | 'duplicate'): FormState {
+  // an advance's lines sit on the advance account; the form shows the income or spending account
+  const sources = t.advance_source_accounts ?? []
   return {
     project_id: t.project_id,
     date: mode === 'duplicate' ? localToday() : t.date,
@@ -54,9 +58,10 @@ export function formFromTransaction(t: Transaction, mode: 'correct' | 'duplicate
     payee_id: t.payee_id ?? '',
     reference_no: t.reference_no ?? '',
     status: 'posted',
-    lines: followFirst(t.lines.map((l) => ({
+    advance_month: mode === 'correct' ? (t.advance_month ?? '') : '',
+    lines: followFirst(t.lines.map((l, i) => ({
       key: newKey(),
-      account_id: l.account_id,
+      account_id: sources[i] ?? l.account_id,
       direction: l.direction,
       primary: l.primary_amount,
       // a redacted line (shadow_amount null) copies with a blank secondary
@@ -296,7 +301,41 @@ export function toBody(f: FormState, status: 'draft' | 'posted'): TxnBody {
     reference_no: f.reference_no.trim() || null,
     status,
     lines,
+    advance_month: f.advance_month ? `${f.advance_month}-01` : null,
   }
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+function monthLabel(period: string): string {
+  const [y, m] = period.split('-').map(Number)
+  return `${MONTHS[m - 1]} ${y}`
+}
+
+/** The months an entry dated ``entryDate`` can be in advance for: the 12 after its own month. */
+export function advanceMonths(entryDate: string): { value: string; label: string }[] {
+  const [y, m] = entryDate.split('-').map(Number)
+  return Array.from({ length: 12 }, (_, i) => {
+    const n = y * 12 + (m - 1) + i + 1
+    const value = `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`
+    return { value, label: monthLabel(value) }
+  })
+}
+
+/** Only an entry with an income or spending line can be received or paid in advance. */
+export function advanceAllowed(lines: FormRow[], accounts: Pick<Account, 'id' | 'type'>[]): boolean {
+  const types = new Map(accounts.map((a) => [a.id, a.type]))
+  return lines.some((l) => ['income', 'expense'].includes(types.get(l.account_id) ?? ''))
+}
+
+/** "Advance for January 2027" on an advance; "From the advance of 18 Dec 2026" on its clearing entry. */
+export function advanceLabel(t: Pick<Transaction, 'advance_month' | 'advance_of_id' | 'advance_of_date'>): string | null {
+  if (t.advance_month) return `Advance for ${monthLabel(t.advance_month)}`
+  if (t.advance_of_id && t.advance_of_date) {
+    const [y, m, d] = t.advance_of_date.split('-').map(Number)
+    return `From the advance of ${d} ${MONTHS[m - 1].slice(0, 3)} ${y}`
+  }
+  return null
 }
 
 const LAST_PROJECT = 'worthwise-last-project'

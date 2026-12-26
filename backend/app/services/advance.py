@@ -173,3 +173,17 @@ async def links(
         )
         out[t.id] = (c.id, [next(sources, None) if ln.account_id in advance_ids else None for ln in t.lines])
     return out
+
+
+async def origin_dates(ctx: RequestContext, txns: list[Transaction]) -> dict[uuid.UUID, date]:
+    """For each clearing entry among ``txns``: the date of the advance it came from."""
+    wanted = {t.advance_of_id for t in txns if t.advance_of_id is not None}
+    if not wanted:
+        return {}
+    rows = await ctx.db.execute(
+        select(Transaction.id, Transaction.date).where(
+            Transaction.id.in_(wanted), Transaction.household_id == ctx.household_id
+        )
+    )
+    dates = dict(rows.all())
+    return {t.id: dates[t.advance_of_id] for t in txns if t.advance_of_id in dates}

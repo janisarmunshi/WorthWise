@@ -185,6 +185,7 @@ class TransactionRead(ORMModel):
     advance_entry_id: uuid.UUID | None = None
     advance_source_accounts: list[uuid.UUID | None] = []
     advance_of_id: uuid.UUID | None = None
+    advance_of_date: date | None = None
     lines: list[TransactionLineRead]
 
     @classmethod
@@ -198,6 +199,7 @@ class TransactionRead(ORMModel):
         reversed_by_id: uuid.UUID | None = None,
         transfer_other: tuple[uuid.UUID, bool] | None = None,
         advance: tuple[uuid.UUID, list[uuid.UUID | None]] | None = None,
+        advance_of_date: date | None = None,
     ) -> TransactionRead:
         return cls(
             id=txn.id,
@@ -229,6 +231,7 @@ class TransactionRead(ORMModel):
             advance_entry_id=advance[0] if advance else None,
             advance_source_accounts=advance[1] if advance else [],
             advance_of_id=txn.advance_of_id,
+            advance_of_date=advance_of_date,
             lines=[
                 TransactionLineRead.from_line(ln, can_view_shadow=can_view_shadow)
                 for ln in txn.lines

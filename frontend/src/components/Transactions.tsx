@@ -12,7 +12,7 @@ import { OtherOrgsNotice } from '@/components/OtherOrgsNotice'
 import { wwApi, type Transaction, type TxnLine } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { fromHalves, type CurrencyTransferState } from '@/lib/currencyTransfer'
-import { formFromTransaction, lineParts, type FormState } from '@/lib/txnForm'
+import { advanceLabel, formFromTransaction, lineParts, type FormState } from '@/lib/txnForm'
 import { transactionsFiltersFor, useOpenRecord } from '@/lib/openRecord'
 
 /** A line's three figures, for everyone: without access Secondary reads 0 and Total equals Primary. */
@@ -272,7 +272,7 @@ export function Transactions() {
                     <span className={`text-xs px-1.5 py-0.5 rounded ${t.status === 'posted' ? 'bg-emerald-50 text-emerald-700' : isVoid ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t.status}</span>
                   </div>
                   <div className="text-xs text-slate-500">
-                    {t.date}{t.payee_name ? ` · ${t.payee_name}` : ''}{t.reference_no ? ` · ref ${t.reference_no}` : ''}{t.recurring_entry_id ? ' · recurring' : ''}{t.is_transfer ? ' · currency transfer' : ''}
+                    {t.date}{t.payee_name ? ` · ${t.payee_name}` : ''}{t.reference_no ? ` · ref ${t.reference_no}` : ''}{t.recurring_entry_id ? ' · recurring' : ''}{t.is_transfer ? ' · currency transfer' : ''}{advanceLabel(t) ? ` · ${advanceLabel(t)}` : ''}
                   </div>
                   {isVoid && t.void_reason && <div className="text-xs text-rose-700">Voided: {t.void_reason}</div>}
                   {t.lines.map((l) => (

@@ -141,6 +141,7 @@ async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[Transactio
     reversed_ = await reversed_by_ids(ctx, txns)
     others = await transfers.visible_others(ctx, txns)
     advances = await adv.links(ctx, txns)
+    origins = await adv.origin_dates(ctx, txns)
     return [
         TransactionRead.from_transaction(
             t,
@@ -150,6 +151,7 @@ async def _read(ctx: RequestContext, txns: list[Transaction]) -> list[Transactio
             reversed_by_id=reversed_.get(t.id),
             transfer_other=others.get(t.id),
             advance=advances.get(t.id),
+            advance_of_date=origins.get(t.id),
         )
         for t in txns
     ]

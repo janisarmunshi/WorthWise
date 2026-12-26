@@ -5,7 +5,7 @@ import { X } from 'lucide-react'
 import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi, type Transaction, type TxnLine } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
-import { canAct, lineParts, reversePreview } from '@/lib/txnForm'
+import { advanceLabel, canAct, lineParts, reversePreview } from '@/lib/txnForm'
 import { localToday } from '@/lib/dates'
 import { errorText } from '@/components/TransactionForm'
 
@@ -74,7 +74,9 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
   // a transfer between currencies changes on both sides at once, so it needs both to be open
   const pairLocked = !!t?.is_transfer && !t.transfer_can_change
   const acts = t ? canAct(t, permissions, cashAccountIds(accounts.data ?? [])) : null
-  const can = acts && pairLocked ? { ...acts, void: false, correct: false, reverse: false } : acts
+  // a clearing entry changes only through the advance it came from
+  const clearing = !!t?.advance_of_id
+  const can = acts && (pairLocked || clearing) ? { ...acts, void: false, correct: false, reverse: false } : acts
   const link = (label: string, target: string | null) =>
     target && (
       <button onClick={() => onOpen(target)} className="text-emerald-700 hover:underline">{label}</button>
@@ -107,8 +109,19 @@ export function TransactionDetail({ id, onClose, onOpen, onEdit, onCorrect, onDu
             {link('Reversed by', t.reversed_by_id)}
             {link(t.reversal_of_id ? 'Reverses' : '', t.reversal_of_id)}
             {link('Other side of the transfer', t.transfer_other_id ?? null)}
+            {link('Entry on the 1st of the month', t.advance_entry_id ?? null)}
+            {link('The advance it came from', t.advance_of_id ?? null)}
             {t.is_opening && <span className="text-slate-500">Opening balance</span>}
           </div>
+
+          {advanceLabel(t) && (
+            <p className="text-xs text-slate-500 mt-1">
+              {advanceLabel(t)}.{' '}
+              {clearing
+                ? 'This entry comes from an advance; change the entry it came from.'
+                : 'Voiding, reversing or correcting it changes the entry on the 1st of the month too.'}
+            </p>
+          )}
 
           {t.is_transfer && (
             <p className="text-xs text-slate-500 mt-1">

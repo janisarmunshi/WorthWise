@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, secondaryInvalid, secondaryAllowed, secondaryAtRisk, sendableForm, type FormRow } from '@/lib/txnForm'
-import type { Template, Transaction, TxnLine } from '@/lib/api'
+import { advanceAllowed, advanceLabel, advanceMonths, canAct, formFromTemplate, formFromTransaction, formTotals, normalizeAmount, reversePreview, templateLines, toBody, toUnits, emptyForm, rebalance, clearSecondary, nextDirection, rememberProject, startProject, secondaryTotals, secondaryUneven, lineParts, rowTotal, secondaryInvalid, secondaryAllowed, secondaryAtRisk, sendableForm, type FormRow } from '@/lib/txnForm'
+import type { Account, Template, Transaction, TxnLine } from '@/lib/api'
 import { localToday } from '@/lib/dates'
 
 function line(over: Partial<TxnLine> = {}): TxnLine {
@@ -367,3 +367,42 @@ describe('secondary access on edit and correct', () => {
     expect(sendableForm(initial, false, false).lines.map((r) => r.secondary)).toEqual(['', ''])
   })
 })
+
+describe('advance entries', () => {
+  const acct = (id: string, type: string) => ({ id, type }) as Account
+  const accounts = [acct('bank', 'asset'), acct('lla', 'income'), acct('fees', 'expense'), acct('adv', 'liability')]
+  const row = (account_id: string) => ({ key: account_id, account_id, direction: 'debit' as const, primary: '1', secondary: '', memo: '' })
+
+  it('offers the 12 months after the entry month', () => {
+    const months = advanceMonths('2026-12-18')
+    expect(months).toHaveLength(12)
+    expect(months[0]).toEqual({ value: '2027-01', label: 'January 2027' })
+    expect(months[11]).toEqual({ value: '2027-12', label: 'December 2027' })
+  })
+  it('is offered only for entries with an income or spending line', () => {
+    expect(advanceAllowed([row('bank'), row('lla')], accounts)).toBe(true)
+    expect(advanceAllowed([row('fees'), row('bank')], accounts)).toBe(true)
+    expect(advanceAllowed([row('bank'), row('adv')], accounts)).toBe(false)
+  })
+  it('labels both entries of the pair', () => {
+    expect(advanceLabel(txn({ advance_month: '2027-01' }))).toBe('Advance for January 2027')
+    expect(advanceLabel(txn({ advance_of_id: 'a1', advance_of_date: '2026-12-18' }))).toBe('From the advance of 18 Dec 2026')
+    expect(advanceLabel(txn())).toBeNull()
+  })
+  it('Correct shows the income account again and keeps the month; Duplicate drops the month', () => {
+    const t = txn({
+      advance_month: '2027-01', advance_entry_id: 'c1',
+      lines: [line({ account_id: 'bank' }), line({ id: 'l2', account_id: 'adv', direction: 'credit' })],
+      advance_source_accounts: [null, 'lla'],
+    })
+    const f = formFromTransaction(t, 'correct')
+    expect(f.lines.map((l) => l.account_id)).toEqual(['bank', 'lla'])
+    expect(f.advance_month).toBe('2027-01')
+    expect(toBody(f, 'posted').advance_month).toBe('2027-01-01')
+    const d = formFromTransaction(t, 'duplicate')
+    expect(d.lines.map((l) => l.account_id)).toEqual(['bank', 'lla'])
+    expect(d.advance_month).toBe('')
+    expect(toBody(d, 'posted').advance_month).toBeNull()
+  })
+})
+

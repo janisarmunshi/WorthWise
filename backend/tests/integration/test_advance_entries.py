@@ -228,6 +228,7 @@ async def test_read_links_the_pair(env):
     listed = (await client.get(f"{API}/transactions", params={"project_id": b["project"]}, headers=own)).json()
     by_id = {t["id"]: t for t in listed}
     assert by_id[orig["advance_entry_id"]]["advance_of_id"] == orig["id"]
+    assert by_id[orig["advance_entry_id"]]["advance_of_date"] == f"{LAST}-18"
 
 
 CLEARING_LOCKED = "This entry comes from an advance; change the entry it came from."

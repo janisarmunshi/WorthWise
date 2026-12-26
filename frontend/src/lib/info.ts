@@ -38,6 +38,16 @@ const ENTRIES = {
     how: ['It updates by itself as you record entries.', 'Hidden amounts are counted only for people allowed to see them.'],
     example: 'You planned GHS 1,200 for groceries; three shopping trips so far add up to GHS 830.',
   },
+  'txn.advance': {
+    title: 'In advance for',
+    what: 'Money received or paid now that belongs to a later month, like next month\'s allowance paid early or next term\'s fees.',
+    how: [
+      'Enter the entry as it happened, on the day the money moved, then choose the month it belongs to.',
+      'The money waits in "Received in advance" or "Paid in advance"; on the 1st of that month the app moves it to the income or spending account for you.',
+      'Void, Correct or Reverse the entry you made and the app\'s entry changes with it. Money that belongs to two months goes in as two entries.',
+    ],
+    example: 'January\'s LLA of GHS 10,120 arrives on 18 December: enter it on 18 December, In advance for January. Your bank shows it in December; your Budget counts it in January.',
+  },
   'budget.difference': {
     title: 'Against plan',
     what: 'Where each category stands against its projected figure, in words.',

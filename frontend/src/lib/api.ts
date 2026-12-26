@@ -231,6 +231,15 @@ export interface Transaction {
   transfer_other_id?: string | null
   /** Whether this person may void, reverse or correct it: that takes rights on both projects. */
   transfer_can_change?: boolean
+  /** Received or paid in advance: the month ("YYYY-MM") its income or spending belongs to. */
+  advance_month?: string | null
+  /** The clearing entry the app posted on the 1st of that month. */
+  advance_entry_id?: string | null
+  /** Parallel to lines: the income or spending account each advance line stands for. */
+  advance_source_accounts?: (string | null)[]
+  /** A clearing entry: the advance it came from, and that entry's date. */
+  advance_of_id?: string | null
+  advance_of_date?: string | null
   attachment_name: string | null
   has_attachment: boolean
   lines: TxnLine[]
@@ -275,6 +284,8 @@ export interface TxnBody {
   reference_no?: string | null
   status: 'draft' | 'posted'
   lines: TxnLineInput[]
+  /** Any day of the month the entry is in advance for; null for none. */
+  advance_month?: string | null
 }
 export interface TxnFilters {
   q?: string

@@ -32,4 +32,9 @@ describe('info coverage', () => {
     expect(e.title).toBe('Against plan')
     for (const w of ['left', 'over', 'to come', 'short', 'extra']) expect([e.what, ...e.how].join(' ')).toContain(w)
   })
+  it('explains In advance for, with an example', () => {
+    const e = INFO['txn.advance']
+    expect(e.title).toBe('In advance for')
+    expect(e.example).toContain('January')
+  })
 })

@@ -7,6 +7,7 @@ const LABELS: Record<string, string> = {
   'txn.void': 'Voided a transaction',
   'txn.correct': 'Corrected a transaction',
   'txn.reverse': 'Reversed a transaction',
+  'txn.advance': 'Moved an advance into its month',
   'txn.attachment': 'Attached a receipt',
   'txn.attachment_remove': 'Removed a receipt',
   'vault.create': 'Added a vault secret',

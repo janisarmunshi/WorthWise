@@ -13,7 +13,7 @@ import { CurrencyTransferForm } from '@/components/CurrencyTransferForm'
 import { transferAccounts, transferCurrency, transferDescription, transferProblem } from '@/lib/transfer'
 import { changesCurrency, newCurrencyTransfer, type CurrencyTransferState } from '@/lib/currencyTransfer'
 import {
-  clearSecondary, emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
+  advanceAllowed, advanceMonths, clearSecondary, emptyForm, emptyRow, formFromTemplate, formTotals, nextDirection, rebalance, rememberProject, rowTotal, secondaryTotals,
   secondaryAllowed, secondaryAtRisk, secondaryInvalid, sendableForm, secondaryUneven, startProject, templateLines, toBody, toUnits, unitsToString,
   type FormState,
 } from '@/lib/txnForm'
@@ -132,7 +132,7 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
 
   const save = useMutation({
     mutationFn: async (status: 'draft' | 'posted') => {
-      const body = toBody(eff, status)
+      const body = { ...toBody(eff, status), ...(showAdvance ? {} : { advance_month: null }) }
       let t: Transaction
       if (mode === 'correct' && txnId) t = await wwApi.correctTransaction(txnId, body)
       else if (mode === 'edit' && txnId) {
@@ -176,6 +176,8 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
     kind === 'transfer' && !f.description.trim()
       ? { ...sendable, description: transferDescription(nameOf(transferIn.fromId), nameOf(transferIn.toId)) }
       : sendable
+  // only an entry with an income or spending line can be in advance for a later month
+  const showAdvance = kind === 'entry' && advanceAllowed(f.lines, accounts)
   const startTransfer = () => {
     setKind('transfer')
     setF((s) => {
@@ -312,6 +314,20 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
           </select>
         )}
       </div>
+
+      {showAdvance && (
+        <div className="flex flex-wrap items-center gap-2 mb-2 text-sm">
+          <label className="flex items-center gap-2">
+            <span className="text-slate-600">In advance for</span>
+            <select aria-label="In advance for" value={f.advance_month} onKeyDown={enterAsTab} onChange={(e) => set({ advance_month: e.target.value })} className={field}>
+              <option value="">Not in advance</option>
+              {advanceMonths(f.date).map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+          </label>
+          <InfoButton id="txn.advance" className="self-center" />
+          {f.advance_month && <span className="text-xs text-slate-500">On the 1st of that month the app moves it into the income or spending account.</span>}
+        </div>
+      )}
 
       {projectCurrency && f.currency && f.currency !== projectCurrency && (
         <p className="text-xs text-slate-500 mb-2">
