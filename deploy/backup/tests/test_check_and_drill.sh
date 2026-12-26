@@ -66,4 +66,11 @@ setup; psql_stub; bash "$SCRIPTS/restore-drill.sh" >/dev/null 2>&1
 check "alerted" 'grep -q "^ALERT.*no complete" "$STUB_LOG"'
 teardown
 
+echo "morning check records an alert that cannot be sent"
+setup; export BACKUP_TODAY=20270115
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin/alert"
+bash "$SCRIPTS/check-backup.sh" >/dev/null 2>&1
+check "logged" 'grep -q "alert could not be sent" "$BACKUP_ROOT/backup.log"'
+teardown
+
 finish

@@ -27,6 +27,7 @@ fail() {
   exit 1
 }
 
+[[ $TODAY =~ ^[0-9]{8}$ ]] || { echo "BACKUP_TODAY must be YYYYMMDD, not '$TODAY'" >&2; exit 2; }
 mkdir -p "$ROOT" && chmod 700 "$ROOT" || { echo "cannot create $ROOT" >&2; exit 1; }
 exec 9>"$ROOT/.lock"
 if ! flock -n 9; then log "another backup is still running; skipped"; exit 0; fi
@@ -34,19 +35,20 @@ if ! flock -n 9; then log "another backup is still running; skipped"; exit 0; fi
 free_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')
 [ "${free_kb:-0}" -ge "$MIN_FREE_KB" ] || fail "less than 2 GB free on the disk"
 
+# built in a hidden folder and renamed at the end, so a failed rerun never removes the night's good copy
 day="$ROOT/nightly/$TODAY"
-rm -rf "$day"
-mkdir -p "$day" && chmod 700 "$ROOT/nightly" "$day" || fail "cannot create $day"
+work="$ROOT/nightly/.$TODAY.partial"
+rm -rf "$ROOT"/nightly/.[0-9]*.partial
+mkdir -p "$work" && chmod 700 "$ROOT/nightly" "$work" || fail "cannot create $work"
 
 for db in $DBS; do
-  sudo -n -u postgres pg_dump -Fc "$db" > "$day/$db.dump.tmp" || fail "the dump of $db failed"
-  pg_restore --list "$day/$db.dump.tmp" > /dev/null 2>&1 || fail "the dump of $db cannot be read"
-  mv "$day/$db.dump.tmp" "$day/$db.dump" || fail "cannot save the dump of $db"
+  sudo -n -u postgres pg_dump -Fc "$db" > "$work/$db.dump" || fail "the dump of $db failed"
+  pg_restore --list "$work/$db.dump" > /dev/null 2>&1 || fail "the dump of $db cannot be read"
 done
-tar -czf "$day/attachments.tgz.tmp" -C "$(dirname "$ATTACHMENTS")" "$(basename "$ATTACHMENTS")" \
+tar -czf "$work/attachments.tgz" -C "$(dirname "$ATTACHMENTS")" "$(basename "$ATTACHMENTS")" \
   || fail "the attached files could not be archived"
-mv "$day/attachments.tgz.tmp" "$day/attachments.tgz" || fail "cannot save the attached files"
-touch "$day/COMPLETE"
+touch "$work/COMPLETE" || fail "cannot mark the copy complete"
+rm -rf "$day" && mv "$work" "$day" || fail "cannot put the new copy in place"
 
 if [ "${TODAY:6:2}" = "01" ]; then
   month="$ROOT/monthly/${TODAY:0:6}"

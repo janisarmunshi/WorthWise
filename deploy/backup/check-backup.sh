@@ -8,7 +8,8 @@ TODAY=${BACKUP_TODAY:-$(date -u +%Y%m%d)}
 ALERT=${BACKUP_ALERT:-"$ROOT/bin/alert.sh"}
 if [ ! -f "$ROOT/nightly/$TODAY/COMPLETE" ]; then
   mkdir -p "$ROOT" && echo "$(date -u +%FT%TZ) check: no complete copy for $TODAY" >> "$ROOT/backup.log"
-  "$ALERT" "CountPanda backup missing" "There is no complete nightly backup for $TODAY. See $ROOT/backup.log on the server."
+  "$ALERT" "CountPanda backup missing" "There is no complete nightly backup for $TODAY. See $ROOT/backup.log on the server." \
+    || echo "$(date -u +%FT%TZ) check: the alert could not be sent" >> "$ROOT/backup.log"
   exit 1
 fi
 exit 0

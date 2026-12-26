@@ -11,7 +11,7 @@ check "attachments archived" 'tar -tzf "$D/attachments.tgz" | grep -q "attachmen
 check "marked complete" '[ -f "$D/COMPLETE" ]'
 check "no leftovers" '! ls "$D" | grep -q tmp'
 check "no alert" '! alerted'
-check "dumps were listed" 'grep -c "pg_restore --list" "$STUB_LOG" | grep -q 2'
+check "dumps were listed" '[ "$(grep -c "pg_restore --list" "$STUB_LOG")" -eq 2 ]'
 check "not a monthly day" '[ ! -d "$BACKUP_ROOT/monthly" ]'
 teardown
 
@@ -68,6 +68,35 @@ teardown
 echo "already running"
 setup; export BACKUP_TODAY=20270115 LOCKED=1; run; code=$?
 check "exits quietly" '[ "$code" -eq 0 ] && ! alerted && [ ! -d "$BACKUP_ROOT/nightly/20270115" ]'
+teardown
+
+echo "a failed rerun keeps the night's good copy"
+setup; export BACKUP_TODAY=20270115; run
+export FAIL_DUMP=worthwise; run
+check "good copy still there" '[ -f "$BACKUP_ROOT/nightly/20270115/COMPLETE" ] && [ -s "$BACKUP_ROOT/nightly/20270115/worthwise.dump" ]'
+check "no partial folder left looking like a night" '! ls "$BACKUP_ROOT/nightly" | grep -qv "^20270115$\|^\."'
+teardown
+
+echo "a malformed date deletes nothing"
+setup; mkdir -p "$BACKUP_ROOT/nightly/20270101"; touch "$BACKUP_ROOT/keep"
+for bad in ".." "2027011" "2027-01-15" "20270115/../.."; do export BACKUP_TODAY="$bad"; run; code=$?
+  check "refused '$bad'" '[ "$code" -ne 0 ]'
+done
+check "nothing removed" '[ -d "$BACKUP_ROOT/nightly/20270101" ] && [ -f "$BACKUP_ROOT/keep" ]'
+teardown
+
+echo "an alert that cannot be sent is written to the log"
+setup; export BACKUP_TODAY=20270115 FREE_KB=1000
+printf '#!/usr/bin/env bash\necho "the alert could not be sent: refused" >&2\nexit 1\n' > "$T/bin/alert"; run
+check "logged" 'grep -q "alert could not be sent" "$BACKUP_ROOT/backup.log"'
+teardown
+
+echo "alert.sh passes the mailer's error to the log"
+setup; mkdir -p "$T/backend/venv/bin"
+printf '#!/usr/bin/env bash\necho "the alert could not be sent: refused" >&2\nexit 1\n' > "$T/backend/venv/bin/python"; chmod +x "$T/backend/venv/bin/python"
+BACKUP_BACKEND="$T/backend" bash "$SCRIPTS/alert.sh" "s" "b" >/dev/null 2>&1; code=$?
+check "exit not zero" '[ "$code" -ne 0 ]'
+check "error in the log" 'grep -q "could not be sent: refused" "$BACKUP_ROOT/backup.log"'
 teardown
 
 finish

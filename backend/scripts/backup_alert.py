@@ -10,6 +10,7 @@ import os
 import sys
 from pathlib import Path
 
+from app.core.config import settings
 from app.services import mailer
 
 
@@ -25,7 +26,14 @@ def main(argv: list[str]) -> int:
     if not to:
         print(f"no alert address in {path}", file=sys.stderr)
         return 1
-    mailer.send(to, argv[0], argv[1])
+    if not settings.smtp_host:
+        print("no mail server set up (WW_SMTP_HOST is empty); the alert was not sent", file=sys.stderr)
+        return 1
+    try:  # sent now and checked: a backup alert that silently fails is worse than none
+        mailer._deliver(to, argv[0], argv[1])
+    except Exception as exc:  # noqa: BLE001
+        print(f"the alert could not be sent: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

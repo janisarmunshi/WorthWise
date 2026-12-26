@@ -27,13 +27,21 @@ Failure emails go to the address in `/home/worker/backups/alert-to` through Coun
 
 ## Restore by hand (CountPanda)
 
+Rehearse on a throwaway database first, as `restore-drill.sh` does. Then:
+
     sudo systemctl stop worthwise-api
+    # a safety copy of the database as it is now, so the restore itself can be undone
+    sudo -u postgres pg_dump -Fc worthwise > /home/worker/backups/pre-restore-$(date -u +%Y%m%d%H%M).dump
+    # -1: one transaction, so an error part-way changes nothing
     pg_restore --clean --if-exists -f - /home/worker/backups/nightly/YYYYMMDD/worthwise.dump \
-      | sudo -u postgres psql -v ON_ERROR_STOP=1 -d worthwise
+      | sudo -u postgres psql -1 -v ON_ERROR_STOP=1 -d worthwise
     sudo systemctl start worthwise-api
 
-Rehearse on a throwaway database first, as `restore-drill.sh` does. Attached files:
-`tar -xzf .../attachments.tgz -C /opt/worthwise/data`.
+- `--clean` without `--create` leaves tables a newer migration added. An older copy needs the app code that matches
+  its `alembic_version` (from git; pre-update code folders are removed after 30 days).
+- Owners are kept (no `--no-owner`): the restored tables must belong to the app's database user.
+- Attached files: `tar -xzf .../attachments.tgz -C /opt/worthwise/data`.
+- After 30 days without a deploy, the newest pre-update folder (the code and web rollback point) is removed too.
 
 ## Turn off
 
