@@ -314,9 +314,9 @@ async def test_product_admin_act_as_is_audited(env):
     ) == (hh.id, "padmin", "act_as", "GET", f"{API}/projects", org)
     assert await _member(sysdb, org, "padmin") is None
 
-    # the admin has every permission while acting-as
+    # support can look, never change; the refused attempt is still audited
     r = await _post_project(client, admin, "by admin", **{"X-Act-As-Org": str(org)})
-    assert r.status_code == 201, r.text
+    assert r.status_code == 403 and r.json()["detail"] == "Support access is read-only", r.text
     assert await _count(sysdb, AuditLog) == 2
     assert await _member(sysdb, org, "padmin") is None
 
@@ -328,19 +328,19 @@ async def test_product_admin_failed_request_is_still_audited(env):
     admin = signed("padmin4", org_id=uuid.uuid4(), product_admin=True)
     hdr = {"X-Act-As-Org": str(org)}
 
-    r = await client.post(f"{API}/projects", json={"name": ""}, headers=auth(admin, **hdr))
-    assert r.status_code == 422
+    r = await client.get(f"{API}/transactions/{uuid.uuid4()}", headers=auth(admin, **hdr))
+    assert r.status_code == 404
     assert await _count(sysdb, AuditLog) == 1
 
     r = await client.patch(
         f"{API}/projects/{uuid.uuid4()}", json={"name": "x"}, headers=auth(admin, **hdr)
     )
-    assert r.status_code == 404
+    assert r.status_code == 403
     async with sysdb() as s:
         rows = (await s.execute(select(AuditLog).order_by(AuditLog.created_at))).scalars().all()
     assert len(rows) == 2
     assert {(row.method, row.actor_sub, row.target_org_id) for row in rows} == {
-        ("POST", "padmin4", org),
+        ("GET", "padmin4", org),
         ("PATCH", "padmin4", org),
     }
 

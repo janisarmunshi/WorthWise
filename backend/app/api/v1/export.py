@@ -26,6 +26,9 @@ router = APIRouter(tags=["export"])
 
 
 def _gate(ctx: RequestContext) -> None:
+    if ctx.support:
+        # a full copy of an organisation's books never leaves through support access
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Support can't export an organisation's data")
     if not (ctx.acting_as or (ctx.member is not None and ctx.member.org_role in ("owner", "admin"))):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only owners and admins can export the data")
     # the export carries full amounts for every project

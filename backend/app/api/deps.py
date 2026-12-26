@@ -45,6 +45,9 @@ from app.services.hidden_amounts import KEY_INFO, attach_key
 from app.services.provisioning import create_household, get_or_create_user
 
 ACT_AS_HEADER = "X-Act-As-Org"
+# support (acting-as through the header) may only read
+SUPPORT_METHODS = frozenset({"GET", "HEAD"})
+SUPPORT_READ_ONLY = "Support access is read-only"
 
 # Org roles that see (and may write to) every project regardless of ``member_project_access``.
 ALL_PROJECTS_ROLES = frozenset({"owner", "admin"})
@@ -95,6 +98,9 @@ class RequestContext:
     permissions: frozenset[str] = field(default_factory=frozenset)
     # True when a product admin is acting-as an organization via ``X-Act-As-Org``.
     acting_as: bool = False
+    # True for support: acting-as through the header (read-only). The recurring worker acts-as
+    # with no request and keeps full rights.
+    support: bool = False
     # The authYantra organization the request is scoped to (the household's ``auth_org_id``).
     org_id: uuid.UUID | None = None
     # The HTTP request, so ledger audit rows can record method/path in the request's own session.
@@ -378,6 +384,9 @@ async def get_context(
                 # Committed in its own transaction BEFORE the route runs, so a request that
                 # later fails (and rolls this one back) is still audited.
                 await _write_act_as_audit(request, claims, household_id, user_id, target_org)
+                if request.method not in SUPPORT_METHODS:
+                    # support can look, never change: refused here, after the attempt is audited
+                    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SUPPORT_READ_ONLY)
             else:
                 assert claims.org_role is not None
                 member = await _upsert_member(session, household_id, user_id, claims.org_role, claims.permissions)
@@ -389,6 +398,7 @@ async def get_context(
                 household_id=household_id,
                 permissions=claims.permissions,
                 acting_as=acting_as,
+                support=acting_as,
                 org_id=target_org,
                 request=request,
                 auth_time=_auth_time(claims),

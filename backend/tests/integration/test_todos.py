@@ -126,12 +126,13 @@ async def test_only_me_is_hidden_from_everyone_else(env, mails):
     t = await _todo(client, w.ed, "Visit Sharmistha Masi", mine, due_on=datetime.now(UTC).date().isoformat())
     nominee = await _open_nominee(client, w, mails)
     for other in (w.own, w.adm, w.vi, _acting(w.org), nominee):
+        refused = 403 if "X-Act-As-Org" in other else 404  # support can never change anything
         assert (await client.get(f"{API}/todos", params={"folder_id": mine}, headers=other)).status_code == 404
-        assert (await client.patch(f"{API}/todo-folders/{mine}", json={"name": "x"}, headers=other)).status_code == 404
-        assert (await client.delete(f"{API}/todo-folders/{mine}", params={"tasks": "delete"}, headers=other)).status_code == 404
-        assert (await client.patch(f"{API}/todos/{t['id']}", json={"done": True}, headers=other)).status_code == 404
-        assert (await client.delete(f"{API}/todos/{t['id']}", headers=other)).status_code == 404
-        assert (await client.post(f"{API}/todos", json={"title": "x", "folder_id": mine}, headers=other)).status_code == 404
+        assert (await client.patch(f"{API}/todo-folders/{mine}", json={"name": "x"}, headers=other)).status_code == refused
+        assert (await client.delete(f"{API}/todo-folders/{mine}", params={"tasks": "delete"}, headers=other)).status_code == refused
+        assert (await client.patch(f"{API}/todos/{t['id']}", json={"done": True}, headers=other)).status_code == refused
+        assert (await client.delete(f"{API}/todos/{t['id']}", headers=other)).status_code == refused
+        assert (await client.post(f"{API}/todos", json={"title": "x", "folder_id": mine}, headers=other)).status_code == refused
         listed = await client.get(f"{API}/todo-folders", headers=other)
         assert mine not in [f["id"] for f in (listed.json() if listed.status_code == 200 else [])]
         soon = await client.get(f"{API}/todos", params={"due_soon": "true", "today": datetime.now(UTC).date().isoformat()}, headers=other)
@@ -178,7 +179,7 @@ async def test_acting_admin_reads_shared_but_cannot_write(env):
     admin = _acting(w.org)
     assert (await client.get(f"{API}/todos", params={"folder_id": fam}, headers=admin)).status_code == 200
     r = await client.post(f"{API}/todos", json={"title": "x", "folder_id": fam}, headers=admin)
-    assert r.status_code == 403 and r.json()["detail"] == "to-dos can't be changed while acting as an organization"
+    assert r.status_code == 403 and r.json()["detail"] == "Support access is read-only"
 
 
 # ---- folders and the default -------------------------------------------------------------------
