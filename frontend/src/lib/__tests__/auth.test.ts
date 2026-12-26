@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { decodeJwtPayload, listMyOrgs, refreshAccessToken, revokeAndSignOut, switchOrg, tokenStore } from '../auth'
+import { authorizeParams, decodeJwtPayload, handleCallback, listMyOrgs, refreshAccessToken, revokeAndSignOut, switchOrg, tokenStore } from '../auth'
 import { orgKey, useSession } from '../store'
 import { api } from '../api'
 
@@ -186,5 +186,30 @@ describe('switchOrg ordering and robustness', () => {
     vi.stubGlobal('fetch', fetchMock)
     await listMyOrgs()
     expect(fetchMock.mock.calls[0][0]).toBe(`${ISSUER}/auth/my-orgs?client_id=client_test`)
+  })
+})
+
+describe('signing in again after signing out', () => {
+  const ok = () => vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 200 })))
+
+  it('a normal sign-in does not ask for the password again', () => {
+    expect(authorizeParams({}, 's', 'c').get('prompt')).toBeNull()
+  })
+
+  it('after signing out, the next sign-in asks for the password, not the remembered session', async () => {
+    tokenStore.setRefreshToken('refresh-1')
+    ok()
+    await revokeAndSignOut()
+    expect(authorizeParams({}, 's', 'c').get('prompt')).toBe('login')
+  })
+
+  it('once signed in again, later sign-ins go back to normal', async () => {
+    ok()
+    await revokeAndSignOut()
+    sessionStorage.setItem('worthwise-pkce', JSON.stringify({ verifier: 'v', state: 'st' }))
+    const access = makeJwt({ sub: 'u1', org_id: 'o1', permissions: [] })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ access_token: access, refresh_token: 'r2', token_type: 'Bearer', expires_in: 3600 }), { status: 200 })))
+    await handleCallback('code', 'st')
+    expect(authorizeParams({}, 's', 'c').get('prompt')).toBeNull()
   })
 })

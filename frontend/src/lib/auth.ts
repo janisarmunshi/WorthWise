@@ -13,6 +13,19 @@ const REDIRECT_URI = import.meta.env.VITE_OIDC_REDIRECT_URI as string
 
 const PKCE_STORAGE_KEY = 'worthwise-pkce'
 const REFRESH_TOKEN_STORAGE_KEY = 'worthwise-refresh-token'
+// Set on sign-out. authYantra remembers its own session in this browser, so without this the next
+// sign-in would go straight through without the password.
+const SIGNED_OUT_KEY = 'countpanda-signed-out'
+
+function signedOutMark(): boolean {
+  try { return localStorage.getItem(SIGNED_OUT_KEY) === '1' } catch { return false }
+}
+function setSignedOutMark(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(SIGNED_OUT_KEY, '1')
+    else localStorage.removeItem(SIGNED_OUT_KEY)
+  } catch { /* storage blocked: sign-in still works, it just may not ask for the password */ }
+}
 
 export interface Claims {
   sub: string
@@ -92,12 +105,10 @@ function applyTokens(tokens: TokenResponse): void {
   )
 }
 
-export async function startLogin(opts: { signup?: boolean; reauth?: boolean; returnTo?: string } = {}): Promise<void> {
-  const verifier = generateCodeVerifier()
-  const challenge = await generateCodeChallenge(verifier)
-  const state = randomState()
-  sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify({ verifier, state }))
+type LoginOptions = { signup?: boolean; reauth?: boolean; returnTo?: string }
 
+/** The /oauth/authorize query. After a sign-out it asks authYantra for the password again. */
+export function authorizeParams(opts: LoginOptions, state: string, challenge: string): URLSearchParams {
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: CLIENT_ID,
@@ -109,8 +120,18 @@ export async function startLogin(opts: { signup?: boolean; reauth?: boolean; ret
   })
   // authYantra opens its Register tab first for "Create free account"
   if (opts.signup) params.set('screen_hint', 'signup')
-  // ask authYantra for the password again (e.g. before showing vault items)
-  if (opts.reauth) params.set('prompt', 'login')
+  // ask authYantra for the password again (before showing vault items, or after signing out)
+  if (opts.reauth || signedOutMark()) params.set('prompt', 'login')
+  return params
+}
+
+export async function startLogin(opts: LoginOptions = {}): Promise<void> {
+  const verifier = generateCodeVerifier()
+  const challenge = await generateCodeChallenge(verifier)
+  const state = randomState()
+  sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify({ verifier, state }))
+
+  const params = authorizeParams(opts, state, challenge)
   // where to come back to after the sign-in round trip (a path inside CountPanda only)
   if (opts.returnTo && /^\/[A-Za-z0-9/_-]*$/.test(opts.returnTo)) {
     try { sessionStorage.setItem('ww-return-to', opts.returnTo) } catch { /* fine */ }
@@ -143,6 +164,7 @@ export async function handleCallback(code: string, state: string): Promise<Claim
   const tokens = (await resp.json()) as TokenResponse
 
   applyTokens(tokens)
+  setSignedOutMark(false)
 
   return tokens.id_token ? decodeIdToken(tokens.id_token) : { sub: 'unknown', email: null, name: null }
 }
@@ -246,5 +268,6 @@ export async function revokeAndSignOut(): Promise<void> {
   } finally {
     tokenStore.clear()
     useSession.getState().signOut()
+    setSignedOutMark(true)
   }
 }
