@@ -1,4 +1,4 @@
-export type GuideId = 'currencies' | 'projects' | 'entries' | 'recurring' | 'import' | 'budgets' | 'loans' | 'reports' | 'investments' | 'sharing' | 'nominee' | 'safety'
+export type GuideId = 'currencies' | 'projects' | 'entries' | 'recurring' | 'import' | 'budgets' | 'plan' | 'loans' | 'reports' | 'investments' | 'sharing' | 'nominee' | 'safety'
 
 export interface Guide {
   id: GuideId
@@ -69,13 +69,26 @@ export const GUIDES: Guide[] = [
   {
     id: 'budgets',
     title: 'Budgets and goals',
-    what: 'Set what you plan to spend, by category or with envelopes, and save towards goals you can watch grow.',
+    what: 'Plan each month by category, for one project or the whole organization, and see what you planned beside what really happened. Save towards goals you can watch grow.',
     steps: [
-      'Create a budget for a month and a project, with a limit for each category.',
-      'Or use envelopes: give every unit of money a job.',
+      'Open Budget and pick a project and a month.',
+      'The app fills in every category from your recurring entries, or from your average of the last three months.',
+      'Change any figure: for this month only, or from this month on. The app\'s original figure stays beside yours.',
+      'Add an overall spending limit if you want a ceiling for the month.',
       'Create a goal, link it to the account holding the savings, and set a target date.',
     ],
-    tip: 'A goal tracks the real balance of its account, so there is nothing extra to update.',
+    tip: 'Each month\'s plan is saved when the month starts, so you can always look back at what you expected.',
+  },
+  {
+    id: 'plan',
+    title: 'Cash flow plan',
+    what: 'See the cash you have now and what your plan says will be left at the end of each coming month, beside what really happened in the months gone by.',
+    steps: [
+      'Fill in your Budget for the month; the Plan screen uses those figures.',
+      'Open Plan to see money in, money out and loan repayments for each month.',
+      'Compare projected and actual for the months that have ended.',
+    ],
+    tip: 'Recurring entries and loan schedules are counted for you, so the plan stays close to what will really happen.',
   },
   {
     id: 'loans',
