@@ -14,12 +14,19 @@ describe('CountPanda brand assets', () => {
     expect(manifest.background_color).toBe('#F4FBF6')
     expect(read('index.html')).toContain('name="theme-color" content="#19B36B"')
   })
-  it('draws the panda mark in ink and bamboo, with nothing of the passbook stamp', () => {
+  it('uses the owner-supplied panda face for the tab icon, with nothing of the old drawn mark or passbook stamp', () => {
     const svg = read('public/favicon.svg')
-    expect(svg).toContain('#1A1A1A')
-    expect(svg).toContain('#19B36B')
+    expect(svg).toContain('#1F2421')
+    expect(svg).toContain('#FF8E86')
+    expect(svg).not.toContain('#19B36B')
     expect(svg).not.toContain('#2B1D16')
     expect(svg).not.toContain('#C9A227')
+  })
+  it('keeps the browser-tab and home-screen icons linked from the page', () => {
+    const html = read('index.html')
+    for (const href of ['/favicon.ico', '/favicon.svg', '/favicon-32x32.png', '/favicon-16x16.png', '/apple-touch-icon.png', '/site.webmanifest']) {
+      expect(html, href).toContain(`href="${href}"`)
+    }
   })
   it('ships every icon the manifest names', () => {
     const manifest = JSON.parse(read('public/site.webmanifest'))

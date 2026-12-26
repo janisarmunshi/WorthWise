@@ -74,7 +74,8 @@ const cards = {
 
 const row = ([a, b], cls = '') => `<div class="row ${cls}"><span>${a}</span><b>${b}</b></div>`
 const fontUrl = (pkg, file) => pathToFileURL(join(root, 'node_modules', '@fontsource-variable', pkg, 'files', file)).href
-const PANDA = '<svg viewBox="0 0 32 32"><circle cx="7" cy="8" r="5" fill="#1A1A1A"/><circle cx="25" cy="8" r="5" fill="#1A1A1A"/><circle cx="16" cy="18" r="12.5" fill="#fff" stroke="#1A1A1A" stroke-width="2"/><ellipse cx="11.2" cy="16.6" rx="3.5" ry="4.4" transform="rotate(-18 11.2 16.6)" fill="#1A1A1A"/><ellipse cx="20.8" cy="16.6" rx="3.5" ry="4.4" transform="rotate(18 20.8 16.6)" fill="#1A1A1A"/><ellipse cx="11.4" cy="16.4" rx="1.3" ry="1.9" fill="none" stroke="#fff" stroke-width="1.1"/><ellipse cx="20.6" cy="16.4" rx="1.3" ry="1.9" fill="none" stroke="#fff" stroke-width="1.1"/><ellipse cx="16" cy="23.4" rx="2.3" ry="1.6" fill="#19B36B"/></svg>'
+const brandUrl = (file) => pathToFileURL(join(root, 'src', 'assets', 'brand', file)).href
+const BRAND = `<img class="mark" src="${brandUrl('mark.png')}" alt=""><img class="word" src="${brandUrl('wordmark.png')}" alt="CountPanda">`
 const html = (c) => `<!doctype html><meta charset="utf-8">
 <style>
 @font-face{font-family:Bricolage;src:url(${fontUrl('bricolage-grotesque', 'bricolage-grotesque-latin-wght-normal.woff2')}) format('woff2');font-weight:200 800}
@@ -83,14 +84,14 @@ const html = (c) => `<!doctype html><meta charset="utf-8">
 @font-face{font-family:Figtree;src:url(${fontUrl('figtree', 'figtree-latin-ext-wght-normal.woff2')}) format('woff2');font-weight:300 900;unicode-range:U+0100-02BA,U+20A0-20C0}
 *{box-sizing:border-box;margin:0}body{position:relative;width:1200px;height:630px;overflow:hidden;background:#F4FBF6;color:#1A1A1A;font-family:Figtree,sans-serif;display:grid;grid-template-columns:590px 470px;gap:40px;padding:0 50px;align-items:center}
 .blob{position:absolute;border-radius:50%}.b1{width:420px;height:420px;right:-120px;top:-140px;background:rgba(255,182,39,.28)}.b2{width:260px;height:260px;left:470px;bottom:-130px;background:rgba(255,107,94,.16)}
-.brand{display:flex;align-items:center;gap:14px;font:800 36px Bricolage,sans-serif;letter-spacing:-.02em}.brand svg{width:56px;height:56px}
+.brand{display:flex;align-items:center;gap:14px}.brand .mark{width:64px;height:64px}.brand .word{height:38px;width:auto}
 h1{font:800 64px/1.04 Bricolage,sans-serif;letter-spacing:-.03em;margin:36px 0 30px;text-wrap:balance}p{font-size:25px;color:#4A5550}
 .book{position:relative;background:#fff;border:3px solid #1A1A1A;border-radius:28px;padding:28px 30px 24px;box-shadow:0 14px 0 -3px #FFB627,0 14px 0 0 #1A1A1A}.book h2{font:800 30px Bricolage,sans-serif;letter-spacing:-.02em;padding-bottom:12px;border-bottom:2px solid #1A1A1A}
 .row{display:flex;justify-content:space-between;gap:16px;font-size:23px;padding:13px 0;border-bottom:1px solid #D5E5DB;white-space:nowrap}.row b{font-weight:600;font-variant-numeric:tabular-nums}
 .total{border:0;font-size:29px;padding:18px 0 0}.total b{font-family:Bricolage,sans-serif;font-weight:800;color:#0E8250}
 </style>
 <span class="blob b1"></span><span class="blob b2"></span>
-<div style="position:relative"><div class="brand">${PANDA}CountPanda</div>
+<div style="position:relative"><div class="brand">${BRAND}</div>
 <h1>${c.headline}</h1><p>countpanda.com</p></div>
 <div class="book"><h2>${c.title}</h2>${c.rows.map((r) => row(r)).join('')}${row(c.total, 'total')}</div>`
 
