@@ -43,7 +43,7 @@ describe('savingsRate', () => {
 
 const budget = (over: Partial<Budget>): Budget => ({
   id: Math.random().toString(), household_id: 'o', project_id: null, name: 'Food', kind: 'expense', currency: 'GHS', period: '2026-12',
-  limit_amount: '1000', notes: null, spent: '400', is_over_budget: false, missing_rates: [], ...over,
+  limit_amount: '1000', notes: null, carry_forward: false, spent: '400', is_over_budget: false, missing_rates: [], ...over,
 })
 
 describe('budgetRing', () => {

@@ -67,7 +67,7 @@ describe('upcoming', () => {
 describe('budgetFlags', () => {
   const b = (over: Partial<Budget>): Budget => ({
     id: 'b', household_id: 'h', project_id: null, name: 'Groceries', kind: 'x', currency: 'INR', period: '2026-12',
-    limit_amount: '1000', notes: null, spent: '500', is_over_budget: false, missing_rates: [], ...over,
+    limit_amount: '1000', notes: null, carry_forward: false, spent: '500', is_over_budget: false, missing_rates: [], ...over,
   })
   it('flags budgets that are over or close, worst first', () => {
     const got = budgetFlags([b({ id: '1', spent: '900' }), b({ id: '2', spent: '1200', is_over_budget: true }), b({ id: '3', spent: '100' })], '2026-12')
