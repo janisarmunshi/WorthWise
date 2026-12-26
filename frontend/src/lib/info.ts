@@ -27,7 +27,7 @@ const ENTRIES = {
     title: 'Projected',
     what: 'What you expect to earn or spend in this category this month.',
     how: [
-      'The app fills it in; click it to change it.',
+      'The app fills it in; use the Change button beside it to set your own figure.',
       'When you have changed it, the figure the app first saved shows underneath as "originally".',
     ],
     example: 'Fuel shows GHS 900, originally GHS 750: you raised it after prices went up.',

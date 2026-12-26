@@ -17,6 +17,11 @@ describe('website copy matches the monthly plan as built', () => {
   it('has a cash flow guide', () => {
     expect(GUIDES.some((g) => g.id === 'plan')).toBe(true)
   })
+  it('compares projected and actual where the screen shows both: this month', () => {
+    const steps = GUIDES.find((g) => g.id === 'plan')!.steps.join(' ')
+    expect(steps).toContain('this month')
+    expect(steps).not.toContain('months that have ended')
+  })
   it('names the monthly budget plan and the cash flow as working features', () => {
     const plan = FEATURES.find((f) => f.id === 'budgets')!
     expect(plan.title).toBe('Monthly budget plan')

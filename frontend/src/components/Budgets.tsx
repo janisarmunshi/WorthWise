@@ -272,7 +272,7 @@ function SpendingLimit({ projectId, period, currency, canEdit, limit, planned, n
   const invalidate = useInvalidatePlans()
   const done = () => { setEditing(false); invalidate() }
   const create = useMutation({
-    mutationFn: () => wwApi.createBudget({ project_id: projectId, name, kind: projectId ? 'project' : 'household', period, limit_amount: Number(value), notes: null }),
+    mutationFn: () => wwApi.createBudget({ project_id: projectId, name, kind: projectId ? 'project' : 'household', period, limit_amount: Number(value), notes: null, carry_forward: true }),
     onSuccess: done,
   })
   const update = useMutation({ mutationFn: (body: { limit_amount?: number; carry_forward?: boolean }) => wwApi.updateBudget(limit!.budget_id, body), onSuccess: done })

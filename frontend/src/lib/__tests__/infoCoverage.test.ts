@@ -22,4 +22,9 @@ describe('info coverage', () => {
   it('gives every entry what it is, how to use it and an example', () => {
     expect(Object.entries(INFO).filter(([, e]) => !e.title || !e.what || e.how.length === 0 || e.how.some((h) => !h) || !e.example).map(([k]) => k)).toEqual([])
   })
+  it('tells people to use the Change button for a projected figure', () => {
+    const how = INFO['budget.projected'].how.join(' ')
+    expect(how).toContain('Change')
+    expect(how).not.toContain('click it')
+  })
 })

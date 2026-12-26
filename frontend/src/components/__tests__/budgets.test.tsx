@@ -121,4 +121,14 @@ describe('Budget screen', () => {
     expect(host.textContent).toContain('Rent')
     expect(byText('Change Rent')).toBeUndefined()
   })
+
+  it('makes a new spending limit carry forward to the next months', async () => {
+    api.createBudget.mockResolvedValue({})
+    await mount()
+    act(() => { byText('Set a spending limit')!.click() })
+    type(host.querySelector('input[aria-label="Spending limit amount"]') as HTMLInputElement, '7000')
+    act(() => { byText('Save')!.click() })
+    await flush()
+    expect(api.createBudget).toHaveBeenCalledWith(expect.objectContaining({ project_id: 'p1', limit_amount: 7000, carry_forward: true }))
+  })
 })

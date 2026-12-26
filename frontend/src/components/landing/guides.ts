@@ -86,7 +86,7 @@ export const GUIDES: Guide[] = [
     steps: [
       'Fill in your Budget for the month; the Plan screen uses those figures.',
       'Open Plan to see money in, money out and loan repayments for each month.',
-      'Compare projected and actual for the months that have ended.',
+      'Compare projected and actual for this month as your entries come in; months gone by show what really happened.',
     ],
     tip: 'Recurring entries and loan schedules are counted for you, so the plan stays close to what will really happen.',
   },
