@@ -92,6 +92,8 @@ class Settings(BaseSettings):
     whatsapp_token: str = ""
     whatsapp_phone_number_id: str = ""
     whatsapp_template: str = ""
+    # one approved Meta template per notification kind, e.g. {"todo_due": "todo_due_v1"} (WW_WHATSAPP_TEMPLATES, JSON)
+    whatsapp_templates: dict[str, str] = {}
 
     # --- Encryption ---
     master_key: str = ""  # base64-encoded 32-byte KEK; required outside tests

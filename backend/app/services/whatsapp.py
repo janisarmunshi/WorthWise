@@ -15,8 +15,8 @@ def template_param(value: str | None) -> str:
     return " ".join((value or "").split()) or "-"
 
 
-async def send_template(to_e164: str, params: list[str]) -> None:
-    """Send the configured template to an E.164 number; raises on a non-2xx answer.
+async def send_template(to_e164: str, params: list[str], template: str | None = None) -> None:
+    """Send a template (the one given, else the configured one) to an E.164 number; raises on a non-2xx answer.
 
     The token only goes in the Authorization header. httpx's error text carries the URL and status, never headers."""
     params = [template_param(p) for p in params]
@@ -25,7 +25,7 @@ async def send_template(to_e164: str, params: list[str]) -> None:
         "to": to_e164.lstrip("+"),
         "type": "template",
         "template": {
-            "name": settings.whatsapp_template,
+            "name": template or settings.whatsapp_template,
             "language": {"code": "en"},
             "components": [{"type": "body", "parameters": [{"type": "text", "text": p} for p in params]}],
         },
