@@ -269,6 +269,12 @@ _DATE_FORMATS = (
 _AMOUNT_TOKEN = re.compile(rf"^(?:{_AMOUNT})$")
 _SIDE = {"CR", "DR"}
 _HAS_LETTER = re.compile(r"[A-Za-z]")
+# a statement's own summary lines (they can carry a date and a total), never purchases
+_SUMMARY = re.compile(
+    r"^(?:previous|opening|closing|last|outstanding)\s+balance\b|^(?:total|minimum)\s+(?:amount\s+)?due\b"
+    r"|^(?:available\s+)?credit\s+limit\b|^available\s+limit\b",
+    re.IGNORECASE,
+)
 
 
 def _own_part(rest: str) -> str:
@@ -329,7 +335,8 @@ def parse_lines(lines: list[str]) -> tuple[list[ImportRow], list[str]]:
         while words and _NUMBER.match(words[-1]):
             words.pop()  # reward points, an international amount
         description = " ".join(words)
-        if not _HAS_LETTER.search(description) or _START.match(description + " x") or _date(description):
+        if (not _HAS_LETTER.search(description) or _START.match(description + " x") or _date(description)
+                or _SUMMARY.match(description)):
             unread.append(line)  # dates and totals (a summary row), not a purchase
             continue
         try:

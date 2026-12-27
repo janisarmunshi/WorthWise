@@ -57,7 +57,7 @@ function Privacy() {
       <h2>Who else can see it</h2>
       <ul>
         <li><strong>People you share with.</strong> Members of your organisation see what their role and project access allow, and nominees see what you chose, read only. Private amounts are hidden from anyone you have not allowed to see them.</li>
-        <li><strong>The CountPanda administrator.</strong> To fix a problem, the administrator can open an organisation&apos;s books read-only: they can&apos;t change anything or download a copy of the books or an account ledger. Each opening is recorded in the log.</li>
+        <li><strong>The CountPanda administrator.</strong> To fix a problem, the administrator can open an organisation&apos;s books read-only: they can&apos;t change anything, export the organisation&apos;s data or download an account&apos;s ledger. They can open its reports and attached receipts. Each opening is recorded in the log.</li>
         <li><strong>Our mail server.</strong> Emails go out through our own mail server, mail.marketyantra.com.</li>
         <li><strong>Rate and price services.</strong> To show exchange rates and fund or coin prices, the server asks public services (open.er-api.com, AMFI and CoinGecko) for codes such as a currency or fund code. Nothing about you is sent.</li>
         <li><strong>Our hosting provider</strong> runs the server your data is stored on.</li>

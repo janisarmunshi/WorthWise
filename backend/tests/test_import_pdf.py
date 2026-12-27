@@ -239,3 +239,20 @@ def test_a_minus_or_bracketed_amount_is_a_credit(line):
 def test_a_bracketed_credit_beside_a_side_box_keeps_its_own_amount():
     rows, _ = parse_lines(["03/11/2026 REFUND SHOP (450.00) Total Amount Due 9,999.00"])
     assert [(r.payee_name, r.amount) for r in rows] == [("REFUND SHOP", Decimal("-450.00"))]
+
+
+@pytest.mark.parametrize("line", [
+    "03/11/2026 Previous balance (1,234.00)",
+    "03/11/2026 Opening Balance 1,234.00",
+    "03/11/2026 CLOSING BALANCE 1,234.00 CR",
+    "03/11/2026 Total Amount Due -1,234.00",
+    "03/11/2026 Minimum Amount Due 99.00",
+])
+def test_a_dated_summary_line_is_not_a_transaction(line):
+    rows, unread = parse_lines([line])
+    assert rows == [] and unread == [line]
+
+
+def test_a_shop_with_balance_in_its_name_is_still_a_transaction():
+    rows, _ = parse_lines(["03/11/2026 BALANCE FITNESS STUDIO 999.00"])
+    assert [(r.payee_name, r.amount) for r in rows] == [("BALANCE FITNESS STUDIO", Decimal("999.00"))]

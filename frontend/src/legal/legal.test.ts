@@ -43,9 +43,11 @@ describe('privacy notice and terms', () => {
 
   it('the privacy notice says the administrator can only read the books, as support access works today', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
-    for (const must of ['read-only', "can't change anything", 'download a copy of the books or an account ledger']) {
+    for (const must of ['read-only', "can't change anything", "export the organisation's data or download an account's ledger"]) {
       expect(privacy).toContain(must)
     }
+    // report files and attached receipts can still be opened by the administrator: claim no more than that
+    expect(privacy).not.toContain('download a copy of the books')
   })
 
   it('the privacy notice says how long the nightly backup copies are kept', () => {
