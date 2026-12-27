@@ -143,3 +143,11 @@ class AccountRead(ORMModel):
     is_cash: bool = False
     is_heading: bool = False
     details: AccountDetails | None = None
+    # a card's saved statement password: only whether one is saved, never the value
+    has_statement_password: bool = False
+
+
+class StatementPasswordIn(BaseModel):
+    """A card statement's password, to be saved encrypted (write-only: never returned)."""
+
+    password: str = Field(min_length=1, max_length=200)

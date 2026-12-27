@@ -18,6 +18,7 @@ from sqlalchemy import (
     Index,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     false,
     text,
@@ -57,6 +58,13 @@ class Account(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     subtype: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # bank, card and wallet details (see ``app.schemas.account.AccountDetails``); never a full number
     details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # a card's statement password, sealed with the household key ("enc1:..."); never sent to a browser
+    statement_password_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def has_statement_password(self) -> bool:
+        return self.statement_password_enc is not None
+
     parent_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("account.id", ondelete="SET NULL"),

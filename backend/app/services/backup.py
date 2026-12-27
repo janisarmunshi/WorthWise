@@ -44,6 +44,11 @@ TABLES = [
 # holding_document and lending_document are left out: a backup file carries no files
 # so a restored entry has no receipt either: these columns are never taken from a (user-editable) file
 NO_FILES = {"transaction": ("attachment_url", "attachment_name", "attachment_type")}
+# never written to a backup file, never taken from one: a card's statement password is sealed with
+# this organisation's own key, which a restored organisation does not have
+NEVER_EXPORTED = {"account": ("statement_password_enc",)}
+NEVER_RESTORED = {**NO_FILES, "account": NEVER_EXPORTED["account"]}
+RESTORE_NOTES = ["Statement passwords saved on cards are not in backups; save them again on each card."]
 # tables without a household_id column, reached through a parent table
 PARENT = {"transaction_line": ("transaction_id", "transaction"), "account_project_visibility": ("account_id", "account")}
 PEOPLE = "app_user"
@@ -88,6 +93,8 @@ async def dump(ctx: RequestContext) -> dict:
             ids[name] = {r["id"] for r in rows}
         if name == LINES:
             rows = [_line_in_clear(ctx, r) for r in rows]
+        if name in NEVER_EXPORTED:
+            rows = [{k: v for k, v in r.items() if k not in NEVER_EXPORTED[name]} for r in rows]
         tables[name] = [{k: _plain(v) for k, v in r.items()} for r in rows]
     return {
         "format": FORMAT,
@@ -304,7 +311,7 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 new.pop("hidden_enc", None)  # never taken from a file: sealed again below
                 new = _restored_line(ctx, new, row)
             if not skip:
-                for col in NO_FILES.get(name, ()):
+                for col in NEVER_RESTORED.get(name, ()):
                     new[col] = None
                 rows_out.append(new)
         if rows_out:

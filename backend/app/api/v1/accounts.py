@@ -23,7 +23,8 @@ from app.models.currency import Currency
 from app.models.enums import AccountType, TransactionStatus
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
-from app.schemas.account import AccountCreate, AccountRead, AccountUpdate, details_json
+from app.schemas.account import AccountCreate, AccountRead, AccountUpdate, StatementPasswordIn, details_json
+from app.services import statement_password
 from app.schemas.ledger import LedgerResponse
 from app.services.account_visibility import hidden_account_ids
 from app.services.account_codes import (
@@ -537,6 +538,40 @@ async def _apply_opening_change(ctx: RequestContext, account: Account, fields: d
     )
     if changed:
         await set_opening_balance(ctx, account, amount, as_of=as_of, project_id=project_id)
+
+
+async def _card_for_password(ctx: RequestContext, account_id: uuid.UUID) -> Account:
+    account = await _get_owned_account(ctx, account_id)
+    if not statement_password.is_card(account):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="a statement password can be saved only on a credit card account",
+        )
+    return account
+
+
+@router.put("/accounts/{account_id}/statement-password", response_model=AccountRead)
+async def save_statement_password(
+    account_id: uuid.UUID,
+    payload: StatementPasswordIn,
+    ctx: RequestContext = Depends(require_permission("account.manage")),
+) -> AccountRead:
+    """Save (or replace) the password that opens this card's PDF statements. It is never shown again."""
+    account = await _card_for_password(ctx, account_id)
+    await statement_password.save(ctx, account, payload.password)
+    await ctx.db.flush()
+    return await _read_account(ctx, account)
+
+
+@router.delete("/accounts/{account_id}/statement-password", response_model=AccountRead)
+async def remove_statement_password(
+    account_id: uuid.UUID,
+    ctx: RequestContext = Depends(require_permission("account.manage")),
+) -> AccountRead:
+    account = await _card_for_password(ctx, account_id)
+    statement_password.remove(ctx, account)
+    await ctx.db.flush()
+    return await _read_account(ctx, account)
 
 
 @router.patch("/accounts/{account_id}", response_model=AccountRead)

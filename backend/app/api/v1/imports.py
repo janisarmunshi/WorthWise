@@ -50,7 +50,7 @@ from app.services.headings import (
 )
 from app.services.hidden_amounts import full_lines, open_hidden, session_key
 from app.services.import_csv import ImportError_, ImportRow, parse_csv
-from app.services import import_pdf
+from app.services import import_pdf, statement_password
 from app.services.import_statements import detect_format, parse_ofx, parse_qif
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
@@ -79,13 +79,7 @@ def _suggested_category(payee_name: str, rules: list[Rule]) -> uuid.UUID | None:
     return apply_rules(draft, rules).get("category_account_id")
 
 
-def _is_card(account: Account) -> bool:
-    """A credit card account: a liability marked as a card in its details."""
-    details = account.details or {}
-    return account.normal_balance is NormalBalance.credit and details.get("kind") == "card"
-
-
-async def _read_pdf(content: bytes, password: str | None) -> import_pdf.PdfStatement:
+async def _read_pdf(content: bytes, password: str | None, *, saved_used: bool = False) -> import_pdf.PdfStatement:
     """Read a statement in a worker thread, with a time limit so a hostile file cannot hold the server."""
     try:
         return await asyncio.wait_for(
@@ -97,8 +91,15 @@ async def _read_pdf(content: bytes, password: str | None) -> import_pdf.PdfState
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": "password_needed",
-                "wrong": exc.wrong,
-                "message": "That password did not open the statement" if exc.wrong else "This statement is locked; enter its password",
+                # a typed password that did not open it; a saved one that did not is told apart
+                "wrong": exc.wrong and not saved_used,
+                "saved_wrong": exc.wrong and saved_used,
+                "message": (
+                    "The password saved on this card did not open the statement; enter its password"
+                    if saved_used
+                    else "That password did not open the statement" if exc.wrong
+                    else "This statement is locked; enter its password"
+                ),
             },
         ) from None
     except TimeoutError as exc:
@@ -212,6 +213,8 @@ async def preview_import(
     qif_date_order: str = Form(default="dmy", pattern="^(dmy|mdy|ymd)$"),
     # a locked PDF statement's password: opens this one file and is not kept
     password: str | None = Form(default=None, max_length=200),
+    # keep the typed password on the card (account managers only; only once it opened the file)
+    save_password: bool = Form(default=False),
     file: UploadFile = File(...),
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> ImportPreviewResponse:
@@ -235,13 +238,22 @@ async def preview_import(
     unread_lines: list[str] = []
     try:
         if kind == "pdf":
-            if not _is_card(source):
+            if not statement_password.is_card(source):
                 raise ImportError_(
                     "PDF statements are read only for credit card accounts; for a bank account, "
                     "download the statement as CSV, OFX or QIF"
                 )
-            statement = await _read_pdf(content, password)
+            if save_password and not ctx.has_permission("account.manage"):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="only people who manage accounts can save a statement password",
+                )
+            typed = password or None
+            saved = None if typed else await statement_password.opened(ctx, source)
+            statement = await _read_pdf(content, typed or saved, saved_used=saved is not None)
             parsed_rows, unread_lines = statement.rows, statement.unread
+            if typed and save_password:
+                await statement_password.save(ctx, source, typed)
         elif kind == "ofx":
             parsed_rows = parse_ofx(content)
         elif kind == "qif":
