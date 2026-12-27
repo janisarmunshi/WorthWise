@@ -20,6 +20,7 @@ dependencies = [
     "openpyxl>=3.1",
     "python-multipart>=0.0.12",
     "pdfminer.six>=20260107",
+    "fonttools>=4.60",  # reads digits a statement draws with a disguised font (app/services/pdf_glyphs.py)
 ]
 
 [project.optional-dependencies]

@@ -12,6 +12,7 @@ colorama==0.4.6
 cryptography==49.0.0
 ecdsa==0.19.2
 execnet==2.1.2
+fonttools==4.69.1
 fastapi==0.138.2
 greenlet==3.5.3
 h11==0.16.0

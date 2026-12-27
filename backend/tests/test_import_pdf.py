@@ -101,3 +101,114 @@ def test_the_line_rule(line, want):
 def test_a_dated_line_with_a_bad_date_is_unread():
     rows, unread = parse_lines(["31/02/2026 NOT A DAY 10.00", "Statement date 15/11/2026"])
     assert rows == [] and unread == ["31/02/2026 NOT A DAY 10.00"]
+
+
+# --- hostile files and harder layouts (final review) ----------------------------------------------
+
+def _bomb(expanded_mb: int) -> bytes:
+    """A small PDF whose one page's content expands to ``expanded_mb`` MB when read."""
+    import zlib
+
+    z = zlib.compressobj(9)
+    chunk = b" " * (1024 * 1024)
+    packed = b"".join(z.compress(chunk) for _ in range(expanded_mb)) + z.flush()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(packed) + packed + b"\nendstream",
+    ]
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
+def test_a_file_that_expands_hugely_is_refused_without_using_the_memory():
+    import time
+
+    bomb = _bomb(600)
+    assert len(bomb) < 2 * 1024 * 1024
+    started = time.monotonic()
+    with pytest.raises(ImportError_, match="too large"):
+        read_statement(bomb)
+    assert time.monotonic() - started < 10
+
+
+def test_any_reader_failure_is_a_plain_refusal(monkeypatch):
+    def broken(*_a, **_k):
+        raise AssertionError("pdfminer internal")
+
+    monkeypatch.setattr(import_pdf.PDFPage, "create_pages", broken)
+    with pytest.raises(ImportError_, match="could not be read as a PDF"):
+        read_statement(_bytes("statement.pdf"))
+
+
+@pytest.mark.parametrize("line, day", [
+    ("05-Dec-2026 COFFEE HOUSE 120.00", date(2026, 12, 5)),
+    ("05-Dec-26 COFFEE HOUSE 120.00", date(2026, 12, 5)),
+    ("05 Dec 26 COFFEE HOUSE 120.00", date(2026, 12, 5)),
+    ("Dec 05, 2026 COFFEE HOUSE 120.00", date(2026, 12, 5)),
+])
+def test_more_date_styles(line, day):
+    rows, unread = parse_lines([line])
+    assert unread == [] and [(r.date, r.payee_name) for r in rows] == [(day, "COFFEE HOUSE")]
+
+
+def test_a_summary_line_of_dates_and_a_total_is_not_a_charge():
+    rows, unread = parse_lines(["05/12/2026 25/12/2026 45,320.00", "05/12/2026 9876543 12 45,320.00"])
+    assert rows == [] and len(unread) == 2
+
+
+def test_a_side_box_on_the_same_line_does_not_take_over_the_amount():
+    rows, _ = parse_lines(["05/12/2026 SWIGGY 450.00  Total Amount Due 45,320.00",
+                           "06/12/2026 REFUND SHOP 75.00 CR  Minimum Amount Due 2,266.00"])
+    assert [(r.payee_name, r.amount) for r in rows] == [("SWIGGY", Decimal("450.00")), ("REFUND SHOP", Decimal("-75.00"))]
+
+
+def test_text_printed_twice_in_the_same_spot_is_read_once():
+    """Some banks print each value twice on top of itself, one copy in a font whose digits read as letters."""
+    pieces = [  # (y, x0, x1, text): made-up values in the shape of a real statement row
+        (430.2, 207.8, 240.0, "20/11/2026"), (430.2, 207.8, 240.0, "20/11/2026"),
+        (430.2, 250.0, 290.0, "12345678901"), (430.2, 250.1, 290.1, "12345678901"),
+        (430.2, 300.0, 400.0, "COFFEE HOUSE PUNE IN"), (430.2, 300.0, 400.0, "COFFEE HOUSE PUNE IN"),
+        (430.2, 450.0, 455.0, "10"), (430.2, 450.0, 455.0, "10"),
+        (430.2, 534.6, 560.0, "1250.00"), (430.2, 533.4, 560.0, "b,cfa.aa"),
+    ]
+    assert import_pdf._join_line(pieces) == "20/11/2026  12345678901  COFFEE HOUSE PUNE IN  10  1250.00"
+    rows, unread = parse_lines([import_pdf._join_line(pieces)])
+    assert unread == [] and [(r.payee_name, r.amount, r.external_id) for r in rows] == [
+        ("COFFEE HOUSE PUNE IN", Decimal("1250.00"), "12345678901")]
+
+
+def test_side_by_side_pieces_are_all_kept():
+    pieces = [(10.0, 0.0, 40.0, "05/12/2026"), (10.0, 45.0, 90.0, "SHOP"), (10.0, 95.0, 120.0, "450.00")]
+    assert import_pdf._join_line(pieces) == "05/12/2026  SHOP  450.00"
+
+
+def test_a_side_panel_to_the_left_of_a_row_does_not_hide_it():
+    rows, unread = parse_lines([
+        "9%  21/11/2026  12345678901  COFFEE HOUSE PUNE IN  12  450.00",
+        "Grocery-63%  Fuel-9%  26/11/2026  12345678902  FUEL SURCHARGE  0  2.03 CR",
+        "Pay by  05/01/2027  1,630.00",  # a notice with a date in it: not a purchase, and not listed
+    ])
+    assert [(r.date, r.payee_name, r.amount) for r in rows] == [
+        (date(2026, 11, 21), "COFFEE HOUSE PUNE IN", Decimal("450.00")),
+        (date(2026, 11, 26), "FUEL SURCHARGE", Decimal("-2.03")),
+    ]
+    assert unread == []
+
+
+def test_amounts_in_a_disguised_font_are_read_from_their_shapes_and_the_hidden_decoy_is_ignored():
+    st = read_statement(_bytes("disguised.pdf"))
+    assert [(r.date, r.payee_name, r.amount, r.external_id) for r in st.rows] == [
+        (date(2026, 12, 5), "COFFEE HOUSE PUNE IN", Decimal("1240.00"), "12345678901"),
+        (date(2026, 12, 6), "REFUND SHOP", Decimal("-60.50"), "12345678902"),
+    ]
+    assert st.unread == []

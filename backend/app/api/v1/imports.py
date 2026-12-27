@@ -9,7 +9,6 @@ a real bank statement line works (a positive amount is money in, negative is mon
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from collections import Counter
 from decimal import Decimal
@@ -17,7 +16,6 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
 
-from app.services import rate_limit
 from app.api.deps import RequestContext, require_permission
 from app.models.account import Account
 from app.models.enums import (
@@ -37,6 +35,7 @@ from app.schemas.import_transactions import (
     ImportPreviewResponse,
     ImportPreviewRow,
 )
+from app.services import import_pdf, rate_limit, statement_password
 from app.services.account_visibility import assert_visible_accounts, hidden_account_ids
 from app.services.balances import view_conditions
 from app.services.currencies import assert_known_currency
@@ -50,7 +49,6 @@ from app.services.headings import (
 )
 from app.services.hidden_amounts import full_lines, open_hidden, session_key
 from app.services.import_csv import ImportError_, ImportRow, parse_csv
-from app.services import import_pdf, statement_password
 from app.services.import_statements import detect_format, parse_ofx, parse_qif
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
@@ -80,12 +78,9 @@ def _suggested_category(payee_name: str, rules: list[Rule]) -> uuid.UUID | None:
 
 
 async def _read_pdf(content: bytes, password: str | None, *, saved_used: bool = False) -> import_pdf.PdfStatement:
-    """Read a statement in a worker thread, with a time limit so a hostile file cannot hold the server."""
+    """Read a statement in a separate process, killed at the time limit, so a hostile file cannot hold the server."""
     try:
-        return await asyncio.wait_for(
-            asyncio.to_thread(import_pdf.read_statement, content, password),
-            timeout=import_pdf.TIME_LIMIT_SECONDS,
-        )
+        return await import_pdf.read_statement_isolated(content, password)
     except import_pdf.PasswordNeeded as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -102,8 +97,6 @@ async def _read_pdf(content: bytes, password: str | None, *, saved_used: bool = 
                 ),
             },
         ) from None
-    except TimeoutError as exc:
-        raise ImportError_("this PDF took too long to read; download the statement again from the bank's website") from exc
 
 
 def _source_direction(source: Account, amount: Decimal) -> EntryDirection:
