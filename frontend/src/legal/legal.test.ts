@@ -62,3 +62,22 @@ describe('in the app', () => {
     expect(html).toContain('href="/privacy/"')
   })
 })
+
+describe('the maker is named MarketYantra', () => {
+  const sources = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}', '!/src/**/__tests__/**'], {
+    query: '?raw', import: 'default', eager: true,
+  }) as Record<string, string>
+
+  it('no page or data says MarketMantra', () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(50)
+    const left = Object.entries(sources).filter(([, src]) => /MarketMantra/.test(src)).map(([file]) => file)
+    expect(left).toEqual([])
+  })
+
+  it('the privacy notice and terms name only the operator', () => {
+    for (const p of LEGAL_PAGES) {
+      const words = text(renderToStaticMarkup(createElement(p.Page)))
+      expect(words).not.toMatch(/under the \w+ name/)
+    }
+  })
+})

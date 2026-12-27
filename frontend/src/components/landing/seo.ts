@@ -14,7 +14,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 const structuredData = () => ({
   '@context': 'https://schema.org',
   '@graph': [
-    { '@type': 'Organization', '@id': `${SITE}/#maker`, name: 'MarketMantra', brand: { '@type': 'Brand', name: 'CountPanda' } },
+    { '@type': 'Organization', '@id': `${SITE}/#maker`, name: 'MarketYantra', brand: { '@type': 'Brand', name: 'CountPanda' } },
     { '@type': 'WebSite', '@id': `${SITE}/#site`, name: 'CountPanda', url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': `${SITE}/#maker` } },
     {
       '@type': 'WebApplication', name: 'CountPanda', url: `${SITE}/`, description: AUDIENCES.home.description,
@@ -59,7 +59,7 @@ export function headTags(a: Audience): string {
 
 export function articleHead(a: Article): string {
   const url = SITE + articleHref(a.slug)
-  const maker = { '@type': 'Organization', name: 'MarketMantra', url: `${SITE}/` }
+  const maker = { '@type': 'Organization', name: 'MarketYantra', url: `${SITE}/` }
   return [
     ...basicTags({ ...a, url, image: a.slug, type: 'article' }),
     `<meta property="article:published_time" content="${a.published}" />`,

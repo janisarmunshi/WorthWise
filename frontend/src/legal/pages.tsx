@@ -35,13 +35,13 @@ function Privacy() {
   return (
     <Legal heading="Privacy notice">
       <p>
-        CountPanda is run by {OPERATOR} (Gujarat, India), a registered MSME, under the MarketMantra name. This notice
+        CountPanda is run by {OPERATOR} (Gujarat, India), a registered MSME. This notice
         says what we keep about you, why, who else can see it, and how to have it removed. Questions and requests: {mail}.
       </p>
 
       <h2>What we keep</h2>
       <ul>
-        <li><strong>Your sign-in details.</strong> You sign in through authYantra, MarketMantra&apos;s own sign-in service. It keeps your email address, name, username and password (stored only as a one-way hash that nobody can read), your two-step sign-in settings (encrypted), and a record of your sign-ins with the IP address and browser used.</li>
+        <li><strong>Your sign-in details.</strong> You sign in through authYantra, MarketYantra&apos;s own sign-in service. It keeps your email address, name, username and password (stored only as a one-way hash that nobody can read), your two-step sign-in settings (encrypted), and a record of your sign-ins with the IP address and browser used.</li>
         <li><strong>Your profile in CountPanda.</strong> Your email address, name, picture and phone number if your sign-in shares them, your currency, language and time zone settings, when you last visited, and how you found us (a referral code or the page you signed up from).</li>
         <li><strong>What you enter.</strong> Entries, accounts, budgets, plans, to-dos and payees; bank and card details, which are the bank name and the last 4 digits only (we never keep a full account or card number); files you attach, up to 10 MB each; vault items; the lines you import from a bank or card statement (the statement file itself is not kept); a credit card&apos;s statement password, if you choose to save it; the name, phone and email of people you record lending to; the email addresses of members you invite and of nominees you choose.</li>
       </ul>
@@ -113,8 +113,8 @@ function Terms() {
   return (
     <Legal heading="Terms of service">
       <p>
-        These terms are an agreement between you and {OPERATOR} (Gujarat, India), a registered MSME that runs CountPanda
-        under the MarketMantra name. By creating an account or using CountPanda you agree to them and to the{' '}
+        These terms are an agreement between you and {OPERATOR} (Gujarat, India), a registered MSME that runs CountPanda.
+        By creating an account or using CountPanda you agree to them and to the{' '}
         <a href={`${PRIVACY_PATH}/`}>Privacy notice</a>.
       </p>
 

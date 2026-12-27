@@ -188,8 +188,8 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
               ))}
               <a href="/articles/" className="landing-focus-light rounded text-[#F4FBF6] hover:underline">Articles</a>
             </p>
-            <p>CountPanda is a MarketMantra product.</p>
-            <p>Sign-in and access control are provided by authYantra, MarketMantra&apos;s identity and access management service.</p>
+            <p>CountPanda is a MarketYantra product.</p>
+            <p>Sign-in and access control are provided by authYantra, MarketYantra&apos;s identity and access management service.</p>
             <LegalLinks />
           </div>
           <button onClick={() => void startLogin()} className="landing-focus-light rounded px-1 text-[#F4FBF6] hover:underline">Sign in</button>
