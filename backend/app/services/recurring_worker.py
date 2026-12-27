@@ -169,4 +169,14 @@ async def run_forever() -> None:
             raise
         except Exception:  # noqa: BLE001
             log.exception("borrower reminders pass failed")
+        try:
+            from app.services.notifications import run_notifications
+
+            delivered = await run_notifications()
+            if delivered:
+                log.info("notifications sent: %s", delivered)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("notifications pass failed")
         await asyncio.sleep(settings.recurring_interval_seconds)
