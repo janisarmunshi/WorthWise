@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { wwApi, type SignupRow } from '@/lib/api'
+import { AdminLayouts } from '@/components/AdminLayouts'
 
 const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–')
 
@@ -34,6 +35,7 @@ export function Signups() {
         Tag campaign links with a source, for example countpanda.com/?src=instagram-reel1. People who
         arrive without one are counted as direct.
       </p>
+      <AdminLayouts />
     </div>
   )
 }
