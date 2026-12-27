@@ -1027,3 +1027,42 @@ def test_0028_keeps_each_stop_under_its_address_and_downgrades(db_url):
         assert _version(eng) == _head()
     finally:
         eng.dispose()
+
+
+REV_0038 = "0038_statement_layouts"
+
+
+def _ensure_ww_system(db_url: str) -> None:
+    admin = create_engine(make_url(TEST_DB_URL).set(drivername="postgresql+psycopg"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as c:
+        c.execute(text(
+            "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ww_system') "
+            "THEN CREATE ROLE ww_system NOLOGIN BYPASSRLS; END IF; "
+            "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"))
+    admin.dispose()
+
+
+def test_notification_queue_upgrade_and_downgrade(db_url):
+    _ensure_ww_system(db_url)
+    cfg = _cfg()
+    command.upgrade(cfg, "head")
+    eng = create_engine(db_url)
+    try:
+        insp = inspect(eng)
+        assert insp.has_table("notification")
+        with eng.connect() as c:
+            assert c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE relname = 'notification'")).scalar_one()
+            privs = {p: c.execute(text(f"SELECT has_table_privilege('ww_system', 'notification', '{p}')")).scalar_one()
+                     for p in ("SELECT", "INSERT", "UPDATE", "DELETE")}
+        assert privs == {"SELECT": True, "INSERT": False, "UPDATE": False, "DELETE": False}
+        cols = {c["name"] for c in insp.get_columns("app_user")}
+        assert {"whatsapp_number", "whatsapp_opt_in_at", "todo_alert_email", "todo_alert_whatsapp"} <= cols
+        command.downgrade(cfg, REV_0038)
+        insp = inspect(eng)
+        assert not insp.has_table("notification")
+        cols = {c["name"] for c in insp.get_columns("app_user")}
+        assert not {"whatsapp_number", "whatsapp_opt_in_at", "todo_alert_email", "todo_alert_whatsapp"} & cols
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+    finally:
+        eng.dispose()

@@ -60,6 +60,7 @@ HOUSEHOLD_SCOPED_TABLES = [
     "plan_month",
     "plan_line",
     "plan_override",
+    "notification",
 ]
 
 # Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.

@@ -52,3 +52,9 @@ class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     referred_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # WhatsApp notifications: the number (E.164) and when they agreed; both needed before any WhatsApp
+    whatsapp_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    whatsapp_opt_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # to-do alerts the day before a to-do is due, per channel (their own setting across organisations)
+    todo_alert_email: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    todo_alert_whatsapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
