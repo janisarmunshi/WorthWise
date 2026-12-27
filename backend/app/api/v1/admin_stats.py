@@ -12,9 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app.api.deps import get_claims
+from app.api.deps import _check_revocation, get_claims
 from app.core.db import system_session
 from app.core.security import TokenClaims
+from app.models.token_revocation import USER_WIDE_ORG
 
 router = APIRouter(tags=["admin"])
 
@@ -53,9 +54,12 @@ FROM people GROUP BY 1 ORDER BY 1 {order}
 """
 
 
-def require_product_admin(claims: TokenClaims = Depends(get_claims)) -> TokenClaims:
+async def require_product_admin(claims: TokenClaims = Depends(get_claims)) -> TokenClaims:
     if not claims.product_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="platform admins only")
+    # a signed-out or removed admin's token stops working here too, as everywhere else
+    async with system_session() as session:
+        await _check_revocation(session, claims, claims.org_id or USER_WIDE_ORG)
     return claims
 
 

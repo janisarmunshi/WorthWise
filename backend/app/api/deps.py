@@ -17,6 +17,7 @@ Permissions are the token's ``permissions`` claim; the local ``role`` table is n
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
@@ -43,6 +44,8 @@ from app.models.user import AppUser
 from app.services.balances import BalanceView
 from app.services.hidden_amounts import KEY_INFO, attach_key
 from app.services.provisioning import create_household, get_or_create_user
+
+log = logging.getLogger(__name__)
 
 ACT_AS_HEADER = "X-Act-As-Org"
 # support (acting-as through the header) may only read
@@ -82,9 +85,10 @@ def get_claims(token: str = Depends(get_bearer)) -> TokenClaims:
     try:
         return verify_access_token(token)
     except TokenError as exc:
+        log.info("token refused: %s", exc)  # the reason stays in the log, never in the reply
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(exc),
+            detail="Sign in again",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 

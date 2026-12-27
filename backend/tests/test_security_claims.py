@@ -219,5 +219,5 @@ def test_production_refuses_bypass(monkeypatch):
 
     monkeypatch.setattr(settings, "env", "production")
     monkeypatch.setattr(settings, "dev_auth_bypass", True)
-    with pytest.raises(RuntimeError, match="WW_DEV_AUTH_BYPASS must be false in production"):
+    with pytest.raises(RuntimeError, match="WW_DEV_AUTH_BYPASS works only with WW_ENV=development or test"):
         create_app()

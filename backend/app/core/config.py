@@ -17,8 +17,9 @@ class Settings(BaseSettings):
     )
 
     # --- App ---
-    env: str = "development"
-    debug: bool = True
+    # safe unless told otherwise: a server with a missing setting runs as production
+    env: str = "production"
+    debug: bool = False
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
 

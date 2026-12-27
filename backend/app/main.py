@@ -30,17 +30,28 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             task.cancel()
 
 
+# sent with every API response (nginx adds the web pages' own)
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000",
+}
+
+
 def create_app() -> FastAPI:
-    if settings.is_production and settings.dev_auth_bypass:
-        raise RuntimeError("WW_DEV_AUTH_BYPASS must be false in production")
+    if settings.dev_auth_bypass and not settings.dev_auth_enabled:
+        raise RuntimeError("WW_DEV_AUTH_BYPASS works only with WW_ENV=development or test")
+    public_docs = not settings.is_production
 
     app = FastAPI(
         title="CountPanda API",
         version="0.1.0",
         description="Multi-project personal finance management. Identity delegated to authYantra.",
         default_response_class=ORJSONResponse,
-        docs_url="/docs",
-        openapi_url="/openapi.json",
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
         lifespan=lifespan,
     )
 
@@ -51,6 +62,13 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
 
     @app.get("/health", tags=["meta"])
     async def health() -> dict[str, str]:
