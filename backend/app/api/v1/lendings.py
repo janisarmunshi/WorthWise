@@ -23,6 +23,7 @@ from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
 from app.services.lending_reminders import (
+    MANUAL_FOOTER,
     EMAIL,
     is_stopped,
     lender_for,
@@ -363,7 +364,7 @@ async def prepare_reminder(lending_id: uuid.UUID, payload: PreparedIn, ctx: Requ
     if payload.channel == "email" and not ln.contact_email:
         raise _422("add the borrower's email first")
     lender = await lender_for(ctx.db, ln)
-    msg = render(ln.person, owed, ln.currency, ln.due_on, today, lender.name, ln.interest_rate)
+    msg = render(ln.person, owed, ln.currency, ln.due_on, today, lender.name, ln.interest_rate, footer=MANUAL_FOOTER)
     # one clock on both sides: the database's current UTC date against the row's UTC date
     already = (await ctx.db.execute(select(LendingReminder.id).where(
         LendingReminder.lending_id == ln.id, LendingReminder.how == "manual", LendingReminder.channel == payload.channel,
