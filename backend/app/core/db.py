@@ -90,6 +90,19 @@ async def system_session() -> AsyncIterator[AsyncSession]:
             yield session
 
 
+@asynccontextmanager
+async def system_layout_session() -> AsyncIterator[AsyncSession]:
+    """A writable session on the system role, ONLY for the platform admin's statement layout review.
+
+    The role is granted INSERT and UPDATE on ``statement_layout`` and nothing else (see migration
+    0038), so this session can share, decline, edit or withdraw a layout and write nothing more.
+    Callers check the product-admin claim first.
+    """
+    async with SystemSessionFactory() as session:
+        async with session.begin():
+            yield session
+
+
 async def set_rls_context(
     session: AsyncSession,
     *,
