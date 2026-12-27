@@ -8,6 +8,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.statement_layout import OtherLine, SuggestedLayout, Totals
+
 
 class ImportPreviewRow(BaseModel):
     row_number: int
@@ -29,6 +31,13 @@ class ImportPreviewResponse(BaseModel):
     rows: list[ImportPreviewRow]
     # PDF statements: lines that start with a date but could not be read, shown so nothing is lost
     unread_lines: list[str] = Field(default_factory=list)
+    # PDF statements: the lines that carry an amount but are not transactions (the summary box), with
+    # where each word sits, for teaching a layout; never stored
+    other_lines: list[OtherLine] = Field(default_factory=list)
+    # the statement's own totals checked against the rows read, with the card's (or the chosen) layout
+    totals: Totals | None = None
+    # layouts whose labels are all on this statement, when no layout was used (own first, at most 3)
+    suggested_layouts: list[SuggestedLayout] = Field(default_factory=list)
 
 
 class ImportConfirmRow(BaseModel):

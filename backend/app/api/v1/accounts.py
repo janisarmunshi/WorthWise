@@ -24,6 +24,7 @@ from app.models.enums import AccountType, TransactionStatus
 from app.models.project import Project
 from app.models.transaction import Transaction, TransactionLine
 from app.schemas.account import AccountCreate, AccountRead, AccountUpdate, StatementPasswordIn, details_json
+from app.schemas.statement_layout import CardLayoutIn
 from app.services import statement_password
 from app.schemas.ledger import LedgerResponse
 from app.services.account_visibility import hidden_account_ids
@@ -562,6 +563,27 @@ async def save_statement_password(
     """Save (or replace) the password that opens this card's PDF statements. It is never shown again."""
     account = await _card_for_password(ctx, account_id)
     await statement_password.save(ctx, account, payload.password)
+    await ctx.db.flush()
+    return await _read_account(ctx, account)
+
+
+@router.put("/accounts/{account_id}/statement-layout", response_model=AccountRead)
+async def set_statement_layout(
+    account_id: uuid.UUID,
+    payload: CardLayoutIn,
+    ctx: RequestContext = Depends(require_permission("account.manage")),
+) -> AccountRead:
+    """Choose the layout this card's PDF statements are checked with (own or shared), or none."""
+    from app.api.v1.statement_layouts import find_usable
+
+    account = await _get_owned_account(ctx, account_id)
+    if not statement_password.is_card(account):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="a statement layout is set only on a credit card account"
+        )
+    if payload.layout_id is not None and await find_usable(ctx, payload.layout_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="layout not found")
+    account.statement_layout_id = payload.layout_id
     await ctx.db.flush()
     return await _read_account(ctx, account)
 

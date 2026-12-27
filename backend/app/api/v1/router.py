@@ -19,6 +19,7 @@ from app.api.v1 import (
     lendings,
     households,
     imports,
+    statement_layouts,
     instruments,
     loans,
     me,
@@ -48,6 +49,7 @@ api_router.include_router(plans.router)
 api_router.include_router(vaults.router)
 api_router.include_router(transactions.router)
 api_router.include_router(imports.router)
+api_router.include_router(statement_layouts.router)
 api_router.include_router(payees.router)
 api_router.include_router(rules.router)
 api_router.include_router(templates.router)

@@ -145,6 +145,8 @@ class AccountRead(ORMModel):
     details: AccountDetails | None = None
     # a card's saved statement password: only whether one is saved, never the value
     has_statement_password: bool = False
+    # the card's statement layout (own or shared); not in the layouts list means it was withdrawn
+    statement_layout_id: uuid.UUID | None = None
 
 
 class StatementPasswordIn(BaseModel):

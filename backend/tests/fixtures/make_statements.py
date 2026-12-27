@@ -69,6 +69,25 @@ def statement(password: str | None = None) -> FPDF:
     return pdf
 
 
+def with_summary() -> bytes:
+    """The same rows with a summary box whose figures agree with them (headings over values)."""
+    pdf = FPDF()
+    pdf.set_font("Helvetica", size=9)
+    pdf.add_page()
+    pdf.cell(0, 8, "Lotus Bank Platinum Card - Statement", new_x="LMARGIN", new_y="NEXT")
+    for heading in ("Previous Balance", "Payments & Credits", "Purchases & Charges"):
+        pdf.cell(50, 6, heading)
+    pdf.ln(6)
+    for value in ("15,499.00", "15,999.00", "4,652.05"):
+        pdf.cell(50, 6, value)
+    pdf.ln(6)
+    pdf.cell(0, 6, "Total amount due 4,152.05    Minimum amount due 210.00", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+    for cells in PAGE_1 + PAGE_2:
+        _row(pdf, cells)
+    return bytes(pdf.output())
+
+
 def scanned() -> FPDF:
     """A page with only a drawing on it: what a scanned statement looks like to a text reader."""
     pdf = FPDF()

@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, require_permission
+from app.api.v1 import statement_layouts as layout_api
 from app.models.account import Account
 from app.models.enums import (
     AccountType,
@@ -208,6 +209,8 @@ async def preview_import(
     password: str | None = Form(default=None, max_length=200),
     # keep the typed password on the card (account managers only; only once it opened the file)
     save_password: bool = Form(default=False),
+    # a statement layout to check this PDF's totals with, instead of the card's own
+    layout_id: uuid.UUID | None = Form(default=None),
     file: UploadFile = File(...),
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> ImportPreviewResponse:
@@ -229,6 +232,7 @@ async def preview_import(
     hidden = await hidden_account_ids(ctx)
     await assert_visible_accounts(ctx, [source.id])
     unread_lines: list[str] = []
+    statement: import_pdf.PdfStatement | None = None
     try:
         if kind == "pdf":
             if not statement_password.is_card(source):
@@ -306,6 +310,14 @@ async def preview_import(
             )
         )
 
+    totals, suggested, other_lines = None, [], []
+    if statement is not None:
+        other_lines = [layout_api.other_line(line) for line in statement.other]
+        totals, suggested = await layout_api.preview_totals(
+            ctx, layout_id or source.statement_layout_id, layout_id is None, statement.other,
+            [r.amount for r in parsed_rows],
+        )
+
     return ImportPreviewResponse(
         project_id=project_id,
         source_account_id=source_account_id,
@@ -313,6 +325,9 @@ async def preview_import(
         format=kind,
         rows=preview_rows,
         unread_lines=unread_lines,
+        other_lines=other_lines,
+        totals=totals,
+        suggested_layouts=suggested,
     )
 
 
