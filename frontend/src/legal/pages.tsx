@@ -16,7 +16,7 @@ export interface LegalPage {
   Page: ComponentType
 }
 
-const UPDATED = '2026-12-26'
+const UPDATED = '2026-12-27'
 const mail = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
 
 function Legal({ heading, children }: { heading: string; children: ReactNode }) {
@@ -43,7 +43,7 @@ function Privacy() {
       <ul>
         <li><strong>Your sign-in details.</strong> You sign in through authYantra, MarketMantra&apos;s own sign-in service. It keeps your email address, name, username and password (stored only as a one-way hash that nobody can read), your two-step sign-in settings (encrypted), and a record of your sign-ins with the IP address and browser used.</li>
         <li><strong>Your profile in CountPanda.</strong> Your email address, name, picture and phone number if your sign-in shares them, your currency, language and time zone settings, when you last visited, and how you found us (a referral code or the page you signed up from).</li>
-        <li><strong>What you enter.</strong> Entries, accounts, budgets, plans, to-dos and payees; bank and card details, which are the bank name and the last 4 digits only (we never keep a full account or card number); files you attach, up to 10 MB each; vault items; statements you import; the name, phone and email of people you record lending to; the email addresses of members you invite and of nominees you choose.</li>
+        <li><strong>What you enter.</strong> Entries, accounts, budgets, plans, to-dos and payees; bank and card details, which are the bank name and the last 4 digits only (we never keep a full account or card number); files you attach, up to 10 MB each; vault items; the lines you import from a bank or card statement (the statement file itself is not kept); a credit card&apos;s statement password, if you choose to save it; the name, phone and email of people you record lending to; the email addresses of members you invite and of nominees you choose.</li>
       </ul>
 
       <h2>Why we use it</h2>
@@ -66,7 +66,8 @@ function Privacy() {
 
       <h2>How it is protected</h2>
       <p>
-        Sign-in can use a second step. Private amounts and vault values are encrypted with a key kept for your organisation.
+        Sign-in can use a second step. Private amounts, vault values and statement passwords are encrypted with a key kept for your organisation;
+        statement passwords are never shown again, are left out of exports and are used only to open a locked statement you import.
         Everything else, such as entries, notes and attached files, is kept on a server behind access controls but is not
         separately encrypted. No system is perfectly secure; please read the disclaimer in the <a href={`${TERMS_PATH}/`}>Terms of service</a>.
       </p>
@@ -86,6 +87,7 @@ function Privacy() {
         <li>Organisations where you were the only member are erased, with their files.</li>
         <li>In books you shared, your name, email and phone are removed, but entries you made stay, because they are part of other people&apos;s records.</li>
         <li>Your sign-in account is closed, and its details are anonymised after 7 days.</li>
+        <li>A copy of the database and attached files is made every night on the same server. Nightly copies are kept for 14 days and one copy a month for 6 months, so deleted data can remain in them until they are removed.</li>
         <li>Copies of the database we take before updating the service can still hold deleted data until those copies are removed.</li>
       </ul>
       <p>Owners and admins can export an organisation&apos;s data at any time from the app.</p>

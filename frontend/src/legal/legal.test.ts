@@ -32,7 +32,18 @@ describe('privacy notice and terms', () => {
     for (const must of ['last 4 digits', 'no cookies', 'administrator', 'encrypted', 'not separately encrypted', 'mail.marketyantra.com', '18', 'Digital Personal Data Protection Act']) {
       expect(privacy).toContain(must)
     }
-    expect(privacy).not.toMatch(/nightly|daily backup/i)  // no regular backups run yet
+  })
+
+  it('the privacy notice covers statement passwords and PDF statements as they work today', () => {
+    const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
+    for (const must of ['statement passwords', 'never shown', 'statement file itself is not kept', 'Private amounts, vault values and statement passwords are encrypted']) {
+      expect(privacy).toContain(must)
+    }
+  })
+
+  it('the privacy notice says how long the nightly backup copies are kept', () => {
+    const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
+    for (const must of ['every night', '14 days', '6 months']) expect(privacy).toContain(must)
   })
 
   it('every public page footer links to both', () => {
