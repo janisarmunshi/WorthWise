@@ -7,6 +7,7 @@ import { InviteLink } from '@/components/InviteLink'
 import { Nominees } from '@/components/Nominees'
 import { Nominations } from '@/components/Nominations'
 import { ReminderSetting } from '@/components/ReminderSetting'
+import { NotificationSettings } from '@/components/NotificationSettings'
 import { DeleteAccount } from '@/components/DeleteAccount'
 import { AppLegalLinks } from '@/legal/LegalLinks'
 
@@ -35,6 +36,7 @@ export function Profile() {
       </section>
       {flash && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3" role="status">{flash}</p>}
       <ReminderSetting />
+      <NotificationSettings />
       <Nominations />
       {orgRole === 'owner' && !viewingAs && <Nominees />}
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Invite friends">

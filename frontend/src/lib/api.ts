@@ -48,7 +48,18 @@ export interface Me {
   email: string | null
   display_name: string | null
   default_household_id: string | null
+  phone?: string | null
 }
+/** Your own notification settings (the same in every organization). */
+export interface NotificationSettings {
+  whatsapp_number: string | null
+  whatsapp_opt_in: boolean
+  todo_alert_email: boolean
+  todo_alert_whatsapp: boolean
+  /** WhatsApp sending is switched on for CountPanda */
+  whatsapp_available: boolean
+}
+export type NotificationSettingsUpdate = Partial<Omit<NotificationSettings, 'whatsapp_available'>>
 export type AccessLevel = 'none' | 'viewer' | 'editor' | 'manager'
 export interface MemberProjectAccess {
   project_id: string
@@ -1150,6 +1161,8 @@ export const wwApi = {
   requestNomineeAccess: (id: string) => api.post<Nomination>(`/nominations/${id}/request`).then((r) => r.data),
   myReminders: () => api.get<{ days_before: number; default: boolean }>('/me/reminders').then((r) => r.data),
   deleteMyAccount: () => api.post<{ erase_on: string; grace_days: number }>('/me/delete-account').then((r) => r.data),
+  myNotifications: () => api.get<NotificationSettings>('/me/notifications').then((r) => r.data),
+  setMyNotifications: (body: NotificationSettingsUpdate) => api.put<NotificationSettings>('/me/notifications', body).then((r) => r.data),
   setMyReminders: (days_before: number) => api.put<{ days_before: number; default: boolean }>('/me/reminders', { days_before }).then((r) => r.data),
   myReferral: () => api.get<{ code: string; link: string; joined: number }>('/me/referral').then((r) => r.data),
   recordReferrer: (code: string) => api.post('/me/referred-by', { code }).then(() => undefined),
