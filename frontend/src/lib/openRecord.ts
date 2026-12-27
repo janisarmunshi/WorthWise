@@ -10,6 +10,7 @@ export type OpenRequest =
   | { kind: 'holding'; id: string }
   | { kind: 'todo'; id: string; folderId: string }
   | { kind: 'transactions-filter'; q?: string; accountId?: string; amountMin?: string; amountMax?: string }
+  | { kind: 'import-statement'; accountId: string }
 
 export type OpenKind = OpenRequest['kind']
 
@@ -21,6 +22,7 @@ const TABS: Record<OpenKind, string> = {
   recurring: 'recurring',
   holding: 'investments',
   todo: 'todos',
+  'import-statement': 'import', // Reconcile → Import with the account chosen
 }
 
 export function tabFor(request: OpenRequest): string {

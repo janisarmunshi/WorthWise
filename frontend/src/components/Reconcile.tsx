@@ -9,6 +9,7 @@ import { CurrencySelect } from '@/components/CurrencySelect'
 import { differenceHint, plainBalance } from '@/lib/reconcile'
 import { accountLabel } from '@/lib/accounts'
 import { InfoButton } from '@/components/InfoButton'
+import { useOpenRecord } from '@/lib/openRecord'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -23,6 +24,7 @@ export function Reconcile() {
   const [currency, setCurrency] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const openRecord = useOpenRecord((s) => s.open)
 
   const choices = (accounts.data ?? []).filter((a) => a.is_active && !a.is_heading && (a.type === 'asset' || a.type === 'liability'))
   const account = choices.find((a) => a.id === accountId)
@@ -67,6 +69,10 @@ export function Reconcile() {
         <option value="">Choose a bank, cash or card account…</option>
         {choices.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
       </select>
+      {accountId && (
+        <button type="button" className="ml-2 text-sm text-emerald-700 hover:text-emerald-900 underline"
+          onClick={() => openRecord({ kind: 'import-statement', accountId })}>Import this statement</button>
+      )}
       {done && <p className="text-sm text-emerald-700" role="status">{done}</p>}
       {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
 

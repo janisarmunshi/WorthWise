@@ -10,6 +10,7 @@ import {
 } from '@/lib/importMappings'
 import { accountLabel } from '@/lib/accounts'
 import { accountAccess } from '@/lib/permissions'
+import { useOpenRecord } from '@/lib/openRecord'
 
 /** A credit card account: a liability marked as a card (the only accounts a PDF statement is read for). */
 const isCard = (a: Account | undefined) => !!a && a.normal_balance === 'credit' && a.details?.kind === 'card'
@@ -52,7 +53,8 @@ export function Import() {
   const removeMapping = useImportMappings((s) => s.remove)
 
   const [projectId, setProjectId] = useState('')
-  const [sourceAccountId, setSourceAccountId] = useState('')
+  // opened from Reconcile's "Import this statement": start with that account chosen
+  const [sourceAccountId, setSourceAccountId] = useState(() => useOpenRecord.getState().take('import-statement')?.accountId ?? '')
   const [currencyChoice, setCurrency] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [mapping, setMapping] = useState<CsvMapping>(BLANK_MAPPING)
