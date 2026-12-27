@@ -168,4 +168,9 @@ def parse_lines(lines: list[str]) -> tuple[list[ImportRow], list[str]]:
 
 def read_statement(content: bytes, password: str | None = None) -> PdfStatement:
     rows, unread = parse_lines(read_lines(content, password))
+    if not rows and not unread:
+        raise ImportError_(
+            "No card transactions were found in this PDF. Some banks draw the figures as pictures rather than "
+            "text, which cannot be read; download the transactions as CSV from the bank's website instead"
+        )
     return PdfStatement(rows=rows, unread=unread)

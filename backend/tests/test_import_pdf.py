@@ -68,6 +68,11 @@ def test_a_scanned_statement_is_refused():
         read_statement(_bytes("scanned.pdf"))
 
 
+def test_a_statement_with_no_transaction_lines_says_why():
+    with pytest.raises(ImportError_, match="No card transactions were found"):
+        read_statement(_bytes("no_table.pdf"))
+
+
 def test_too_many_pages_or_too_big_is_refused():
     with pytest.raises(ImportError_, match="50 pages"):
         read_statement(_bytes("pages_51.pdf"))

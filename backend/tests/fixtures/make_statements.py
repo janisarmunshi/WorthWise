@@ -76,6 +76,18 @@ def scanned() -> FPDF:
     return pdf
 
 
+def no_table() -> FPDF:
+    """Headings and notes as text, but the transactions drawn as shapes (as some banks do)."""
+    pdf = FPDF()
+    pdf.set_font("Helvetica", size=9)
+    pdf.add_page()
+    pdf.cell(0, 8, "Lotus Bank Platinum Card - Statement", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, "Important information about your card", new_x="LMARGIN", new_y="NEXT")
+    for i in range(12):
+        pdf.rect(20, 40 + i * 8, 150, 5)
+    return pdf
+
+
 def many_pages(pages: int) -> FPDF:
     pdf = FPDF()
     pdf.set_font("Helvetica", size=9)
@@ -90,6 +102,7 @@ def main() -> None:
     statement(LOCKED_PASSWORD).output(str(HERE / "statement_locked.pdf"))
     scanned().output(str(HERE / "scanned.pdf"))
     many_pages(51).output(str(HERE / "pages_51.pdf"))
+    no_table().output(str(HERE / "no_table.pdf"))
 
 
 if __name__ == "__main__":
