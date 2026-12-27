@@ -22,6 +22,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "search": (120, MINUTE),       # per person
     "nominee-change": (20, DAY),   # adding, changing, telling, refusing, removing; per organisation
     "nominee-mail": (20, DAY),     # emails about nominees; per organisation
+    "nominee-request": (5, DAY),   # a nominee asking for access (emails the owners); per nominee
     "invite": (20, DAY),           # member invitations, per organisation
     "borrower": (60, HOUR),        # the public borrower page, per visitor address
 }
@@ -31,6 +32,10 @@ MAX_IMPORT_ROWS = 5000
 TRUSTED_PROXIES = frozenset({"127.0.0.1", "::1"})
 
 _hits: dict[tuple[str, str], deque[float]] = {}
+# counts whose window has passed are dropped this often, so a stream of new visitor addresses does not
+# keep growing the memory used
+SWEEP_EVERY = 10 * MINUTE
+_last_sweep = 0.0
 
 
 def _now() -> float:
@@ -45,10 +50,19 @@ def _wait_text(seconds: int) -> str:
     return f"{hours} hours"
 
 
+def _sweep(now: float) -> None:
+    global _last_sweep
+    _last_sweep = now
+    for key in [k for k, seen in _hits.items() if not seen or seen[-1] <= now - LIMITS.get(k[0], (0, DAY))[1]]:
+        del _hits[key]
+
+
 def hit(bucket: str, who: object) -> None:
     """Count one request for ``who`` in ``bucket``; 429 once the allowance is used up."""
     allowed, window = LIMITS[bucket]
     now = _now()
+    if now - _last_sweep >= SWEEP_EVERY:
+        _sweep(now)
     seen = _hits.setdefault((bucket, str(who)), deque())
     while seen and seen[0] <= now - window:
         seen.popleft()
@@ -74,4 +88,6 @@ def client_address(request: Request) -> str:
 
 def reset() -> None:
     """Forget every count (tests)."""
+    global _last_sweep
     _hits.clear()
+    _last_sweep = _now()

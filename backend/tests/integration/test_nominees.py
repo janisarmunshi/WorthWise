@@ -599,3 +599,16 @@ async def test_project_list_has_a_limit(env, mails):
     many = [str(uuid.uuid4()) for _ in range(501)]
     r = await client.post(f"{API}/nominees", json={"email": "z@example.com", "all_projects": False, "project_ids": many}, headers=own)
     assert r.status_code == 422
+
+
+async def test_a_nominee_request_has_its_own_email_allowance(env, mails, monkeypatch):
+    from app.services import rate_limit as rl
+    client, _, _ = env
+    org, owner_sub, own, nom_sub, nom, project, codes = await _world(client)
+    nominee_id, _ = await _nominate(client, own, nom, nom_sub, mails, wait_days=7)
+    monkeypatch.setitem(rl.LIMITS, "nominee-mail", (0, rl.HOUR))  # the owner's emails are used up
+    r = await client.post(f"{API}/nominations/{nominee_id}/request", headers=nom)
+    assert r.status_code == 200, r.text
+    monkeypatch.setitem(rl.LIMITS, "nominee-request", (0, rl.HOUR))
+    again = await client.post(f"{API}/nominations/{nominee_id}/request", headers=nom)
+    assert again.status_code == 409  # already requested: its own reason first

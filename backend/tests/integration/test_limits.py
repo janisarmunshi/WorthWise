@@ -28,7 +28,7 @@ def test_the_limits_are_the_agreed_ones():
     assert rl.LIMITS == {
         "import": (30, rl.HOUR), "export": (10, rl.HOUR), "search": (120, rl.MINUTE),
         "nominee-change": (20, rl.DAY), "nominee-mail": (20, rl.DAY), "invite": (20, rl.DAY),
-        "borrower": (60, rl.HOUR),
+        "borrower": (60, rl.HOUR), "nominee-request": (5, rl.DAY),
     }
     assert rl.MAX_IMPORT_ROWS == 5000
 
@@ -180,3 +180,31 @@ async def test_the_borrower_page_is_limited_per_visitor(env, monkeypatch):
         assert (await client.get(f"{API}/borrower/{token}", headers=one)).status_code == 404
     _too_many(await client.post(f"{API}/borrower/{token}/stop", headers=one))
     assert (await client.get(f"{API}/borrower/{token}", headers={"X-Real-IP": "203.0.113.8"})).status_code == 404
+
+
+async def test_a_refused_nominee_change_uses_no_allowance(env, monkeypatch, mails):
+    client, _, _ = env
+    own, _ = await make_org(client)
+    _limit(monkeypatch, "nominee-change", 1)
+    _limit(monkeypatch, "nominee-mail", 1)
+    first = await _nominee(client, own, "a@example.com")
+    assert first.status_code == 201, first.text  # the whole allowance is used now
+    # refusals answer with their own reason, not "too many requests"
+    assert (await _nominee(client, own, "a@example.com")).status_code == 409
+    assert (await client.delete(f"{API}/nominees/{uuid.uuid4()}", headers=own)).status_code == 404
+    assert (await client.patch(f"{API}/nominees/{uuid.uuid4()}", json={"all_projects": True, "project_ids": []},
+                               headers=own)).status_code == 404
+    assert (await client.post(f"{API}/nominees/{first.json()['id']}/notify", headers=own)).status_code == 409
+    assert (await client.post(f"{API}/nominees/{first.json()['id']}/refuse", headers=own)).status_code == 409
+
+
+def test_old_counts_are_forgotten(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(rl, "_now", lambda: clock[0])
+    rl.reset()
+    for i in range(500):
+        rl.hit("borrower", f"10.0.{i // 250}.{i % 250}")
+    assert len(rl._hits) == 500
+    clock[0] += rl.HOUR + rl.SWEEP_EVERY + 1  # every window has passed
+    rl.hit("borrower", "10.9.9.9")
+    assert len(rl._hits) == 1

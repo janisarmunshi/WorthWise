@@ -24,9 +24,9 @@ def test_settings_default_to_production(monkeypatch):
     assert fresh.debug is False
 
 
-@pytest.mark.parametrize("env", ["production", "staging", ""])
-def test_the_dev_shortcut_refuses_to_start_outside_development(monkeypatch, env):
-    monkeypatch.setattr(settings, "env", env)
+@pytest.mark.parametrize("mode", ["production", "staging", ""])
+def test_the_dev_shortcut_refuses_to_start_outside_development(monkeypatch, mode):
+    monkeypatch.setattr(settings, "env", mode)
     monkeypatch.setattr(settings, "dev_auth_bypass", True)
     with pytest.raises(RuntimeError, match="WW_DEV_AUTH_BYPASS"):
         app_main.create_app()

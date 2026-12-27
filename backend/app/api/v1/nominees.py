@@ -201,7 +201,6 @@ async def list_nominees(ctx: RequestContext = Depends(get_context)) -> list[Nomi
 @router.post("/nominees", response_model=NomineeRead, status_code=status.HTTP_201_CREATED)
 async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
     _owner(ctx)
-    _change(ctx, mail=payload.notify_now)
     if payload.email == (ctx.user.email or "").lower():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="you cannot be your own nominee")
     exists = (
@@ -222,6 +221,7 @@ async def add_nominee(payload: NomineeIn, ctx: RequestContext = Depends(get_cont
     ctx.db.add(n)
     await ctx.db.flush()
     await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
+    _change(ctx, mail=payload.notify_now)  # counted once every check has passed
     if payload.notify_now:
         await _tell(ctx, n, raw)
     read = await _read(ctx, n)
@@ -242,10 +242,10 @@ async def _tell(ctx: RequestContext, n: Nominee, raw: str) -> None:
 async def notify(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
     """Tell a nominee you had chosen not to tell yet."""
     _owner(ctx)
-    _change(ctx, mail=True)
     n = await _get(ctx, nominee_id)
     if n.notified_at is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this nominee has already been told")
+    _change(ctx, mail=True)
     raw, n.token_hash = svc.new_token()
     await _tell(ctx, n, raw)
     read = await _read(ctx, n)
@@ -258,10 +258,10 @@ async def update_projects(nominee_id: uuid.UUID, payload: NomineeUpdate, ctx: Re
     """Change which projects a nominee may see; it applies from the next request. A nominee who has
     been told hears about the change; one the owner has not told yet hears nothing."""
     _owner(ctx)
-    _change(ctx)
     n = await _get(ctx, nominee_id)
     before = _scope(await _read(ctx, n))
     await _set_projects(ctx, n, payload.all_projects, payload.project_ids)
+    _change(ctx)
     read = await _read(ctx, n)
     after = _scope(read)
     if after != before:
@@ -275,10 +275,10 @@ async def update_projects(nominee_id: uuid.UUID, payload: NomineeUpdate, ctx: Re
 async def refuse(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> NomineeRead:
     """Cancel a running request, or close access that already opened. The nomination stays."""
     _owner(ctx)
-    _change(ctx, mail=True)
     n = await _get(ctx, nominee_id)
     if n.status not in ("requested", "open"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="there is no request or open access to refuse")
+    _change(ctx, mail=True)
     n.status, n.opens_at, n.requested_at, n.requested_by, n.opened_at = "ready", None, None, None, None
     await ctx.db.flush()
     svc.mail_refused(n.email, await svc.household_name(ctx.household_id))
@@ -290,8 +290,8 @@ async def refuse(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_contex
 @router.delete("/nominees/{nominee_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove(nominee_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> Response:
     _owner(ctx)
-    _change(ctx)
     n = await _get(ctx, nominee_id)
+    _change(ctx)
     _log(ctx, "nominee.remove", await _read(ctx, n))
     await ctx.db.delete(n)
     await ctx.db.flush()
@@ -350,7 +350,9 @@ async def request_access(nominee_id: uuid.UUID, ctx: RequestContext = Depends(ge
         if n.status != "ready":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="access is already requested or open")
         now = datetime.now(UTC)
-        rate_limit.hit("nominee-mail", n.household_id)  # this emails the organisation's owners
+        # this emails the organisation's owners; the nominee has an allowance of their own, so they can
+        # neither use up the owners' emails nor be blocked by them
+        rate_limit.hit("nominee-request", f"{n.household_id}:{ctx.user.id}")
         n.status, n.requested_by, n.requested_at = "requested", "request", now
         n.opens_at = now + timedelta(days=n.wait_days)
         org_name, org_id = await svc.household_info(n.household_id)
