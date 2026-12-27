@@ -89,3 +89,30 @@ async def test_editing_and_withdrawing_a_shared_layout(env):
     assert totals["withdrawn"] is True
     other, _ = await make_org(client)
     assert (await client.get(f"{API}/statement-layouts", headers=other)).json() == []
+
+
+async def test_the_layout_writer_refuses_a_role_that_could_write_more(env):
+    """Final review M-2: the admin's writable system session checks its role before any write."""
+    from app.core.db import check_layout_writer
+
+    _client, sysdb, _ = env
+    async with sysdb() as s:
+        await s.execute(text(
+            "DO $$ BEGIN "
+            "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_test_narrow') THEN CREATE ROLE ww_test_narrow NOSUPERUSER BYPASSRLS; END IF; "
+            "IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ww_test_wide') THEN CREATE ROLE ww_test_wide NOSUPERUSER BYPASSRLS; END IF; "
+            "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;"))
+        await s.execute(text("GRANT USAGE ON SCHEMA public TO ww_test_narrow, ww_test_wide"))
+        await s.execute(text("GRANT SELECT, INSERT, UPDATE ON statement_layout TO ww_test_narrow, ww_test_wide"))
+        await s.execute(text("GRANT UPDATE ON account TO ww_test_wide"))
+        await s.execute(text("GRANT ww_test_narrow, ww_test_wide, ww_app TO CURRENT_USER"))
+        await s.commit()
+    for role, ok in (("ww_test_narrow", True), ("ww_test_wide", False), ("ww_app", False)):
+        async with sysdb() as s:
+            async with s.begin():
+                await s.execute(text(f"SET LOCAL ROLE {role}"))
+                if ok:
+                    await check_layout_writer(s)
+                else:
+                    with pytest.raises(RuntimeError):
+                        await check_layout_writer(s)

@@ -44,8 +44,8 @@ class Anchor:
 
 def _clean_word(word: str) -> str:
     word = word.lower()
-    if not re.search(r"[a-z]", word) or re.search(r"\d", word):
-        return ""  # a number, a card or account number, a currency sign
+    if not re.search(r"[a-z]", word) or re.search(r"\d", word) or "@" in word:
+        return ""  # a number, a card or account number, a currency sign, an email address
     return _EDGE.sub("", word)
 
 

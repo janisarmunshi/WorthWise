@@ -75,10 +75,6 @@ export function Import() {
   // variables would keep it in memory for minutes after the statement opened
   const unlockWith = useRef<{ password: string; save: boolean } | null>(null)
   const closeLocked = () => { setLocked(null); setTypedPassword(''); setSaveOnCard(false) }
-  // a layout chosen on the preview to check this statement's totals with (not secret; sent with each read)
-  const layoutChoice = useRef<string | null>(null)
-  // reading the same statement again for its totals keeps the ticks and categories already chosen
-  const keepEdits = useRef(false)
 
   const format: StatementFormat = file ? formatOf(file.name) : 'csv'
   const setMap = (patch: Partial<CsvMapping>) => { setMapping((m) => ({ ...m, ...patch })); setPreset('') }
@@ -105,7 +101,6 @@ export function Import() {
       form.append('source_account_id', sourceAccountId)
       form.append('currency', currency)
       for (const [key, value] of Object.entries(previewFields(mapping, format, qifOrder))) form.append(key, value)
-      if (layoutChoice.current && format === 'pdf') form.append('layout_id', layoutChoice.current)
       if (unlock) {
         // sent with this one request; the screen keeps no copy
         form.append('password', unlock.password)
@@ -120,7 +115,6 @@ export function Import() {
       setError(null)
       setDone(null)
       setPreview(data)
-      if (keepEdits.current) { keepEdits.current = false; return }
       setOverrides({})
       // lines already in the books start unticked, so a second upload of the same statement adds nothing
       setIncluded(Object.fromEntries(data.rows.map((r) => [r.row_number, !r.duplicate])))
@@ -238,7 +232,7 @@ export function Import() {
           {problem && <p className="text-xs text-slate-500" role="status">{problem}</p>}
           {error && <p className="text-xs text-rose-600" role="alert">{error}</p>}
           <button
-            onClick={() => { layoutChoice.current = null; keepEdits.current = false; runPreview.mutate(undefined) }}
+            onClick={() => runPreview.mutate(undefined)}
             disabled={!file || !projectId || !sourceAccountId || !currency || problem !== null || runPreview.isPending}
             className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50"
           >
@@ -338,7 +332,7 @@ export function Import() {
               preview={preview}
               accountId={preview.source_account_id}
               canManage={canManageAccounts}
-              onLayoutChosen={(id) => { layoutChoice.current = id; keepEdits.current = true; runPreview.mutate(undefined) }}
+              onTotals={(totals) => setPreview((p) => p && { ...p, totals, suggested_layouts: [] })}
             />
           )}
           {error && <p className="text-xs text-rose-600 mt-2" role="alert">{error}</p>}

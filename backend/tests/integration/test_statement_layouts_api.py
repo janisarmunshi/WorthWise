@@ -164,3 +164,21 @@ async def test_csv_previews_are_unchanged(env):
                           files={"file": ("s.csv", b"date,payee,amount\n2026-11-02,Shop,10.00\n", "text/csv")}, headers=own)
     assert r.status_code == 200, r.text
     assert r.json()["totals"] is None and r.json()["other_lines"] == [] and r.json()["suggested_layouts"] == []
+
+
+async def test_a_layout_checks_the_lines_already_read_without_the_file(env):
+    """Final review I-2: choosing or teaching a layout needs no second upload (and no second password)."""
+    client, _sys, _ = env
+    own, _org, b = await _card_book(client)
+    lid = (await _create(client, own, FULL)).json()["id"]
+    body = (await _preview(client, own, b, with_summary())).json()
+    sent = {"other_lines": body["other_lines"], "amounts": [r["amount"] for r in body["rows"]]}
+    r = await client.post(f"{API}/statement-layouts/{lid}/check", json=sent, headers=own)
+    assert r.status_code == 200, r.text
+    assert r.json()["figures"]["total_due"] == "4152.05"
+    assert [(c["name"], c["ok"]) for c in r.json()["checks"]] == [("charges", True), ("credits", True), ("balance", True)]
+    other, _ = await make_org(client)
+    theirs = (await _create(client, other)).json()["id"]
+    assert (await client.post(f"{API}/statement-layouts/{theirs}/check", json=sent, headers=own)).status_code == 404
+    too_many = {"other_lines": (body["other_lines"] * 201)[:201], "amounts": []}
+    assert (await client.post(f"{API}/statement-layouts/{lid}/check", json=too_many, headers=own)).status_code == 422

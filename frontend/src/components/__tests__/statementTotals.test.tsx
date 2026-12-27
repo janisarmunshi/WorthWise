@@ -9,6 +9,7 @@ const api = {
   listStatementLayouts: vi.fn<() => Promise<StatementLayout[]>>(),
   createStatementLayout: vi.fn(),
   setCardLayout: vi.fn(),
+  checkStatementLayout: vi.fn(),
 }
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), wwApi: api }))
 
@@ -35,6 +36,7 @@ const layout = (id: string, name: string, own = true): StatementLayout => ({
 
 let root: Root
 let host: HTMLDivElement
+const CHECKED = { layout_id: 'x', layout_name: 'X', withdrawn: false, figures: {}, checks: [] }
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
 const chosen = vi.fn()
 async function render(preview: ImportPreviewResponse, canManage = true) {
@@ -43,7 +45,7 @@ async function render(preview: ImportPreviewResponse, canManage = true) {
   document.body.appendChild(host)
   root = createRoot(host)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  act(() => root.render(<QueryClientProvider client={qc}><StatementTotals preview={preview} accountId="card" canManage={canManage} onLayoutChosen={chosen} /></QueryClientProvider>))
+  act(() => root.render(<QueryClientProvider client={qc}><StatementTotals preview={preview} accountId="card" canManage={canManage} onTotals={chosen} /></QueryClientProvider>))
   await settle()
 }
 afterEach(() => { if (host) { act(() => root.unmount()); host.remove() } vi.clearAllMocks() })
@@ -64,6 +66,7 @@ function type(label: string, value: string) {
 describe('label proposals (same rule as the server)', () => {
   it('cleans labels and proposes the words before a figure, else the heading above', () => {
     expect(cleanLabel('Total Amount Due (₹) 4315XXXX0003')).toBe('total amount due')
+    expect(cleanLabel('Total due rahul@example.com')).toBe('total due')
     expect(proposeAnchor(total, 3)).toEqual({ label: 'total amount due', where: 'same_line', index: 0 })
     expect(proposeAnchor(values, 1)).toEqual({ label: 'payments', where: 'below', index: 0 })
     expect(proposeAnchor(total, 0)).toBeNull()
@@ -92,18 +95,22 @@ describe('Statement totals', () => {
 
   it('asks for another layout when the card’s was withdrawn', async () => {
     api.listStatementLayouts.mockResolvedValue([layout('l2', 'Other card')])
+    api.checkStatementLayout.mockResolvedValue(CHECKED)
     await render({ ...base, totals: { layout_id: 'gone', layout_name: null, withdrawn: true, figures: {}, checks: [] } })
     expect(host.textContent).toContain('This layout was withdrawn; choose another')
     choose('Choose a layout', 'l2')
     await settle()
     expect(api.setCardLayout).toHaveBeenCalledWith('card', 'l2')
-    expect(chosen).toHaveBeenCalledWith('l2')
+    // checked from the lines already read: no second upload, so no second password
+    expect(api.checkStatementLayout).toHaveBeenCalledWith('l2', { other_lines: base.other_lines, amounts: [] })
+    expect(chosen).toHaveBeenCalledWith(CHECKED)
   })
 
   it('teaches a layout from clicked figures and saves only label words', async () => {
     api.listStatementLayouts.mockResolvedValue([])
     api.createStatementLayout.mockResolvedValue(layout('new', 'Lotus card'))
     api.setCardLayout.mockResolvedValue({})
+    api.checkStatementLayout.mockResolvedValue(CHECKED)
     await render(base)
     await click(button('Teach this statement')!)
     expect(host.textContent).toContain('Only the label words are saved, never the amounts.')
@@ -126,15 +133,17 @@ describe('Statement totals', () => {
     })
     expect(JSON.stringify(api.createStatementLayout.mock.calls)).not.toContain('4,152.05')
     expect(api.setCardLayout).toHaveBeenCalledWith('card', 'new')
-    expect(chosen).toHaveBeenCalledWith('new')
+    expect(chosen).toHaveBeenCalledWith(CHECKED)
   })
 
   it('lets importers pick a suggested layout for this statement but not teach', async () => {
     api.listStatementLayouts.mockResolvedValue([layout('l1', 'Lotus card', false)])
-    await render({ ...base, suggested_layouts: [{ id: 'l1', name: 'Lotus card', bank: 'Lotus' }] }, false)
+    api.checkStatementLayout.mockResolvedValue(CHECKED)
+    await render({ ...base, rows: [{ row_number: 1, date: '2026-11-02', amount: '10.00', payee_name: 'Shop', notes: null, account_id: null }], suggested_layouts: [{ id: 'l1', name: 'Lotus card', bank: 'Lotus' }] }, false)
     expect(button('Teach this statement')).toBeUndefined()
     await click(button('Use Lotus card')!)
     expect(api.setCardLayout).not.toHaveBeenCalled()
-    expect(chosen).toHaveBeenCalledWith('l1')
+    expect(api.checkStatementLayout).toHaveBeenCalledWith('l1', { other_lines: base.other_lines, amounts: ['10.00'] })
+    expect(chosen).toHaveBeenCalledWith(CHECKED)
   })
 })

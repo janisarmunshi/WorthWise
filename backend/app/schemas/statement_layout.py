@@ -76,6 +76,25 @@ class OtherLine(BaseModel):
     above: OtherLine | None = None
 
 
+class PieceIn(BaseModel):
+    x0: float
+    x1: float
+    text: str = Field(max_length=100)
+
+
+class LineIn(BaseModel):
+    text: str = Field(max_length=300)
+    pieces: list[PieceIn] = Field(max_length=60)
+    above: LineIn | None = None
+
+
+class CheckIn(BaseModel):
+    """The statement's other lines and row amounts the browser already holds from its preview."""
+
+    other_lines: list[LineIn] = Field(max_length=200)
+    amounts: list[Decimal] = Field(max_length=5000)
+
+
 class CheckOut(BaseModel):
     name: str
     statement: Decimal

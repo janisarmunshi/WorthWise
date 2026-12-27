@@ -90,6 +90,27 @@ async def system_session() -> AsyncIterator[AsyncSession]:
             yield session
 
 
+async def check_layout_writer(session: AsyncSession) -> None:
+    """Refuse to write layouts unless the role bypasses RLS and cannot write the books.
+
+    A superuser (the test database) is allowed; in production the system role must be the narrow one.
+    """
+    row = (
+        await session.execute(
+            text(
+                "SELECT rolsuper, rolbypassrls, has_table_privilege(current_user, 'public.account', 'UPDATE') "
+                "OR has_table_privilege(current_user, 'public.\"transaction\"', 'INSERT') "
+                "FROM pg_roles WHERE rolname = current_user"
+            )
+        )
+    ).one()
+    superuser, bypass, writes_books = row
+    if not superuser and (not bypass or writes_books):
+        raise RuntimeError(
+            "the system role must bypass RLS and may write only statement_layout to review statement layouts"
+        )
+
+
 @asynccontextmanager
 async def system_layout_session() -> AsyncIterator[AsyncSession]:
     """A writable session on the system role, ONLY for the platform admin's statement layout review.
@@ -100,6 +121,7 @@ async def system_layout_session() -> AsyncIterator[AsyncSession]:
     """
     async with SystemSessionFactory() as session:
         async with session.begin():
+            await check_layout_writer(session)
             yield session
 
 

@@ -23,7 +23,7 @@ export const isAmountWord = (text: string) => AMOUNT.test(text.replace(CURRENCY_
 
 function cleanWord(word: string): string {
   const w = word.toLowerCase()
-  if (!/[a-z]/.test(w) || /\d/.test(w)) return ''
+  if (!/[a-z]/.test(w) || /\d/.test(w) || w.includes('@')) return ''
   return w.replace(/^[^a-z&/]+|[^a-z&/]+$/g, '')
 }
 

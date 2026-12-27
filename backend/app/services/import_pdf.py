@@ -206,17 +206,46 @@ def is_amount_word(text: str) -> bool:
     return bool(_AMOUNT_TOKEN.match(amount_word(text)))
 
 
+# a summary line sent with a preview is cut to this many words and characters
+MAX_LINE_WORDS = 60
+MAX_LINE_TEXT = 300
+
+
+def _summary_part(line: PrintedLine) -> PrintedLine | None:
+    """The part of a line that is not a transaction, cut to size; None when the whole line is one.
+
+    A side panel can be printed before a transaction on the same line (``parse_lines`` reads the
+    transaction from where it starts): only the pieces before that are kept, so a transaction's
+    amount is never taken as a summary figure.
+    """
+    if _START.match(" ".join(line.text.split())):
+        return None
+    parts = line.text.split("  ")
+    for i in range(1, len(parts)):
+        rest = "  ".join(parts[i:])
+        # only a part that starts with a date can start a transaction (and then parse_lines tries no others)
+        if not _START.match(" ".join(rest.split())):
+            continue
+        rows, _ = parse_lines([rest])
+        if rows:
+            words = sum(len(part.split()) for part in parts[:i])
+            line = PrintedLine("  ".join(parts[:i]), line.pieces[:words])
+            break
+    if len(line.pieces) > MAX_LINE_WORDS or len(line.text) > MAX_LINE_TEXT:
+        line = PrintedLine(line.text[:MAX_LINE_TEXT], line.pieces[:MAX_LINE_WORDS])
+    return line
+
+
 def other_lines(lines: list[PrintedLine]) -> list[PrintedLine]:
-    """The lines that carry an amount but are not transactions (no date first), each with the line above."""
+    """The lines that carry an amount but are not transactions, each with the (non-transaction) line above."""
     found: list[PrintedLine] = []
-    for i, line in enumerate(lines):
+    summary = [_summary_part(line) for line in lines]
+    for i, line in enumerate(summary):
         if len(found) >= MAX_OTHER_LINES:
             break
-        if _START.match(" ".join(line.text.split())):
+        if line is None or not any(is_amount_word(p.text) for p in line.pieces):
             continue
-        if not any(is_amount_word(p.text) for p in line.pieces):
-            continue
-        found.append(dataclasses.replace(line, above=dataclasses.replace(lines[i - 1], above=None) if i else None))
+        found.append(dataclasses.replace(line, above=summary[i - 1] if i else None))
     return found
 
 

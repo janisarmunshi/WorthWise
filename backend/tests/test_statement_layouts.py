@@ -110,3 +110,26 @@ def test_suggest_orders_own_first_then_most_found_max_three():
     layouts = [(ids[0], False, both), (ids[1], True, total), (ids[2], False, missing),
                (ids[3], False, total), (ids[4], True, both), (ids[5], False, both)]
     assert suggest(layouts, lines) == [ids[4], ids[1], ids[0]]
+
+
+def test_a_transaction_after_a_side_panel_is_not_a_summary_figure():
+    """Final review I-1: the transaction part of a line is cut off; the side panel before it stays."""
+    mixed = line(*spread(5, "Minimum Due 500.00"), *spread(200, "05/12/2026 PAYMENTS REVERSAL 450.00 CR"))
+    real = line(*spread(5, "Payments 9,000.00 CR"))
+    got = other_lines([mixed, real])
+    assert [l.text for l in got] == ["Minimum  Due  500.00", "Payments  9,000.00  CR"] or [
+        " ".join(p.text for p in l.pieces) for l in got] == ["Minimum Due 500.00", "Payments 9,000.00 CR"]
+    anchors = {"credits": Anchor("payments", "same_line", 0), "minimum_due": Anchor("minimum due", "same_line", 0)}
+    assert find_figures(got, anchors) == {"credits": Decimal("-9000.00"), "minimum_due": Decimal("500.00")}
+
+
+def test_labels_drop_email_like_words():
+    """Final review M-3."""
+    assert clean_label("Total due rahul@example.com") == "total due"
+
+
+def test_a_very_long_line_is_cut():
+    """Final review M-5: a hostile file cannot send one huge line to the browser."""
+    long = line(*[(i * 10.0, i * 10.0 + 8, "word") for i in range(500)], (6000, 6040, "1.00"))
+    got = other_lines([long])
+    assert all(len(l.pieces) <= 60 and len(l.text) <= 300 for l in got)

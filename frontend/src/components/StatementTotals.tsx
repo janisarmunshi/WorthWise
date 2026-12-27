@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey } from '@/lib/store'
-import { wwApi, type ImportPreviewResponse, type LayoutAnchor, type LayoutFigure, type TotalsCheck } from '@/lib/api'
+import { wwApi, type ImportPreviewResponse, type LayoutAnchor, type LayoutFigure, type StatementTotalsResult, type TotalsCheck } from '@/lib/api'
 import { errorText } from '@/components/TransactionForm'
 import { FIGURES, figureName, isAmountWord, proposeAnchor } from '@/lib/statementLayouts'
 
@@ -14,12 +14,12 @@ const CHECK_NAMES: Record<TotalsCheck['name'], string> = {
 const money = (v: string) => Math.abs(Number(v)).toFixed(2)
 
 /** The statement's own totals checked against the rows read, and teaching or picking a layout. */
-export function StatementTotals({ preview, accountId, canManage, onLayoutChosen }: {
+export function StatementTotals({ preview, accountId, canManage, onTotals }: {
   preview: ImportPreviewResponse
   accountId: string
   canManage: boolean
-  /** Read the statement again with this layout. */
-  onLayoutChosen: (layoutId: string) => void
+  /** The statement's totals checked with the chosen layout (from the lines already read, no second upload). */
+  onTotals: (totals: StatementTotalsResult) => void
 }) {
   const qc = useQueryClient()
   const k = useOrgKey()
@@ -33,12 +33,15 @@ export function StatementTotals({ preview, accountId, canManage, onLayoutChosen 
   const use = useMutation({
     mutationFn: async (layoutId: string) => {
       if (canManage) await wwApi.setCardLayout(accountId, layoutId)
-      return layoutId
+      return wwApi.checkStatementLayout(layoutId, {
+        other_lines: preview.other_lines ?? [],
+        amounts: preview.rows.map((r) => r.amount),
+      })
     },
-    onSuccess: (layoutId) => {
+    onSuccess: (totals) => {
       setError(null)
       if (canManage) void qc.invalidateQueries({ queryKey: k('accounts') })
-      onLayoutChosen(layoutId)
+      onTotals(totals)
     },
     onError: (e) => setError(errorText(e, 'Could not use that layout.')),
   })

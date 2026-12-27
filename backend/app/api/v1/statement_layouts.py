@@ -17,10 +17,10 @@ from sqlalchemy import or_, select
 from app.api.deps import RequestContext, require_permission
 from app.models.statement_layout import StatementLayout
 from app.schemas.statement_layout import (
-    CheckOut, LayoutIn, LayoutPatch, LayoutRead, OtherLine, PieceOut, SuggestedLayout, Totals,
+    CheckIn, CheckOut, LayoutIn, LayoutPatch, LayoutRead, LineIn, OtherLine, PieceOut, SuggestedLayout, Totals,
 )
 from app.services import statement_layouts as layouts
-from app.services.import_pdf import PrintedLine
+from app.services.import_pdf import Piece, PrintedLine
 
 router = APIRouter(tags=["import"])
 
@@ -141,6 +141,30 @@ def other_line(line: PrintedLine) -> OtherLine:
     )
 
 
+def _printed(line: LineIn, above: bool = True) -> PrintedLine:
+    return PrintedLine(
+        text=line.text, pieces=tuple(Piece(p.x0, p.x1, p.text) for p in line.pieces),
+        above=_printed(line.above, above=False) if above and line.above else None,
+    )
+
+
+def _totals(layout: StatementLayout, other: list[PrintedLine], amounts: list[Decimal]) -> Totals:
+    figures = layouts.find_figures(other, anchors_of(layout))
+    checks = [CheckOut(**c.__dict__) for c in layouts.checks(amounts, figures)]
+    return Totals(layout_id=layout.id, layout_name=layout.name, figures=figures, checks=checks)
+
+
+@router.post("/statement-layouts/{layout_id}/check", response_model=Totals)
+async def check_layout(
+    layout_id: uuid.UUID, payload: CheckIn, ctx: RequestContext = Depends(require_permission("transaction.create"))
+) -> Totals:
+    """A statement's totals checked with a layout, from the lines its preview already read (no second upload)."""
+    layout = await find_usable(ctx, layout_id)
+    if layout is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="layout not found")
+    return _totals(layout, [_printed(line) for line in payload.other_lines], payload.amounts)
+
+
 async def preview_totals(
     ctx: RequestContext, chosen: uuid.UUID | None, from_card: bool, other: list[PrintedLine], amounts: list[Decimal]
 ) -> tuple[Totals | None, list[SuggestedLayout]]:
@@ -155,6 +179,4 @@ async def preview_totals(
         if not from_card:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="layout not found")
         return Totals(layout_id=chosen, layout_name=None, withdrawn=True), []
-    figures = layouts.find_figures(other, anchors_of(layout))
-    checks = [CheckOut(**c.__dict__) for c in layouts.checks(amounts, figures)]
-    return Totals(layout_id=layout.id, layout_name=layout.name, figures=figures, checks=checks), []
+    return _totals(layout, other, amounts), []

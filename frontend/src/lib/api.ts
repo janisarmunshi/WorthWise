@@ -1279,6 +1279,9 @@ export const wwApi = {
   /** The layout this card's PDF statements are checked with, or none. */
   setCardLayout: (accountId: string, layoutId: string | null) =>
     api.put<Account>(`/accounts/${accountId}/statement-layout`, { layout_id: layoutId }).then((r) => r.data),
+  /** A statement's totals checked with a layout, from the lines its preview already read (no second upload). */
+  checkStatementLayout: (id: string, body: { other_lines: OtherLine[]; amounts: string[] }) =>
+    api.post<StatementTotalsResult>(`/statement-layouts/${id}/check`, body).then((r) => r.data),
   adminListLayouts: (status: 'offered' | 'shared') =>
     api.get<AdminStatementLayout[]>('/admin/statement-layouts', { params: { status } }).then((r) => r.data),
   adminShareLayout: (id: string) =>
