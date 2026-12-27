@@ -77,3 +77,38 @@ async def test_the_entry_list_never_returns_more_than_500(env):
 
     own, _ = await make_org(client)
     assert (await client.get(f"{API}/transactions", params={"limit": 501}, headers=own)).status_code == 422
+
+
+async def test_the_signup_report_works_on_the_restricted_system_role(env, monkeypatch):
+    """On the server the system connection is ``ww_system``, which may read only the tables granted
+    to it one by one (no ``token_revocation``). The test system connection is a superuser, so this
+    test runs it under a role with just the report's own tables."""
+    from sqlalchemy import event
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+    from app.core import db as core_db
+    from tests.integration.helpers import TEST_DB_URL
+
+    client, sys_sessions, _ = env
+    async with sys_sessions() as s, s.begin():
+        await s.execute(text(
+            "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ww_system_narrow') "
+            "THEN CREATE ROLE ww_system_narrow NOLOGIN BYPASSRLS; END IF; END $$"))
+        await s.execute(text(
+            'GRANT SELECT ON household, household_member, app_user, "transaction" TO ww_system_narrow'))
+        await s.execute(text("GRANT USAGE ON SCHEMA public TO ww_system_narrow"))
+        await s.execute(text("GRANT ww_system_narrow TO CURRENT_USER"))
+    eng = create_async_engine(TEST_DB_URL, future=True)
+
+    @event.listens_for(eng.sync_engine, "connect")
+    def _narrow(dbapi_conn, _record):
+        dbapi_conn.run_async(lambda c: c.execute("SET ROLE ww_system_narrow"))
+
+    monkeypatch.setattr(core_db, "SystemSessionFactory",
+                        async_sessionmaker(eng, expire_on_commit=False, class_=AsyncSession))
+    try:
+        admin = auth(signed("padmin-narrow", org_id=uuid.uuid4(), product_admin=True))
+        r = await client.get(f"{API}/admin/signups", headers=admin)
+        assert r.status_code == 200, r.text
+    finally:
+        await eng.dispose()

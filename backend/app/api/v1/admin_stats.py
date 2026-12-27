@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from app.api import deps
 from app.api.deps import _check_revocation, get_claims
 from app.core.db import system_session
 from app.core.security import TokenClaims
@@ -57,8 +58,9 @@ FROM people GROUP BY 1 ORDER BY 1 {order}
 async def require_product_admin(claims: TokenClaims = Depends(get_claims)) -> TokenClaims:
     if not claims.product_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="platform admins only")
-    # a signed-out or removed admin's token stops working here too, as everywhere else
-    async with system_session() as session:
+    # a signed-out or removed admin's token stops working here too, as everywhere else. Read on the
+    # request (ww_app) connection, like get_context: the system role has no grant on this table.
+    async with deps.SessionFactory() as session:
         await _check_revocation(session, claims, claims.org_id or USER_WIDE_ORG)
     return claims
 
