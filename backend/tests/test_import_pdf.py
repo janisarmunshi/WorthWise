@@ -212,3 +212,30 @@ def test_amounts_in_a_disguised_font_are_read_from_their_shapes_and_the_hidden_d
         (date(2026, 12, 6), "REFUND SHOP", Decimal("-60.50"), "12345678902"),
     ]
     assert st.unread == []
+
+
+@pytest.mark.parametrize("line, want", [
+    ("03/11/2026 400001 MUMBAI STORE 120.00", (date(2026, 11, 3), "400001 MUMBAI STORE", Decimal("120.00"), None)),
+    ("03/11/2026 12345678 ONLINE STORE 120.00", (date(2026, 11, 3), "ONLINE STORE", Decimal("120.00"), "12345678")),
+])
+def test_a_pincode_at_the_start_stays_in_the_description(line, want):
+    rows, unread = parse_lines([line])
+    assert unread == []
+    assert [(r.date, r.payee_name, r.amount, r.external_id) for r in rows] == [want]
+
+
+@pytest.mark.parametrize("line", [
+    "03/11/2026 REFUND SHOP -450.00",
+    "03/11/2026 REFUND SHOP (450.00)",
+    "03/11/2026 REFUND SHOP 450.00-",
+    "03/11/2026 REFUND SHOP -450.00 CR",
+])
+def test_a_minus_or_bracketed_amount_is_a_credit(line):
+    rows, unread = parse_lines([line])
+    assert unread == []
+    assert [(r.payee_name, r.amount) for r in rows] == [("REFUND SHOP", Decimal("-450.00"))]
+
+
+def test_a_bracketed_credit_beside_a_side_box_keeps_its_own_amount():
+    rows, _ = parse_lines(["03/11/2026 REFUND SHOP (450.00) Total Amount Due 9,999.00"])
+    assert [(r.payee_name, r.amount) for r in rows] == [("REFUND SHOP", Decimal("-450.00"))]

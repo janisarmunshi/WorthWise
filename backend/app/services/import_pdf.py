@@ -256,14 +256,17 @@ _DATE = (
     r"|[A-Za-z]{3,9} \d{1,2},? \d{4})"                      # Dec 05, 2026
 )
 _START = re.compile(rf"^\s*{_DATE}\s+(?P<rest>.*)$")
-_END = re.compile(r"^(?P<body>.*?)\s+(?P<amount>\d[\d,]*\.\d{2})\s*(?P<side>CR|Cr|cr|DR|Dr|dr)?\s*$")
-_REFERENCE = re.compile(r"^(?P<ref>\d{6,})\s+(?P<rest>.*)$")
+# an amount, maybe marked as a credit with a minus (before or after) or brackets: -450.00, 450.00-, (450.00)
+_AMOUNT = r"-?\d[\d,]*\.\d{2}-?|\(\d[\d,]*\.\d{2}\)"
+_END = re.compile(rf"^(?P<body>.*?)\s+(?P<amount>{_AMOUNT})\s*(?P<side>CR|Cr|cr|DR|Dr|dr)?\s*$")
+# bank references are long serial numbers; a 6-digit pincode at the start stays in the description
+_REFERENCE = re.compile(r"^(?P<ref>\d{8,})\s+(?P<rest>.*)$")
 _NUMBER = re.compile(r"^[-+]?\d[\d,]*(?:\.\d+)?$")
 _DATE_FORMATS = (
     "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y", "%d %b %Y", "%d %B %Y", "%d-%b-%Y", "%d-%B-%Y",
     "%d %b %y", "%d-%b-%y", "%b %d %Y", "%B %d %Y",
 )
-_AMOUNT_TOKEN = re.compile(r"^\d[\d,]*\.\d{2}$")
+_AMOUNT_TOKEN = re.compile(rf"^(?:{_AMOUNT})$")
 _SIDE = {"CR", "DR"}
 _HAS_LETTER = re.compile(r"[A-Za-z]")
 
@@ -330,14 +333,15 @@ def parse_lines(lines: list[str]) -> tuple[list[ImportRow], list[str]]:
             unread.append(line)  # dates and totals (a summary row), not a purchase
             continue
         try:
-            amount = Decimal(end.group("amount").replace(",", ""))
+            printed = end.group("amount")
+            amount = Decimal(printed.strip("-()").replace(",", ""))
         except InvalidOperation:
             unread.append(line)
             continue
         if not description:
             unread.append(line)
             continue
-        if (end.group("side") or "").upper() == "CR":
+        if (end.group("side") or "").upper() == "CR" or "-" in printed or "(" in printed:
             amount = -amount
         rows.append(ImportRow(
             row_number=len(rows) + 1, date=day, amount=amount, payee_name=description[:200],

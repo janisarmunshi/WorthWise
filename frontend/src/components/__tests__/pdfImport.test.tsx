@@ -41,12 +41,15 @@ const locked = (wrong = false) => ({
 
 let root: Root
 let host: HTMLDivElement
+let qc: QueryClient
+/** Everything react-query still remembers about finished mutations, as text. */
+const remembered = () => JSON.stringify(qc.getMutationCache().getAll().map((m) => m.state.variables ?? null))
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
 async function render(node: React.ReactNode) {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   act(() => root.render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>))
   await settle()
 }
@@ -127,6 +130,47 @@ describe('PDF card statements on the Import screen', () => {
     expect(last.get('save_password')).toBe('true')
   })
 
+  it('keeps no copy of the typed password after the statement opens', async () => {
+    await ready('card')
+    api.previewImport.mockRejectedValueOnce(locked()).mockResolvedValueOnce(read)
+    await click(button('Preview'))
+    type('Statement password', 'secret-123')
+    await click(button('Open statement'))
+    expect(api.previewImport.mock.calls[1][0].get('password')).toBe('secret-123')
+    expect(remembered()).not.toContain('secret-123')
+  })
+
+  it('closes the popup and shows the problem when the unlocked statement cannot be read', async () => {
+    await ready('card')
+    api.previewImport.mockRejectedValueOnce(locked()).mockRejectedValueOnce({
+      isAxiosError: true, response: { status: 422, data: { detail: 'No card transactions were found in this PDF.' } },
+    })
+    await click(button('Preview'))
+    type('Statement password', 'secret-123')
+    await click(button('Open statement'))
+    expect(byLabel('Statement password')).toBeNull()
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('No card transactions were found')
+  })
+
+  it('closes the password popup with Escape and keeps Tab inside it', async () => {
+    await ready('card')
+    api.previewImport.mockRejectedValueOnce(locked())
+    await click(button('Preview'))
+    const dialog = host.querySelector('[role="dialog"]') as HTMLElement
+    const focusable = [...dialog.querySelectorAll<HTMLElement>('input, button')].filter((el) => !(el as HTMLButtonElement).disabled)
+    const first = focusable[0], last = focusable[focusable.length - 1]
+    act(() => last.focus())
+    act(() => { last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(first)
+    act(() => first.focus())
+    act(() => { first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(last)
+    type('Statement password', 'half-typed')
+    act(() => { byLabel('Statement password').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(byLabel('Statement password')).toBeNull()
+    expect(host.innerHTML).not.toContain('half-typed')
+  })
+
   it('says when the typed password was wrong', async () => {
     await ready('card')
     api.previewImport.mockRejectedValueOnce(locked()).mockRejectedValueOnce(locked(true))
@@ -160,5 +204,6 @@ describe('the card statement password in the card details', () => {
     await click(button('Save password'))
     expect(api.saveStatementPassword).toHaveBeenCalledWith('card', 'pw-9')
     expect(host.innerHTML).not.toContain('pw-9')
+    expect(remembered()).not.toContain('pw-9')
   })
 })

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { wwApi, type Account } from '@/lib/api'
 import { errorText } from '@/lib/errors'
@@ -23,8 +23,14 @@ export function StatementPasswordField({ account }: { account: Account }) {
     setError(null)
     void qc.invalidateQueries({ queryKey: k('accounts') })
   }
+  // the typed password goes to the request through this, not react-query's variables, which it remembers
+  const typed = useRef('')
   const save = useMutation({
-    mutationFn: (value: string) => wwApi.saveStatementPassword(account.id, value),
+    mutationFn: () => {
+      const value = typed.current
+      typed.current = ''
+      return wwApi.saveStatementPassword(account.id, value)
+    },
     onSuccess: done,
     onError: (e) => setError(errorText(e, 'The password could not be saved.')),
     onSettled: () => setPassword(''),
@@ -60,7 +66,7 @@ export function StatementPasswordField({ account }: { account: Account }) {
             onChange={(e) => setPassword(e.target.value)}
             className={field}
           />
-          <button type="button" className="text-xs text-emerald-700 disabled:opacity-40" disabled={!password || save.isPending} onClick={() => save.mutate(password)}>
+          <button type="button" className="text-xs text-emerald-700 disabled:opacity-40" disabled={!password || save.isPending} onClick={() => { typed.current = password; save.mutate() }}>
             Save password
           </button>
           <button type="button" className="text-xs text-slate-500" onClick={() => { setEditing(false); setPassword('') }}>Cancel</button>

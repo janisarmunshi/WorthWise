@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrgKey, useSession } from '@/lib/store'
 import { wwApi, type Account, type ImportConfirmRow, type ImportPreviewResponse, type Project } from '@/lib/api'
@@ -70,6 +70,10 @@ export function Import() {
   const [locked, setLocked] = useState<string | null>(null)
   const [typedPassword, setTypedPassword] = useState('')
   const [saveOnCard, setSaveOnCard] = useState(false)
+  // the typed password reaches the request through this and is cleared as it is sent; react-query's own
+  // variables would keep it in memory for minutes after the statement opened
+  const unlockWith = useRef<{ password: string; save: boolean } | null>(null)
+  const closeLocked = () => { setLocked(null); setTypedPassword(''); setSaveOnCard(false) }
 
   const format: StatementFormat = file ? formatOf(file.name) : 'csv'
   const setMap = (patch: Partial<CsvMapping>) => { setMapping((m) => ({ ...m, ...patch })); setPreset('') }
@@ -87,7 +91,9 @@ export function Import() {
   }
 
   const runPreview = useMutation({
-    mutationFn: async (unlock?: { password: string; save: boolean }) => {
+    mutationFn: async (unlocking?: boolean) => {
+      const unlock = unlocking ? unlockWith.current : null
+      unlockWith.current = null
       if (!file) throw new Error('choose a file')
       const form = new FormData()
       form.append('project_id', projectId)
@@ -115,13 +121,15 @@ export function Import() {
     onError: (e) => {
       const needed = passwordNeeded(e)
       if (needed) { setLocked(needed.message); return }
+      closeLocked()  // the statement opened but could not be read: say why on the screen, not behind the popup
       setError(errorText(e, 'Could not read that file.'))
     },
   })
   const unlock = () => {
     const password = typedPassword
     setTypedPassword('')
-    runPreview.mutate({ password, save: canManageAccounts && saveOnCard })
+    unlockWith.current = { password, save: canManageAccounts && saveOnCard }
+    runPreview.mutate(true)
   }
 
   const categoryOf = (rowNumber: number, suggested: string | null) => overrides[rowNumber] ?? suggested ?? ''
@@ -237,6 +245,16 @@ export function Import() {
           <form
             className="w-full max-w-sm rounded-xl bg-white p-4 space-y-3 shadow-lg"
             onSubmit={(e) => { e.preventDefault(); if (typedPassword) unlock() }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { e.preventDefault(); closeLocked(); return }
+              if (e.key !== 'Tab') return
+              // keep the keyboard inside the popup while it is open
+              const items = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button')]
+                .filter((el) => !(el as HTMLButtonElement).disabled)
+              const first = items[0], last = items[items.length - 1]
+              if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+              else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+            }}
           >
             <h3 id="locked-title" className="font-semibold">Locked statement</h3>
             <p className="text-sm text-slate-600">{locked}</p>
@@ -256,7 +274,7 @@ export function Import() {
               </label>
             )}
             <div className="flex justify-end gap-2">
-              <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={() => { setLocked(null); setTypedPassword(''); setSaveOnCard(false) }}>Cancel</button>
+              <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={closeLocked}>Cancel</button>
               <button type="submit" disabled={!typedPassword || runPreview.isPending} className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50">Open statement</button>
             </div>
           </form>
