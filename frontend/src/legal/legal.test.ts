@@ -41,6 +41,13 @@ describe('privacy notice and terms', () => {
     }
   })
 
+  it('the privacy notice says the administrator can only read the books, as support access works today', () => {
+    const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
+    for (const must of ['read-only', "can't change anything", 'download a copy of the books or an account ledger']) {
+      expect(privacy).toContain(must)
+    }
+  })
+
   it('the privacy notice says how long the nightly backup copies are kept', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
     for (const must of ['every night', '14 days', '6 months']) expect(privacy).toContain(must)

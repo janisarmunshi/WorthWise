@@ -256,6 +256,9 @@ async def get_account_ledger(
         )
         ids = descendant_ids(tree, account.id)
     as_csv = format == "csv"
+    if as_csv and ctx.support:
+        # support reads a ledger on screen; a download is close to a copy of the books, refused like the export
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Support can't download an account's ledger")
     data = await account_ledger(
         ctx.db,
         household_id=ctx.household_id,

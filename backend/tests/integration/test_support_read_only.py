@@ -78,3 +78,14 @@ async def test_a_refused_change_is_still_audited(env):
     assert "POST" in rows and still >= 1
     got = await client.get(f"{API}/transactions/{txn['id']}", headers=support)
     assert got.status_code == 200 and got.json()["status"] == "posted"  # not voided
+
+
+async def test_support_reads_an_account_ledger_but_cannot_download_it(env):
+    client, _, _ = env
+    own, _org, b, _txn, support = await _world(client)
+    account = b["cash"]
+    path = f"{API}/accounts/{account}/ledger"
+    assert (await client.get(path, headers=support)).status_code == 200
+    r = await client.get(path, params={"format": "csv"}, headers=support)
+    assert r.status_code == 403 and r.json()["detail"] == "Support can't download an account's ledger"
+    assert (await client.get(path, params={"format": "csv"}, headers=own)).status_code == 200  # owners still can
