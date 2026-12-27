@@ -60,6 +60,10 @@ class Account(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # a card's statement password, sealed with the household key ("enc1:..."); never sent to a browser
     statement_password_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # the card's statement layout (own or shared); cleared when the layout is deleted
+    statement_layout_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("statement_layout.id", ondelete="SET NULL"), nullable=True
+    )
 
     @property
     def has_statement_password(self) -> bool:

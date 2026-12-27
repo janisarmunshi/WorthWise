@@ -27,6 +27,7 @@ from app.models.reconciliation import Reconciliation
 from app.models.recurring_entry import RecurringEntry
 from app.models.reminder import ReminderPref
 from app.models.rule import Rule
+from app.models.statement_layout import StatementLayout
 from app.models.todo import Todo, TodoFolder, TodoPref
 from app.models.token_revocation import TokenRevocation
 from app.models.transaction import Transaction, TransactionLine
@@ -73,4 +74,5 @@ __all__ = [
     "LendingEntry",
     "LendingDocument",
     "LendingReminder",
+    "StatementLayout",
 ]

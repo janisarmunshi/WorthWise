@@ -148,10 +148,32 @@ SPECIAL_POLICIES = [
 ]
 
 
+def statement_layout_policy_sql() -> list[str]:
+    """An organisation reads its own layouts and those shared with everyone; it writes only its own.
+
+    Shared copies (no household) are written only by the platform admin's path on the system role.
+    """
+    own = "household_id = app_current_household()"
+    return [
+        "ALTER TABLE statement_layout ENABLE ROW LEVEL SECURITY;",
+        "ALTER TABLE statement_layout FORCE ROW LEVEL SECURITY;",
+        "DROP POLICY IF EXISTS statement_layout_read ON statement_layout;",
+        "DROP POLICY IF EXISTS statement_layout_insert ON statement_layout;",
+        "DROP POLICY IF EXISTS statement_layout_update ON statement_layout;",
+        "DROP POLICY IF EXISTS statement_layout_delete ON statement_layout;",
+        f"CREATE POLICY statement_layout_read ON statement_layout FOR SELECT "
+        f"USING ({own} OR (household_id IS NULL AND status = 'shared'));",
+        f"CREATE POLICY statement_layout_insert ON statement_layout FOR INSERT WITH CHECK ({own});",
+        f"CREATE POLICY statement_layout_update ON statement_layout FOR UPDATE USING ({own}) WITH CHECK ({own});",
+        f"CREATE POLICY statement_layout_delete ON statement_layout FOR DELETE USING ({own});",
+    ]
+
+
 def all_rls_statements() -> list[str]:
     """Full ordered list of DDL to install GUC helpers + all policies."""
     stmts: list[str] = list(GUC_FUNCTIONS)
     for table in HOUSEHOLD_SCOPED_TABLES:
         stmts.extend(household_scoped_policy_sql(table))
     stmts.extend(SPECIAL_POLICIES)
+    stmts.extend(statement_layout_policy_sql())
     return stmts
