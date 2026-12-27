@@ -102,15 +102,15 @@ New table `statement_layout`:
 - `id`, `name` (e.g. "ICICI Amazon Pay card", typed by the person), `bank` (free text),
 - `anchors` JSONB: `{figure: {label, where, index}}`,
 - `household_id` (the organisation; NULL for a shared layout),
-- `status`: `private` | `offered` | `shared` | `declined`,
+- `status`: `private` | `offered` | `shared` | `declined` | `withdrawn`,
 - `source_id` (a shared layout points to the offered one it came from), `created_by`, timestamps,
   `decided_at`, `admin_note` (why declined, shown to the owner).
 
 Row-level security: an organisation reads its own rows and every `shared` row (NULL organisation); it
 writes only its own. A product admin is a claim in the sign-in token, not a database role, so: the admin's
 list of offered layouts is read through the existing read-only system session, and Share, Decline and
-Withdraw go through small security-definer functions that the API calls only after checking the claim.
-There is never a general bypass.
+Withdraw go through that same system role, granted INSERT and UPDATE on this one table only (no DELETE),
+and the API uses it only after checking the claim. There is never a general bypass.
 
 States: `private` → `offered` (owner offers; owner can withdraw back to `private`) → admin Share (the
 offered row becomes `private` again and a new `shared` copy is made, with `source_id` pointing to it) or
@@ -118,7 +118,7 @@ Decline (`declined`, with the note; the owner can edit and offer again). Editing
 withdraws the offer first. The shared copy is separate: later edits to the private one never change it,
 and deleting the private one leaves it (its `source_id` is cleared). Only the admin edits or withdraws a
 shared layout; an admin edit applies to every card that uses it (that is the point: a fix reaches
-everyone). Withdrawing a shared layout clears it from every card that used it.
+everyone). Withdrawing a shared layout marks it `withdrawn`: it leaves every list and suggestion, and a card that used it shows "This layout was withdrawn; choose another" with no checks (the admin path never writes into other organisations' cards).
 
 Card details gain `statement_layout_id` (like the saved statement password). Deleting a layout clears it
 from cards. A shared layout stays usable if the offering organisation deletes its own copy.
@@ -156,7 +156,7 @@ from cards. A shared layout stays usable if the offering organisation deletes it
 - Lines for teaching come in the preview response (capped at 200, never stored), not a second upload.
 - The reader is changed to keep piece positions; this is the largest part of the work.
 - Checks count every row read, before unticking or editing.
-- Sharing makes a separate copy; admin edits reach every card using it; withdrawing clears it from cards.
+- Sharing makes a separate copy; admin edits reach every card using it; withdrawing marks it withdrawn and cards ask for another.
 - Suggestions: own layouts first, then most figures found, at most 3; summary labels are matched only on
   non-transaction lines.
 
