@@ -39,6 +39,12 @@ describe('privacy notice and terms', () => {
     for (const must of ['Statement layouts you offer', 'never holds amounts', 'label words']) expect(privacy).toContain(must)
   })
 
+  it('the privacy notice covers notifications and WhatsApp as they work today', () => {
+    const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
+    for (const must of ['Notifications sent.', 'never the message itself', 'Kept for 13 months.', 'WhatsApp (Meta).',
+      'to-do alerts the day before', 'your WhatsApp number and when you agreed to WhatsApp notifications']) expect(privacy).toContain(must)
+  })
+
   it('the privacy notice covers statement passwords and PDF statements as they work today', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
     for (const must of ['statement passwords', 'never shown', 'statement file itself is not kept', 'Private amounts, vault values and statement passwords are encrypted']) {
