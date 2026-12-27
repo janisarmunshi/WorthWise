@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.common import ORMModel
 
@@ -29,3 +29,27 @@ class PreferencesUpdate(BaseModel):
     locale: str | None = None
     time_zone: str | None = None
     enter_as_tab: bool | None = None
+
+
+class NotificationSettings(BaseModel):
+    """A person's own notification settings (the same in every organisation)."""
+
+    whatsapp_number: str | None
+    whatsapp_opt_in: bool
+    todo_alert_email: bool
+    todo_alert_whatsapp: bool
+    whatsapp_available: bool
+
+
+class NotificationSettingsIn(BaseModel):
+    whatsapp_number: str | None = Field(default=None, max_length=40)
+    whatsapp_opt_in: bool | None = None
+    todo_alert_email: bool | None = None
+    todo_alert_whatsapp: bool | None = None
+
+    @field_validator("whatsapp_number")
+    @classmethod
+    def _number(cls, v: str | None) -> str | None:
+        from app.schemas.lending import normalize_phone
+
+        return normalize_phone(v)

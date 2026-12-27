@@ -12,7 +12,7 @@ from app.api.deps import (
     require_fresh_sign_in,
     require_household,
 )
-from app.schemas.user import PreferencesUpdate, UserRead
+from app.schemas.user import NotificationSettings, NotificationSettingsIn, PreferencesUpdate, UserRead
 from app.services.authyantra_client import (
     AuthYantraClient,
     AuthYantraError,
@@ -227,3 +227,45 @@ async def set_my_reminders(body: ReminderUpdate, ctx: RequestContext = Depends(g
     pref.days_before = body.days_before
     await ctx.db.flush()
     return ReminderSetting(days_before=body.days_before, default=False)
+
+
+def _notification_settings(user) -> NotificationSettings:
+    from app.services import todo_alerts
+    from app.services.notifications import whatsapp_ready
+
+    return NotificationSettings(
+        whatsapp_number=user.whatsapp_number, whatsapp_opt_in=user.whatsapp_opt_in_at is not None,
+        todo_alert_email=user.todo_alert_email, todo_alert_whatsapp=user.todo_alert_whatsapp,
+        whatsapp_available=whatsapp_ready(todo_alerts.KIND),
+    )
+
+
+@router.get("/me/notifications", response_model=NotificationSettings)
+async def my_notifications(ctx: RequestContext = Depends(get_context)) -> NotificationSettings:
+    """Your WhatsApp number, whether you agreed to WhatsApp notifications, and your to-do alert switches."""
+    return _notification_settings(ctx.user)
+
+
+@router.put("/me/notifications", response_model=NotificationSettings)
+async def set_my_notifications(body: NotificationSettingsIn, ctx: RequestContext = Depends(get_context)) -> NotificationSettings:
+    """A new or removed number needs the agreement again; agreeing needs a number."""
+    from datetime import UTC, datetime
+
+    user = ctx.user
+    sent = body.model_fields_set
+    if "whatsapp_number" in sent and body.whatsapp_number != user.whatsapp_number:
+        user.whatsapp_number = body.whatsapp_number
+        user.whatsapp_opt_in_at = None
+    if body.whatsapp_opt_in is True:
+        if not user.whatsapp_number:
+            raise HTTPException(status_code=422, detail="add a WhatsApp number first")
+        if user.whatsapp_opt_in_at is None:
+            user.whatsapp_opt_in_at = datetime.now(UTC)
+    elif body.whatsapp_opt_in is False:
+        user.whatsapp_opt_in_at = None
+    if body.todo_alert_email is not None:
+        user.todo_alert_email = body.todo_alert_email
+    if body.todo_alert_whatsapp is not None:
+        user.todo_alert_whatsapp = body.todo_alert_whatsapp
+    await ctx.db.flush()
+    return _notification_settings(user)

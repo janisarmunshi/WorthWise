@@ -102,10 +102,14 @@ async def test_user_deleted_clears_details_and_keeps_entries(wenv):
     h = _token("del-c", org)
     await helpers.set_org_currency(client, h, "INR")
     await _books(client, h)
+    r = await client.put(f"{helpers.API}/me/notifications", headers=h,
+                         json={"whatsapp_number": "+919800000002", "whatsapp_opt_in": True})
+    assert r.status_code == 200, r.text
     assert (await _fire(client, "user.deleted", {"user_id": "del-c"})).status_code == 204
     async with sysdb() as s:
         user = (await s.execute(select(AppUser).where(AppUser.auth_subject == "del-c"))).scalar_one()
         assert user.email is None and user.display_name is None
+        assert user.whatsapp_number is None and user.whatsapp_opt_in_at is None
         hh = (await s.execute(select(Household).where(Household.auth_org_id == org))).scalar_one()
         n = (await s.execute(text("SELECT count(*) FROM transaction WHERE household_id = :h"), {"h": hh.id})).scalar_one()
         assert n == 3  # the books stay until the organization itself is erased

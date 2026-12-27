@@ -280,7 +280,8 @@ async def _on_user_deleted(data: dict[str, Any], now: datetime) -> None:
         await session.execute(
             update(AppUser)
             .where(AppUser.id == user_id)
-            .values(email=None, phone=None, display_name=None, avatar_url=None, email_verified=False)
+            .values(email=None, phone=None, display_name=None, avatar_url=None, email_verified=False,
+                    whatsapp_number=None, whatsapp_opt_in_at=None)
         )
 
 
