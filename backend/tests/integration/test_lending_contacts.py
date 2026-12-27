@@ -186,6 +186,8 @@ async def test_prepared_records_one_row_per_channel_per_day(env, monkeypatch):
 
     r = await client.post(url, json={"channel": "whatsapp"}, headers=own)
     assert r.status_code == 200, r.text
+    # the owner sends it themselves, so it says it was sent with CountPanda, not that it is automated
+    assert r.json()["text"].endswith("\n\n--\nReminder sent with CountPanda (countpanda.com)")
     rows = await _rows(sys_sessions, ln["id"])
     assert sorted(x.channel for x in rows) == ["email", "whatsapp"]
 
@@ -265,7 +267,7 @@ async def test_lender_falls_back_to_first_owner(env, monkeypatch):
     r = await client.post(f"{API}/lendings/{lid}/reminders/prepared", json={"channel": "email"}, headers=own)
     assert r.status_code == 200, r.text
     assert r.json()["subject"] == f"A reminder about the money from {who}"
-    assert r.json()["text"].endswith(f"Thank you,\n{who}")
+    assert f"Thank you,\n{who}\n\n--\n" in r.json()["text"]
 
 
 # --- final review fixes ------------------------------------------------------------------------

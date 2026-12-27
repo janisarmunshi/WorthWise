@@ -93,8 +93,8 @@ async def test_each_stage_once_with_headers(env, mails, monkeypatch):
     assert m["to"] == "ravi@example.com" and m["reply_to"] == owner_email
     assert m["from_name"].endswith(" via CountPanda")
     link = lr.borrower_link(uuid.UUID(ln["id"]), 0)
-    assert f"\n--\nStop these reminders: {link}\nSent by CountPanda for " in m["body"]
-    assert m["body"].endswith(f"Sent by CountPanda for {m['from_name'].removesuffix(' via CountPanda')}")
+    assert f"\n--\nStop these reminders: {link}\nAutomated message from countpanda.com, sent for " in m["body"]
+    assert m["body"].endswith(f"Automated message from countpanda.com, sent for {m['from_name'].removesuffix(' via CountPanda')}")
     assert "is due on 20 Dec 2026" in m["body"]
 
     assert await lr.run_lending_reminders(at(before, 18)) == 0
@@ -495,7 +495,7 @@ async def test_lender_who_left_is_replaced_by_the_first_owner(env, mails):
     assert await lr.run_lending_reminders(datetime(DUE.year, DUE.month, DUE.day, 10, tzinfo=UTC)) == 1  # first owner: UTC
     m = mails[0]
     assert m["reply_to"] == first.email and m["from_name"] == f"{first_name} via CountPanda"
-    assert m["body"].endswith(f"Sent by CountPanda for {first_name}")
+    assert m["body"].endswith(f"Automated message from countpanda.com, sent for {first_name}")
     got = (await client.get(f"{API}/borrower/{lr.borrower_token(uuid.UUID(ln['id']), 0)}")).json()
     assert got["lender"] == first_name
 

@@ -249,7 +249,11 @@ def next_stage_on(due_on: date, today: date, sent: set[Stage]) -> date | None:
 
 def auto_footer(ln: Lending, lender_name: str) -> str:
     link = borrower_link(ln.id, ln.borrower_link_version or 0)
-    return f"\n--\nStop these reminders: {link}\nSent by CountPanda for {lender_name}"
+    return f"\n--\nStop these reminders: {link}\nAutomated message from countpanda.com, sent for {lender_name}"
+
+
+# a reminder the owner sends from their own phone or mail: true to say CountPanda prepared it, not that it is automated
+MANUAL_FOOTER = "\n--\nReminder sent with CountPanda (countpanda.com)"
 
 
 @dataclass
