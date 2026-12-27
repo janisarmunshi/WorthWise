@@ -27,6 +27,8 @@ class ImportPreviewResponse(BaseModel):
     currency: str
     format: str = "csv"
     rows: list[ImportPreviewRow]
+    # PDF statements: lines that start with a date but could not be read, shown so nothing is lost
+    unread_lines: list[str] = Field(default_factory=list)
 
 
 class ImportConfirmRow(BaseModel):

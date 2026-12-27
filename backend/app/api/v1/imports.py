@@ -9,6 +9,7 @@ a real bank statement line works (a positive amount is money in, negative is mon
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections import Counter
 from decimal import Decimal
@@ -49,6 +50,7 @@ from app.services.headings import (
 )
 from app.services.hidden_amounts import full_lines, open_hidden, session_key
 from app.services.import_csv import ImportError_, ImportRow, parse_csv
+from app.services import import_pdf
 from app.services.import_statements import detect_format, parse_ofx, parse_qif
 from app.services.ledger import compute_split
 from app.services.locks import get_lock_date
@@ -75,6 +77,32 @@ def _suggested_category(payee_name: str, rules: list[Rule]) -> uuid.UUID | None:
         "payee_name": payee_name, "account_id": None, "category_account_id": None, "notes": None
     }
     return apply_rules(draft, rules).get("category_account_id")
+
+
+def _is_card(account: Account) -> bool:
+    """A credit card account: a liability marked as a card in its details."""
+    details = account.details or {}
+    return account.normal_balance is NormalBalance.credit and details.get("kind") == "card"
+
+
+async def _read_pdf(content: bytes, password: str | None) -> import_pdf.PdfStatement:
+    """Read a statement in a worker thread, with a time limit so a hostile file cannot hold the server."""
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(import_pdf.read_statement, content, password),
+            timeout=import_pdf.TIME_LIMIT_SECONDS,
+        )
+    except import_pdf.PasswordNeeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "password_needed",
+                "wrong": exc.wrong,
+                "message": "That password did not open the statement" if exc.wrong else "This statement is locked; enter its password",
+            },
+        ) from None
+    except TimeoutError as exc:
+        raise ImportError_("this PDF took too long to read; download the statement again from the bank's website") from exc
 
 
 def _source_direction(source: Account, amount: Decimal) -> EntryDirection:
@@ -171,7 +199,7 @@ async def preview_import(
     project_id: uuid.UUID = Form(...),
     source_account_id: uuid.UUID = Form(...),
     currency: str = Form(...),
-    file_format: str = Form(default="auto", alias="format", pattern="^(auto|csv|ofx|qif)$"),
+    file_format: str = Form(default="auto", alias="format", pattern="^(auto|csv|ofx|qif|pdf)$"),
     date_column: str | None = Form(default=None),
     amount_column: str | None = Form(default=None),
     debit_column: str | None = Form(default=None),
@@ -182,6 +210,8 @@ async def preview_import(
     date_format: str = Form(default="%Y-%m-%d"),
     skip_rows: int = Form(default=0, ge=0, le=200),
     qif_date_order: str = Form(default="dmy", pattern="^(dmy|mdy|ymd)$"),
+    # a locked PDF statement's password: opens this one file and is not kept
+    password: str | None = Form(default=None, max_length=200),
     file: UploadFile = File(...),
     ctx: RequestContext = Depends(require_permission("transaction.create")),
 ) -> ImportPreviewResponse:
@@ -202,8 +232,17 @@ async def preview_import(
         )
     hidden = await hidden_account_ids(ctx)
     await assert_visible_accounts(ctx, [source.id])
+    unread_lines: list[str] = []
     try:
-        if kind == "ofx":
+        if kind == "pdf":
+            if not _is_card(source):
+                raise ImportError_(
+                    "PDF statements are read only for credit card accounts; for a bank account, "
+                    "download the statement as CSV, OFX or QIF"
+                )
+            statement = await _read_pdf(content, password)
+            parsed_rows, unread_lines = statement.rows, statement.unread
+        elif kind == "ofx":
             parsed_rows = parse_ofx(content)
         elif kind == "qif":
             parsed_rows = parse_qif(content, date_order=qif_date_order)
@@ -268,6 +307,7 @@ async def preview_import(
         currency=currency.upper(),
         format=kind,
         rows=preview_rows,
+        unread_lines=unread_lines,
     )
 
 

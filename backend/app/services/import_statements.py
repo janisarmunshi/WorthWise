@@ -19,9 +19,11 @@ def _text(content: bytes) -> str:
 
 
 def detect_format(filename: str | None, content: bytes) -> str:
-    """``ofx``, ``qif`` or ``csv``, from the file's name and then its first bytes."""
+    """``pdf``, ``ofx``, ``qif`` or ``csv``, from the file's name and then its first bytes."""
     name = (filename or "").lower()
     head = content[:2000].decode("latin-1", errors="ignore").upper()
+    if name.endswith(".pdf") or content[:5] == b"%PDF-":
+        return "pdf"
     if name.endswith((".ofx", ".qfx")) or "<OFX>" in head or "OFXHEADER" in head:
         return "ofx"
     if name.endswith(".qif") or head.lstrip().startswith("!TYPE") or head.lstrip().startswith("!ACCOUNT"):
