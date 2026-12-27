@@ -8,6 +8,10 @@ describe('statement helpers', () => {
     expect(formatOf('a.qif')).toBe('qif')
     expect(formatOf('a.csv')).toBe('csv')
     expect(formatOf('a.txt')).toBe('csv')
+    expect(formatOf('Card-Statement.PDF')).toBe('pdf')
+  })
+  it('sends only the format for a PDF', () => {
+    expect(previewFields(BLANK_MAPPING, 'pdf', 'dmy')).toEqual({ format: 'pdf' })
   })
   it('needs a date, a description and an amount (or debit and credit)', () => {
     expect(mappingProblem(BLANK_MAPPING)).toBeNull()

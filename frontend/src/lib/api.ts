@@ -93,6 +93,8 @@ export interface Account {
   balance_mixed: boolean
   is_cash: boolean
   details?: AccountDetails | null
+  /** A card's statement password is saved (the value never reaches the browser). */
+  has_statement_password?: boolean
 }
 export interface AccountDetails {
   kind?: 'bank' | 'card' | 'wallet' | 'cash' | null
@@ -998,8 +1000,10 @@ export interface ImportPreviewResponse {
   project_id: string
   source_account_id: string
   currency: string
-  format?: 'csv' | 'ofx' | 'qif'
+  format?: 'csv' | 'ofx' | 'qif' | 'pdf'
   rows: ImportPreviewRow[]
+  /** PDF statements: dated lines that could not be read */
+  unread_lines?: string[]
 }
 export interface ImportConfirmRow {
   date: string
@@ -1183,7 +1187,7 @@ export const wwApi = {
   restoreBackup: (file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return api.post<{ restored: Record<string, number> }>('/restore', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
+    return api.post<{ restored: Record<string, number>; notes?: string[] }>('/restore', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data)
   },
   downloadExport: (kind: 'data' | 'transactions.csv') =>
     api.get<Blob>(`/export/${kind}`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data)),
@@ -1212,6 +1216,10 @@ export const wwApi = {
   setFiscalYear: (month: number) => api.put('/households/current/fiscal-year', { month }).then(() => undefined),
   setReportCurrency: (currency: string | null) =>
     api.put('/me/report-currency', { currency }).then(() => undefined),
+  saveStatementPassword: (accountId: string, password: string) =>
+    api.put<Account>(`/accounts/${accountId}/statement-password`, { password }).then((r) => r.data),
+  removeStatementPassword: (accountId: string) =>
+    api.delete<Account>(`/accounts/${accountId}/statement-password`).then((r) => r.data),
   previewImport: (form: FormData) =>
     api.post<ImportPreviewResponse>('/transactions/import/preview', form, {
       headers: { 'Content-Type': 'multipart/form-data' },

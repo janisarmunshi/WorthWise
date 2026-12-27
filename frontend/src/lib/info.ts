@@ -247,9 +247,11 @@ const ENTRIES = {
   },
   'import.screen': {
     title: 'Import',
-    what: 'Bring in a bank statement file: CSV, OFX/QFX or QIF.',
+    what: 'Bring in a bank statement file: CSV, OFX/QFX or QIF, or a credit card statement as PDF.',
     how: [
       'Choose the file, the account and the project.',
+      'A PDF is read only for a credit card account. If it is locked, you are asked for its password; it opens that one file and is not kept unless you choose Save on this card.',
+      'Lines in a PDF that could not be read are listed under the preview, so you can enter them yourself.',
       'Check the preview; lines already in your books are left out.',
       'Rules fill in categories where they match.',
     ],

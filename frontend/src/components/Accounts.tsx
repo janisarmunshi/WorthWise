@@ -8,6 +8,7 @@ import { CurrencySelect } from '@/components/CurrencySelect'
 import { localToday } from '@/lib/dates'
 import { editRules, accountLabel } from '@/lib/accounts'
 import { AccountDetailsFields } from '@/components/AccountDetailsFields'
+import { StatementPasswordField } from '@/components/StatementPasswordField'
 import { BLANK_DETAILS, detailsForm, detailsPayload, detailsProblem, type DetailsForm } from '@/lib/accountDetails'
 import { Ledger } from '@/components/Ledger'
 import { TransactionDetail } from '@/components/TransactionDetail'
@@ -369,6 +370,7 @@ function EditAccountForm({ account, accounts, onDone }: { account: Account; acco
         onChange={(currency) => setForm({ ...form, currency })}
       />
       <AccountDetailsFields value={det} onChange={setDet} />
+      {det.kind === 'card' && account.normal_balance === 'credit' && <StatementPasswordField account={account} />}
       <span className="flex items-center gap-1">
         <input
           placeholder="Opening balance"

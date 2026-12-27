@@ -9,6 +9,21 @@ import {
   type CsvMapping, type StatementFormat,
 } from '@/lib/importMappings'
 import { accountLabel } from '@/lib/accounts'
+import { accountAccess } from '@/lib/permissions'
+
+/** A credit card account: a liability marked as a card (the only accounts a PDF statement is read for). */
+const isCard = (a: Account | undefined) => !!a && a.normal_balance === 'credit' && a.details?.kind === 'card'
+
+export const PDF_CARDS_ONLY =
+  'PDF statements are read only for credit card accounts. For a bank account, download the statement as CSV, OFX or QIF.'
+
+interface PasswordNeeded { code: 'password_needed'; message: string }
+/** The server's "this statement is locked" answer, if that is what the error is. */
+function passwordNeeded(e: unknown): PasswordNeeded | null {
+  const d = (e as { response?: { status?: number; data?: { detail?: unknown } } })?.response
+  const detail = d?.data?.detail as PasswordNeeded | undefined
+  return d?.status === 409 && detail?.code === 'password_needed' ? detail : null
+}
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 
@@ -29,6 +44,7 @@ export function Import() {
   const qc = useQueryClient()
   const k = useOrgKey()
   const orgId = useSession((s) => s.orgId) ?? ''
+  const canManageAccounts = accountAccess(useSession((s) => s.permissions)).canManage
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
   const projects = useQuery({ queryKey: k('projects'), queryFn: wwApi.listProjects })
   const saved = useImportMappings((s) => s.byOrg[orgId]) ?? NONE
@@ -48,13 +64,19 @@ export function Import() {
   const [included, setIncluded] = useState<Record<number, boolean>>({})
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  // a locked PDF: the server's message while the password popup is open
+  const [locked, setLocked] = useState<string | null>(null)
+  const [typedPassword, setTypedPassword] = useState('')
+  const [saveOnCard, setSaveOnCard] = useState(false)
 
   const format: StatementFormat = file ? formatOf(file.name) : 'csv'
   const setMap = (patch: Partial<CsvMapping>) => { setMapping((m) => ({ ...m, ...patch })); setPreset('') }
   const currency = currencyChoice || (projects.data ?? []).find((p) => p.id === projectId)?.base_currency || ''
   const sourceAccounts = (accounts.data ?? []).filter((a) => a.type === 'asset' || a.type === 'liability')
   const categoryAccounts = (accounts.data ?? []).filter((a) => (a.type === 'income' || a.type === 'expense') && !a.is_heading)
-  const problem = format === 'csv' ? mappingProblem(mapping) : null
+  const sourceAccount = (accounts.data ?? []).find((a) => a.id === sourceAccountId)
+  const problem = format === 'csv' ? mappingProblem(mapping)
+    : format === 'pdf' && sourceAccountId && !isCard(sourceAccount) ? PDF_CARDS_ONLY : null
 
   const choosePreset = (name: string) => {
     setPreset(name)
@@ -63,17 +85,24 @@ export function Import() {
   }
 
   const runPreview = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (unlock?: { password: string; save: boolean }) => {
       if (!file) throw new Error('choose a file')
       const form = new FormData()
       form.append('project_id', projectId)
       form.append('source_account_id', sourceAccountId)
       form.append('currency', currency)
       for (const [key, value] of Object.entries(previewFields(mapping, format, qifOrder))) form.append(key, value)
+      if (unlock) {
+        // sent with this one request; the screen keeps no copy
+        form.append('password', unlock.password)
+        if (unlock.save) form.append('save_password', 'true')
+      }
       form.append('file', file)
       return wwApi.previewImport(form)
     },
     onSuccess: (data) => {
+      setLocked(null)
+      setSaveOnCard(false)
       setError(null)
       setDone(null)
       setPreview(data)
@@ -81,8 +110,17 @@ export function Import() {
       // lines already in the books start unticked, so a second upload of the same statement adds nothing
       setIncluded(Object.fromEntries(data.rows.map((r) => [r.row_number, !r.duplicate])))
     },
-    onError: (e) => setError(errorText(e, 'Could not read that file.')),
+    onError: (e) => {
+      const needed = passwordNeeded(e)
+      if (needed) { setLocked(needed.message); return }
+      setError(errorText(e, 'Could not read that file.'))
+    },
   })
+  const unlock = () => {
+    const password = typedPassword
+    setTypedPassword('')
+    runPreview.mutate({ password, save: canManageAccounts && saveOnCard })
+  }
 
   const categoryOf = (rowNumber: number, suggested: string | null) => overrides[rowNumber] ?? suggested ?? ''
   const rowsToImport = (preview?.rows ?? []).filter((r) => included[r.row_number] && categoryOf(r.row_number, r.account_id))
@@ -112,7 +150,7 @@ export function Import() {
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4">
       <h2 className="font-semibold mb-1">Import a bank statement</h2>
-      <p className="text-xs text-slate-500 mb-3">CSV, OFX/QFX or QIF. Lines that are already in your books are spotted and left out.</p>
+      <p className="text-xs text-slate-500 mb-3">CSV, OFX/QFX or QIF, or a credit card statement as PDF. Lines that are already in your books are spotted and left out.</p>
       {done && <p className="text-sm text-emerald-700 mb-2" role="status">{done}</p>}
 
       {!preview && (
@@ -127,7 +165,7 @@ export function Import() {
               {sourceAccounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
             </select>
             <CurrencySelect value={currency} onChange={setCurrency} title="Statement currency" />
-            <input aria-label="Statement file" type="file" accept=".csv,.ofx,.qfx,.qif,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
+            <input aria-label="Statement file" type="file" accept=".csv,.ofx,.qfx,.qif,.pdf,text/csv,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
           </div>
 
           {format === 'qif' && (
@@ -183,12 +221,43 @@ export function Import() {
           {problem && <p className="text-xs text-slate-500" role="status">{problem}</p>}
           {error && <p className="text-xs text-rose-600" role="alert">{error}</p>}
           <button
-            onClick={() => runPreview.mutate()}
+            onClick={() => runPreview.mutate(undefined)}
             disabled={!file || !projectId || !sourceAccountId || !currency || problem !== null || runPreview.isPending}
             className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50"
           >
             {runPreview.isPending ? 'Reading…' : 'Preview'}
           </button>
+        </div>
+      )}
+
+      {locked !== null && (
+        <div role="dialog" aria-modal="true" aria-labelledby="locked-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+          <form
+            className="w-full max-w-sm rounded-xl bg-white p-4 space-y-3 shadow-lg"
+            onSubmit={(e) => { e.preventDefault(); if (typedPassword) unlock() }}
+          >
+            <h3 id="locked-title" className="font-semibold">Locked statement</h3>
+            <p className="text-sm text-slate-600">{locked}</p>
+            <input
+              aria-label="Statement password"
+              type="password"
+              autoComplete="off"
+              autoFocus
+              value={typedPassword}
+              onChange={(e) => setTypedPassword(e.target.value)}
+              className={`${field} w-full`}
+            />
+            {canManageAccounts && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" aria-label="Save on this card" checked={saveOnCard} onChange={(e) => setSaveOnCard(e.target.checked)} />
+                <span>Save on this card (kept encrypted, never shown)</span>
+              </label>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={() => { setLocked(null); setTypedPassword(''); setSaveOnCard(false) }}>Cancel</button>
+              <button type="submit" disabled={!typedPassword || runPreview.isPending} className="text-sm px-3 py-1.5 bg-emerald-600 text-white rounded-lg disabled:opacity-50">Open statement</button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -227,6 +296,16 @@ export function Import() {
               </tbody>
             </table>
           </div>
+          {(preview.unread_lines ?? []).length > 0 && (
+            <details className="mt-2 text-xs text-amber-800" open>
+              <summary>
+                {preview.unread_lines!.length} {preview.unread_lines!.length === 1 ? 'line' : 'lines'} could not be read. Check them against your statement and enter them yourself if needed.
+              </summary>
+              <ul className="mt-1 list-disc pl-5 font-mono">
+                {preview.unread_lines!.map((line, i) => <li key={i}>{line}</li>)}
+              </ul>
+            </details>
+          )}
           {error && <p className="text-xs text-rose-600 mt-2" role="alert">{error}</p>}
           <div className="flex gap-2 justify-end mt-3">
             <button onClick={() => setPreview(null)} className="text-sm px-3 py-1.5 text-slate-500">Cancel</button>

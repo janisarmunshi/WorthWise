@@ -17,7 +17,8 @@ export function RestoreBackup() {
     mutationFn: () => wwApi.restoreBackup(file as File),
     onSuccess: (r) => {
       const n = r.restored.transaction ?? 0
-      setMsg({ ok: true, text: `Restored: ${n} entr${n === 1 ? 'y' : 'ies'} and everything around them.` })
+      const notes = (r.notes ?? []).join(' ')
+      setMsg({ ok: true, text: `Restored: ${n} entr${n === 1 ? 'y' : 'ies'} and everything around them.${notes ? ` ${notes}` : ''}` })
       // the books are set up now: close the set-up guide
       if (orgId) markGuide(orgId, 'done')
       void qc.invalidateQueries()

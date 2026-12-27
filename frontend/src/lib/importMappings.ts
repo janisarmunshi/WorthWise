@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type StatementFormat = 'csv' | 'ofx' | 'qif'
+export type StatementFormat = 'csv' | 'ofx' | 'qif' | 'pdf'
 
 /** How the columns of a bank's CSV map to a transaction. Blank means the file has no such column. */
 export interface CsvMapping {
@@ -46,6 +46,7 @@ export const DATE_FORMATS: { value: string; label: string }[] = [
 /** The format a file is read as, from its name; the server also looks inside the file. */
 export function formatOf(filename: string): StatementFormat {
   const n = filename.toLowerCase()
+  if (n.endsWith('.pdf')) return 'pdf'
   return n.endsWith('.ofx') || n.endsWith('.qfx') ? 'ofx' : n.endsWith('.qif') ? 'qif' : 'csv'
 }
 
