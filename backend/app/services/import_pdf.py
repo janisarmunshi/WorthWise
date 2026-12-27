@@ -193,6 +193,19 @@ def _printed(pieces: list[tuple[float, float, float, str]]) -> PrintedLine:
     return PrintedLine("  ".join(t for _, _, t in kept), words)
 
 
+# a currency mark stuck to a figure: the rupee sign (some fonts print it as `), Rs., INR, $
+_CURRENCY_MARK = re.compile(r"^(?:\u20b9|`|rs\.?|inr|\$)", re.IGNORECASE)
+
+
+def amount_word(text: str) -> str:
+    """A printed word without a currency mark in front."""
+    return _CURRENCY_MARK.sub("", text)
+
+
+def is_amount_word(text: str) -> bool:
+    return bool(_AMOUNT_TOKEN.match(amount_word(text)))
+
+
 def other_lines(lines: list[PrintedLine]) -> list[PrintedLine]:
     """The lines that carry an amount but are not transactions (no date first), each with the line above."""
     found: list[PrintedLine] = []
@@ -201,7 +214,7 @@ def other_lines(lines: list[PrintedLine]) -> list[PrintedLine]:
             break
         if _START.match(" ".join(line.text.split())):
             continue
-        if not any(_AMOUNT_TOKEN.match(p.text) for p in line.pieces):
+        if not any(is_amount_word(p.text) for p in line.pieces):
             continue
         found.append(dataclasses.replace(line, above=dataclasses.replace(lines[i - 1], above=None) if i else None))
     return found
