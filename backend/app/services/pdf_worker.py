@@ -25,7 +25,7 @@ def _limit() -> None:
 
 def answer(raw: bytes) -> dict:
     from app.services.import_csv import ImportError_
-    from app.services.import_pdf import TOO_LARGE, PasswordNeeded, read_statement
+    from app.services.import_pdf import TOO_LARGE, PasswordNeeded, line_to_json, read_statement
 
     header, _, content = raw.partition(b"\n")
     password = json.loads(header or b"{}").get("password")
@@ -44,6 +44,7 @@ def answer(raw: bytes) -> dict:
             for r in st.rows
         ],
         "unread": st.unread,
+        "other": [line_to_json(line) for line in st.other],
     }
 
 

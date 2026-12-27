@@ -57,3 +57,10 @@ async def test_the_import_preview_reads_through_the_separate_process(env, monkey
     files = {"file": ("statement.pdf", (FIX / "statement.pdf").read_bytes(), "application/pdf")}
     r = await client.post(f"{API}/transactions/import/preview", data=form, files=files, headers=own)
     assert r.status_code == 200, r.text
+
+
+async def test_the_separate_reader_gives_the_same_other_lines():
+    content = (FIX / "statement.pdf").read_bytes()
+    here = import_pdf.read_statement(content)
+    there = await import_pdf.read_statement_isolated(content)
+    assert there.other == here.other and there.other

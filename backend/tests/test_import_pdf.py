@@ -256,3 +256,34 @@ def test_a_dated_summary_line_is_not_a_transaction(line):
 def test_a_shop_with_balance_in_its_name_is_still_a_transaction():
     rows, _ = parse_lines(["03/11/2026 BALANCE FITNESS STUDIO 999.00"])
     assert [(r.payee_name, r.amount) for r in rows] == [("BALANCE FITNESS STUDIO", Decimal("999.00"))]
+
+
+# --- the statement's other lines (summary figures), kept with where each word sits ---
+
+from app.services.import_pdf import Piece, PrintedLine, other_lines  # noqa: E402
+
+
+def test_other_lines_keep_summary_lines_with_positions_and_the_line_above():
+    head = PrintedLine("Total Amount Due  Minimum Amount Due", (Piece(10, 90, "Total"),))
+    values = PrintedLine("7,660.50  383.00", (Piece(12, 60, "7,660.50"), Piece(125, 160, "383.00")))
+    txn = PrintedLine("03/11/2026 SHOP 10.00", (Piece(5, 200, "03/11/2026"),))
+    notice = PrintedLine("Thank you for banking with us", (Piece(5, 200, "Thank"),))
+    got = other_lines([head, values, txn, notice])
+    assert [l.text for l in got] == ["7,660.50  383.00"]
+    assert got[0].above is not None and got[0].above.text == head.text
+
+
+def test_other_lines_stop_at_two_hundred():
+    lines = [PrintedLine(f"Line {i} 1.00", (Piece(0, 10, "1.00"),)) for i in range(250)]
+    assert len(other_lines(lines)) == 200
+
+
+def test_the_statement_gives_its_other_lines_word_by_word():
+    st = read_statement(_bytes("statement.pdf"))
+    summary = [l for l in st.other if "Total amount due" in l.text]
+    assert len(summary) == 1
+    words = [p.text for p in summary[0].pieces]
+    assert words[:4] == ["Total", "amount", "due", "4,152.05"]
+    xs = [p.x0 for p in summary[0].pieces]
+    assert xs == sorted(xs) and all(p.x0 <= p.x1 for p in summary[0].pieces)
+    assert not any(import_pdf._START.match(l.text) for l in st.other)

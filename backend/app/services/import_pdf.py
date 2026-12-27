@@ -116,10 +116,36 @@ class PasswordNeeded(Exception):
         self.wrong = wrong
 
 
+@dataclass(frozen=True)
+class Piece:
+    """One printed word and where it sits across the page (points from the left edge)."""
+
+    x0: float
+    x1: float
+    text: str
+
+
+@dataclass(frozen=True)
+class PrintedLine:
+    """A printed line: its text (pieces joined with two spaces) and its words with positions.
+
+    ``above`` is the line printed just before it, set only on the lines ``other_lines`` returns.
+    """
+
+    text: str
+    pieces: tuple[Piece, ...]
+    above: PrintedLine | None = None
+
+
+# a statement's other lines (summary figures) sent with a preview: at most this many, never stored
+MAX_OTHER_LINES = 200
+
+
 @dataclass
 class PdfStatement:
     rows: list[ImportRow] = field(default_factory=list)
     unread: list[str] = field(default_factory=list)
+    other: list[PrintedLine] = field(default_factory=list)
 
 
 _READABLE = re.compile(r"^(?:\d[\d,]*\.\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d+)$")
@@ -133,7 +159,12 @@ def _better(a: str, b: str) -> str:
 
 
 def _join_line(pieces: list[tuple[float, float, float, str]]) -> str:
-    """One printed line from its pieces ``(y, x0, x1, text)``, left to right.
+    """One printed line from its pieces ``(y, x0, x1, text)``, left to right."""
+    return "  ".join(t for _, _, t in _kept(pieces))
+
+
+def _kept(pieces: list[tuple[float, float, float, str]]) -> list[list]:
+    """A line's pieces ``[x0, x1, text]``, left to right.
 
     A piece that lies over one already kept (more than half the narrower width) is the same spot printed
     twice, as some banks do; it is read once.
@@ -147,10 +178,36 @@ def _join_line(pieces: list[tuple[float, float, float, str]]) -> str:
                 break
         else:
             kept.append([x0, x1, text])
-    return "  ".join(t for _, _, t in kept)
+    return kept
 
 
-def _page_lines(layout) -> list[str]:
+def _words(x0: float, x1: float, text: str) -> list[Piece]:
+    """A piece's words, each placed by where its letters fall in the piece (an even spread)."""
+    width = (x1 - x0) / max(len(text), 1)
+    return [Piece(x0 + m.start() * width, x0 + m.end() * width, m.group()) for m in re.finditer(r"\S+", text)]
+
+
+def _printed(pieces: list[tuple[float, float, float, str]]) -> PrintedLine:
+    kept = _kept(pieces)
+    words = tuple(w for x0, x1, t in kept for w in _words(x0, x1, t))
+    return PrintedLine("  ".join(t for _, _, t in kept), words)
+
+
+def other_lines(lines: list[PrintedLine]) -> list[PrintedLine]:
+    """The lines that carry an amount but are not transactions (no date first), each with the line above."""
+    found: list[PrintedLine] = []
+    for i, line in enumerate(lines):
+        if len(found) >= MAX_OTHER_LINES:
+            break
+        if _START.match(" ".join(line.text.split())):
+            continue
+        if not any(_AMOUNT_TOKEN.match(p.text) for p in line.pieces):
+            continue
+        found.append(dataclasses.replace(line, above=dataclasses.replace(lines[i - 1], above=None) if i else None))
+    return found
+
+
+def _page_lines(layout) -> list[PrintedLine]:
     pieces: list[tuple[float, float, float, str]] = []
 
     def walk(obj) -> None:
@@ -171,7 +228,7 @@ def _page_lines(layout) -> list[str]:
             lines[-1].append(piece)
         else:
             lines.append([piece])
-    return [_join_line(line) for line in lines]
+    return [_printed(line) for line in lines]
 
 
 # text drawn in these modes is not seen (3: invisible, 7: only a clipping path); some banks hide a layer of
@@ -218,6 +275,11 @@ def _disguised(spec) -> dict[str, str]:
 
 def read_lines(content: bytes, password: str | None = None) -> list[str]:
     """Every printed line of the PDF, page by page."""
+    return [line.text for line in read_printed_lines(content, password)]
+
+
+def read_printed_lines(content: bytes, password: str | None = None) -> list[PrintedLine]:
+    """Every printed line of the PDF, page by page, with where each word sits."""
     if len(content) > MAX_PDF_BYTES:
         raise ImportError_("a PDF statement can be at most 10 MB")
     try:
@@ -236,7 +298,7 @@ def read_lines(content: bytes, password: str | None = None) -> list[str]:
     manager = _DecodingFonts()
     device = _SeenTextOnly(manager, laparams=LAParams())
     interpreter = PDFPageInterpreter(manager, device)
-    lines: list[str] = []
+    lines: list[PrintedLine] = []
     try:
         for page in pages:
             interpreter.process_page(page)
@@ -361,7 +423,7 @@ def read_statement(content: bytes, password: str | None = None) -> PdfStatement:
     """Read a statement. Every failure is a PasswordNeeded or a plain ImportError_, never a crash."""
     _budget.left = MAX_EXPANDED_BYTES
     try:
-        lines = read_lines(content, password)
+        printed = read_printed_lines(content, password)
     except (PasswordNeeded, ImportError_):
         raise
     except (_TooLarge, MemoryError) as exc:
@@ -370,13 +432,13 @@ def read_statement(content: bytes, password: str | None = None) -> PdfStatement:
         raise ImportError_("this file could not be read as a PDF") from exc
     finally:
         _budget.left = None
-    rows, unread = parse_lines(lines)
+    rows, unread = parse_lines([line.text for line in printed])
     if not rows and not unread:
         raise ImportError_(
             "No card transactions were found in this PDF. Some banks draw the figures as pictures rather than "
             "text, which cannot be read; download the transactions as CSV from the bank's website instead"
         )
-    return PdfStatement(rows=rows, unread=unread)
+    return PdfStatement(rows=rows, unread=unread, other=other_lines(printed))
 
 
 # at most this many statements are read at once; the rest wait their turn (one gate per event loop)
@@ -427,4 +489,17 @@ async def read_statement_isolated(content: bytes, password: str | None = None) -
                   payee_name=r["payee_name"], notes=None, account_id=None, external_id=r["external_id"])
         for r in result["rows"]
     ]
-    return PdfStatement(rows=rows, unread=list(result.get("unread") or []))
+    return PdfStatement(rows=rows, unread=list(result.get("unread") or []),
+                        other=[line_from_json(o) for o in (result.get("other") or [])][:MAX_OTHER_LINES])
+
+
+def line_to_json(line: PrintedLine) -> dict:
+    return {"text": line.text, "pieces": [[p.x0, p.x1, p.text] for p in line.pieces],
+            "above": line_to_json(line.above) if line.above else None}
+
+
+def line_from_json(raw: dict) -> PrintedLine:
+    return PrintedLine(
+        text=str(raw["text"]), pieces=tuple(Piece(float(a), float(b), str(t)) for a, b, t in raw["pieces"]),
+        above=line_from_json(raw["above"]) if raw.get("above") else None,
+    )
