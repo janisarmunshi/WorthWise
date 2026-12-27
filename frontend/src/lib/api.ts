@@ -95,6 +95,8 @@ export interface Account {
   details?: AccountDetails | null
   /** A card's statement password is saved (the value never reaches the browser). */
   has_statement_password?: boolean
+  /** The card's statement layout (own or shared); missing from the layouts list means withdrawn */
+  statement_layout_id?: string | null
 }
 export interface AccountDetails {
   kind?: 'bank' | 'card' | 'wallet' | 'cash' | null
@@ -1004,6 +1006,50 @@ export interface ImportPreviewResponse {
   rows: ImportPreviewRow[]
   /** PDF statements: dated lines that could not be read */
   unread_lines?: string[]
+  /** PDF statements: the lines with an amount that are not transactions (the summary box); never stored */
+  other_lines?: OtherLine[]
+  /** The statement's own totals checked against the rows read, with the card's or the chosen layout */
+  totals?: StatementTotalsResult | null
+  /** Layouts whose labels are all on this statement, when no layout was used */
+  suggested_layouts?: { id: string; name: string; bank: string }[]
+}
+export type LayoutFigure = 'total_due' | 'previous_balance' | 'credits' | 'charges' | 'minimum_due'
+export interface LayoutAnchor { label: string; where: 'same_line' | 'below'; index: number }
+export interface StatementLayout {
+  id: string
+  name: string
+  bank: string
+  status: 'private' | 'offered' | 'shared' | 'declined' | 'withdrawn'
+  /** Taught by this organisation (otherwise shared with everyone) */
+  own: boolean
+  anchors: Partial<Record<LayoutFigure, LayoutAnchor>>
+  admin_note: string | null
+}
+export interface AdminStatementLayout {
+  id: string
+  name: string
+  bank: string
+  status: StatementLayout['status']
+  anchors: Partial<Record<LayoutFigure, LayoutAnchor>>
+  org_name: string | null
+  offered_at: string | null
+  admin_note: string | null
+}
+export interface StatementLayoutIn {
+  name: string
+  bank: string
+  anchors: Partial<Record<LayoutFigure, LayoutAnchor>>
+}
+export interface LinePiece { x0: number; x1: number; text: string }
+export interface OtherLine { text: string; pieces: LinePiece[]; above?: OtherLine | null }
+export interface TotalsCheck { name: 'charges' | 'credits' | 'balance'; statement: string; read: string; difference: string; ok: boolean }
+export interface StatementTotalsResult {
+  layout_id: string
+  layout_name: string | null
+  /** The card's shared layout was withdrawn: choose another */
+  withdrawn: boolean
+  figures: Partial<Record<LayoutFigure, string | null>>
+  checks: TotalsCheck[]
 }
 export interface ImportConfirmRow {
   date: string
@@ -1220,6 +1266,29 @@ export const wwApi = {
     api.put<Account>(`/accounts/${accountId}/statement-password`, { password }).then((r) => r.data),
   removeStatementPassword: (accountId: string) =>
     api.delete<Account>(`/accounts/${accountId}/statement-password`).then((r) => r.data),
+  listStatementLayouts: () => api.get<StatementLayout[]>('/statement-layouts').then((r) => r.data),
+  createStatementLayout: (body: StatementLayoutIn) =>
+    api.post<StatementLayout>('/statement-layouts', body).then((r) => r.data),
+  updateStatementLayout: (id: string, body: Partial<StatementLayoutIn>) =>
+    api.patch<StatementLayout>(`/statement-layouts/${id}`, body).then((r) => r.data),
+  deleteStatementLayout: (id: string) => api.delete(`/statement-layouts/${id}`).then(() => undefined),
+  offerStatementLayout: (id: string) =>
+    api.post<StatementLayout>(`/statement-layouts/${id}/offer`).then((r) => r.data),
+  withdrawLayoutOffer: (id: string) =>
+    api.post<StatementLayout>(`/statement-layouts/${id}/withdraw-offer`).then((r) => r.data),
+  /** The layout this card's PDF statements are checked with, or none. */
+  setCardLayout: (accountId: string, layoutId: string | null) =>
+    api.put<Account>(`/accounts/${accountId}/statement-layout`, { layout_id: layoutId }).then((r) => r.data),
+  adminListLayouts: (status: 'offered' | 'shared') =>
+    api.get<AdminStatementLayout[]>('/admin/statement-layouts', { params: { status } }).then((r) => r.data),
+  adminShareLayout: (id: string) =>
+    api.post<AdminStatementLayout>(`/admin/statement-layouts/${id}/share`).then((r) => r.data),
+  adminDeclineLayout: (id: string, note: string) =>
+    api.post<AdminStatementLayout>(`/admin/statement-layouts/${id}/decline`, { note }).then((r) => r.data),
+  adminEditLayout: (id: string, body: Partial<StatementLayoutIn>) =>
+    api.patch<AdminStatementLayout>(`/admin/statement-layouts/${id}`, body).then((r) => r.data),
+  adminWithdrawLayout: (id: string) =>
+    api.post<AdminStatementLayout>(`/admin/statement-layouts/${id}/withdraw`).then((r) => r.data),
   previewImport: (form: FormData) =>
     api.post<ImportPreviewResponse>('/transactions/import/preview', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
