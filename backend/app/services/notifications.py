@@ -205,6 +205,8 @@ async def _record(row_id: uuid.UUID, household_id: uuid.UUID, user_id: uuid.UUID
 
 async def send_due(now: datetime) -> int:
     """Deliver every queued row whose time has come, each at most once; returns how many went out."""
+    from app.services import notification_kinds  # noqa: F401 - every kind registered, however this is called
+
     async with core_db.system_session() as s:
         due = (await s.execute(
             select(Notification.id, Notification.household_id, Notification.user_id, Household.owner_user_id, Household.is_active)

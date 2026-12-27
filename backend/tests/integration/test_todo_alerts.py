@@ -309,3 +309,32 @@ async def test_rows_hold_no_message_text(env, sent, wa_on):
         for col in Notification.__table__.columns:
             value = getattr(r, col.key)
             assert not (isinstance(value, str) and ("Zebra" in value or "secret" in value)), col.key
+
+
+async def test_an_erased_account_is_not_told(env, sent, wa_on):
+    client, sys_sessions, _ = env
+    _subs, h, ids, _home, _fam = await _world(client)
+    await _user(sys_sessions, ids["own"], whatsapp_number="+919800000001", whatsapp_opt_in_at=EVE - timedelta(days=1))
+    await _add(client, h["own"], "Pay rent")
+    await todo_alerts.produce(EVE)
+    # what the account-deletion webhook leaves behind
+    await _user(sys_sessions, ids["own"], email=None, phone=None, display_name=None, whatsapp_number=None, whatsapp_opt_in_at=None)
+    await send_due(EVE)
+    assert sent["mail"] == [] and sent["wa"] == []
+    assert {st for _u, _c, st in await _statuses(sys_sessions)} == {"cancelled"}
+
+
+async def test_a_member_removed_after_queuing_is_not_told(env, sent):
+    from app.models.enums import MemberStatus
+    from app.models.household import HouseholdMember
+
+    client, sys_sessions, _ = env
+    subs, h, ids, _home, fam = await _world(client)
+    await _add(client, h["own"], "Renew the FD", fam, assignee_id=ids["mem"])
+    await todo_alerts.produce(EVE)
+    async with sys_sessions() as s:
+        await s.execute(update(HouseholdMember).where(HouseholdMember.user_id == uuid.UUID(ids["mem"]))
+                        .values(status=MemberStatus.suspended))
+        await s.commit()
+    await send_due(EVE)
+    assert _to(sent, subs["mem"]) == [] and len(_to(sent, subs["own"])) == 1
