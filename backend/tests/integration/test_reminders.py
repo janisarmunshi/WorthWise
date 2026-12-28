@@ -800,3 +800,168 @@ async def test_ended_note_waits_while_the_morning_email_is_off(env, mails, monke
     await run_reminders(at(day + timedelta(days=2), 8))
     assert any(ENDED in m[2].splitlines() for m in mails if m[0] == email)
     assert await _noted(sys_sessions, d.id) is True
+
+
+# --- fix round 1: the note's household key, who is told, and a stale note -------------------------------
+
+# 13:00 in Kolkata is 07:30 UTC: past the morning for an owner there and for a member on UTC
+LATE_MORNING = 13
+
+
+async def _admin(client, sys_sessions, org, acc=None):
+    """A second member (admin, full rights, UTC); with ``acc``, the one who switched that setup on."""
+    from sqlalchemy import select, update
+
+    from app.models.debtor import Debtor
+    from app.models.household import HouseholdMember
+    from app.models.user import AppUser
+    from tests.integration.helpers import dev
+
+    handle = f"adm-{uuid.uuid4().hex[:6]}"
+    h = auth(dev(handle, org, "admin"))
+    assert (await client.get(f"{API}/me", headers=h)).status_code == 200
+    async with sys_sessions() as s:
+        uid = (await s.execute(select(AppUser.id).where(AppUser.email == f"{handle}@example.com"))).scalar_one()
+        await s.execute(update(HouseholdMember).where(HouseholdMember.user_id == uid).values(can_view_shadow=True))
+        if acc is not None:
+            await s.execute(update(Debtor).where(Debtor.account_id == uuid.UUID(acc)).values(set_up_by=uid))
+        await s.commit()
+    return h, f"{handle}@example.com", uid
+
+
+async def _ended_rent_in(client, sys_sessions, monkeypatch, *, primary=None):
+    """Like ``_ended_rent``, with an optional hidden part on the rent line."""
+    from sqlalchemy import select, update
+
+    from app.models.debtor import Debtor
+    from tests.integration.test_debt_reminders import RENT_DUE, _org, _rent_account, _switch_on
+
+    own, b, email = await _org(client, sys_sessions)
+    acc = await _rent_account(client, own, b, primary=primary)
+    await _switch_on(client, own, acc, monkeypatch)
+    async with sys_sessions() as s:
+        await s.execute(update(Debtor).where(Debtor.account_id == uuid.UUID(acc)).values(ended_for=RENT_DUE, ended_noted=False))
+        d = (await s.execute(select(Debtor).where(Debtor.account_id == uuid.UUID(acc)))).scalar_one()
+        await s.commit()
+    return own, acc, email, d, None
+
+
+def _ended_to(mails, email) -> bool:
+    return any(ENDED in m[2].splitlines() for m in mails if m[0] == email)
+
+
+async def test_ended_note_with_a_hidden_part_after_another_households_cards(env, mails, monkeypatch):
+    """The note's amount is worked out under its own household's key, whatever the run did before."""
+    from datetime import date
+
+    from tests.integration.test_debt_reminders import at
+
+    client, sys_sessions, _ = env
+    day = date(2026, 12, 20)
+    # another organisation whose card payments the run checks first (its key on the shared session)
+    _org, _sub, own1, _home, _shop = await _org_with_bill(client)
+    await _card(client, own1, due=day + timedelta(days=2))
+    _own, _acc, email, d, _ = await _ended_rent_in(client, sys_sessions, monkeypatch, primary="60")
+    await run_reminders(at(day, LATE_MORNING))
+    assert _ended_to(mails, email)  # the whole amount, hidden part included, to the person who set it up
+    assert await _noted(sys_sessions, d.id) is True
+
+
+async def test_ended_note_goes_to_the_owner_when_the_setter_lost_full_amounts(env, mails, monkeypatch):
+    from datetime import date
+
+    from sqlalchemy import update
+
+    from app.core.security import DEV_ROLE_PERMISSIONS
+    from app.models.household import HouseholdMember
+    from tests.integration.test_debt_reminders import at
+
+    client, sys_sessions, _ = env
+    own, acc, owner_email, d, _ = await _ended_rent_in(client, sys_sessions, monkeypatch)
+    _h, admin_email, uid = await _admin(client, sys_sessions, await _org_of(client, own), acc)
+    async with sys_sessions() as s:  # full amounts taken away
+        perms = [p for p in DEV_ROLE_PERMISSIONS["admin"] if p != "transaction.view_shadow"]
+        await s.execute(update(HouseholdMember).where(HouseholdMember.user_id == uid).values(token_permissions=perms))
+        await s.commit()
+    await run_reminders(at(date(2026, 12, 20), LATE_MORNING))
+    assert not any("have ended" in m[2] for m in mails if m[0] == admin_email)
+    assert _ended_to(mails, owner_email)
+    assert await _noted(sys_sessions, d.id) is True
+
+
+async def _org_of(client, own) -> uuid.UUID:
+    """The org id behind an owner's dev token (``dev:{sub}:{email}:{org}:{role}``)."""
+    return uuid.UUID(own["Authorization"].split(":")[3])
+
+
+async def test_ended_note_goes_to_the_setter_while_they_qualify(env, mails, monkeypatch):
+    from datetime import date
+
+    from tests.integration.test_debt_reminders import at
+
+    client, sys_sessions, _ = env
+    own, acc, owner_email, d, _ = await _ended_rent_in(client, sys_sessions, monkeypatch)
+    _h, admin_email, _uid = await _admin(client, sys_sessions, await _org_of(client, own), acc)
+    await run_reminders(at(date(2026, 12, 20), LATE_MORNING))
+    assert _ended_to(mails, admin_email) and not _ended_to(mails, owner_email)
+    assert await _noted(sys_sessions, d.id) is True
+
+
+async def test_ended_note_goes_to_the_owner_when_the_setters_email_is_off(env, mails, monkeypatch):
+    from datetime import date
+
+    from tests.integration.test_debt_reminders import at
+
+    client, sys_sessions, _ = env
+    own, acc, owner_email, d, _ = await _ended_rent_in(client, sys_sessions, monkeypatch)
+    h, admin_email, _uid = await _admin(client, sys_sessions, await _org_of(client, own), acc)
+    assert (await client.put(f"{API}/me/reminders", json={"days_before": 0}, headers=h)).status_code == 200
+    await run_reminders(at(date(2026, 12, 20), LATE_MORNING))
+    assert not any(m[0] == admin_email for m in mails)
+    assert _ended_to(mails, owner_email)
+    assert await _noted(sys_sessions, d.id) is True
+
+
+async def test_ended_note_waits_when_nobody_qualifies(env, mails, monkeypatch):
+    from datetime import date
+
+    from tests.integration.test_debt_reminders import at
+
+    client, sys_sessions, _ = env
+    own, acc, owner_email, d, _ = await _ended_rent_in(client, sys_sessions, monkeypatch)
+    h, admin_email, _uid = await _admin(client, sys_sessions, await _org_of(client, own), acc)
+    for who in (h, own):
+        assert (await client.put(f"{API}/me/reminders", json={"days_before": 0}, headers=who)).status_code == 200
+    await run_reminders(at(date(2026, 12, 20), LATE_MORNING))
+    assert not any(m[0] in (admin_email, owner_email) for m in mails)
+    assert await _noted(sys_sessions, d.id) is False
+
+
+async def test_stale_ended_note_is_dropped(env, mails, monkeypatch):
+    """The ended charge was paid and reminders restarted for a newer one, or nothing is owed any more:
+    no note, and it is marked done."""
+    from datetime import date
+
+    from sqlalchemy import update
+
+    from app.models.debtor import Debtor
+    from tests.integration.test_debt_reminders import RENT_DUE, _pay, at
+
+    client, sys_sessions, _ = env
+    _own, _acc, email, d, _ = await _ended_rent_in(client, sys_sessions, monkeypatch)
+    async with sys_sessions() as s:  # Final's limit was reached for an older charge, since paid
+        await s.execute(update(Debtor).where(Debtor.id == d.id).values(ended_for=RENT_DUE - timedelta(days=30)))
+        await s.commit()
+    day = date(2026, 12, 20)
+    await run_reminders(at(day, 8))
+    assert not any("have ended" in m[2] for m in mails if m[0] == email)
+    assert await _noted(sys_sessions, d.id) is True
+
+    own2, acc2, email2, d2, _ = await _ended_rent_in(client, sys_sessions, monkeypatch)
+    from tests.integration.helpers import book
+
+    b = await book(client, own2, name="Pay book")
+    await _pay(client, own2, b, acc2)  # all paid
+    await run_reminders(at(day, 8))
+    assert not any("have ended" in m[2] for m in mails if m[0] == email2)
+    assert await _noted(sys_sessions, d2.id) is True

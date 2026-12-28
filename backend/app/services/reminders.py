@@ -5,11 +5,12 @@ morning, covering what falls due within the number of days they chose (owners an
 everyone else to off), and only for projects they can see.
 
 It also carries, once, the note that reminders to someone who owes money have ended (Final's limit
-reached, ``Debtor.ended_for``), to the person reminders go out for
-(``lending_reminders.sender_for``: whoever switched the setup on while still a member, else the
-first owner). The note is marked done only once that person's email has gone; while their
-morning email is off, or before their morning, it waits. A note alone is enough for the email
-to go.
+reached, ``Debtor.ended_for``): to the person who switched the setup on while they are an active
+member, still pass the check switching it on needs and have the morning email on, else to the
+first active owner who does (``_told``). The note is marked done only once that email has gone;
+before that person's morning, or while nobody qualifies, it waits. A note alone is enough for
+the email to go. A stale note (the ended charge paid and reminders restarted, or nothing owed)
+is marked done without being sent.
 """
 
 from __future__ import annotations
@@ -47,7 +48,6 @@ from app.services.lending_reminders import (
     fmt_money,
     fmt_short_date,
     owed_for,
-    sender_for,
 )
 
 log = logging.getLogger(__name__)
@@ -286,41 +286,112 @@ def ended_line(name: str, owed: str) -> str:
     return f"Reminders to {name} have ended: the final reminders went and {owed} is still owed."
 
 
+# an active member with an email, and whether their morning email is on
+Member = tuple[HouseholdMember, AppUser, bool]
+
+
+async def _may_be_told(
+    session, user: AppUser, member: HouseholdMember, account: Account, loan
+) -> bool:
+    """The check switching the setup on needs: on a loan, transaction.create and write access to
+    the loan's project; otherwise account.manage and full amounts in every project the account is
+    used in."""
+    from fastapi import HTTPException
+
+    from app.api.v1.debt_reminders import _may_change_loan, _may_manage
+
+    ctx = member_context(session, user, member)
+    try:
+        if loan is not None:
+            _may_change_loan(ctx, loan)
+        else:
+            await _may_manage(ctx, account)
+    except HTTPException:
+        return False
+    return True
+
+
+async def _told(
+    session, d: Debtor, account: Account, loan, members: list[Member]
+) -> uuid.UUID | None:
+    """Who hears that a setup's reminders ended: the person who switched it on (a loan's creator
+    when nobody is recorded, as for the sender) while they are an active member, still pass the
+    switch-on check and have the morning email on; otherwise the first active owner who does.
+    None: it waits."""
+    preferred = d.set_up_by or (loan.created_by if loan is not None else None)
+    owners = sorted(
+        (x for x in members if x[0].org_role == "owner"), key=lambda x: (x[0].created_at, x[0].id)
+    )
+    order = [x for x in members if x[1].id == preferred]
+    order += [x for x in owners if x[1].id != preferred]
+    for member, user, email_on in order:
+        if email_on and await _may_be_told(session, user, member, account, loan):
+            return user.id
+    return None
+
+
+async def _mark_noted(session, debtor_id: uuid.UUID, ended_for: date) -> None:
+    """Told once; a newer end recorded meanwhile is told again."""
+    await session.execute(
+        update(Debtor)
+        .where(Debtor.id == debtor_id, Debtor.ended_for == ended_for)
+        .values(ended_noted=True)
+    )
+
+
 async def _ended_notes(
-    s, wanted: dict[tuple[uuid.UUID, uuid.UUID], date]
+    household_id: uuid.UUID,
+    owner_id: uuid.UUID,
+    members: list[Member],
+    planned: dict[tuple[uuid.UUID, uuid.UUID], date],
+    today_utc: date,
 ) -> dict[tuple[uuid.UUID, uuid.UUID], list[tuple[uuid.UUID, date, str]]]:
-    """Not-yet-noted ended setups, by (household, person told), for the people getting an email
-    now (``wanted``: their local today). Each is (debtor id, its ended_for, the line)."""
+    """One household's not-yet-noted ended setups, by (household, person told), for the people
+    getting an email now (``planned``: their local today). Each is (debtor id, its ended_for, the
+    line). Worked out in the household's own session, so under its own line key. A stale note (the
+    ended charge paid, or nothing owed) is marked done without being sent."""
     from app.services.debt_accounts import account_debt, loan_for
+    from app.services.nominees import scoped_session
 
     out: dict[tuple[uuid.UUID, uuid.UUID], list[tuple[uuid.UUID, date, str]]] = {}
-    households = {h for h, _u in wanted}
-    if not households:
-        return out
-    rows = (
-        await s.execute(
-            select(Debtor, Account)
-            .join(Account, Account.id == Debtor.account_id)
-            .where(
-                Debtor.household_id.in_(households),
-                Debtor.enabled.is_(True),
-                Debtor.ended_for.is_not(None),
-                Debtor.ended_noted.is_(False),
+    session = await scoped_session(household_id, owner_id)
+    try:
+        rows = (
+            await session.execute(
+                select(Debtor, Account)
+                .join(Account, Account.id == Debtor.account_id)
+                .where(
+                    Debtor.household_id == household_id,
+                    Debtor.enabled.is_(True),
+                    Debtor.ended_for.is_not(None),
+                    Debtor.ended_noted.is_(False),
+                )
+                .order_by(Debtor.created_at, Debtor.id)
             )
-            .order_by(Debtor.created_at, Debtor.id)
-        )
-    ).all()
-    for d, account in rows:
-        loan = await loan_for(s, d.account_id)
-        to = (await sender_for(s, d, loan)).user_id
-        key = (d.household_id, to)
-        if to is None or key not in wanted:
-            continue  # nobody to tell, or no email for them now: it waits
-        debt = await account_debt(s, d.household_id, account, d, wanted[key])
-        if debt is None or debt.owed <= 0:
-            continue
-        line = ended_line(clean_name(d.name, "them"), fmt_money(debt.owed, debt.currency))
-        out.setdefault(key, []).append((d.id, d.ended_for, line))
+        ).all()
+        for d, account in rows:
+            debtor_id = d.id
+            try:
+                async with session.begin_nested():  # one bad account leaves the others' notes alone
+                    loan = await loan_for(session, d.account_id)
+                    to = await _told(session, d, account, loan, members)
+                    key = (household_id, to)
+                    today = planned.get(key, today_utc)
+                    debt = await account_debt(session, household_id, account, d, today)
+                    if debt is None or debt.owed <= 0 or debt.due_on != d.ended_for:
+                        # reminders restarted for a newer charge, or nothing owed: stale
+                        await _mark_noted(session, d.id, d.ended_for)
+                        continue
+                    if to is None or key not in planned:
+                        continue  # nobody to tell, or no email for them now: it waits
+                    owed = fmt_money(debt.owed, debt.currency)
+                    line = ended_line(clean_name(d.name, "them"), owed)
+                    out.setdefault(key, []).append((d.id, d.ended_for, line))
+            except Exception:  # noqa: BLE001
+                log.exception("ended-reminder note for debtor %s failed", debtor_id)
+        await session.commit()
+    finally:
+        await session.close()
     return out
 
 
@@ -333,7 +404,7 @@ async def run_reminders(now: datetime | None = None) -> int:
     async with core_db.system_session() as s:
         rows = (
             await s.execute(
-                select(HouseholdMember, AppUser, Household.name)
+                select(HouseholdMember, AppUser, Household.name, Household.owner_user_id)
                 .join(AppUser, AppUser.id == HouseholdMember.user_id)
                 .join(Household, Household.id == HouseholdMember.household_id)
                 .where(HouseholdMember.status == MemberStatus.active, Household.is_active.is_(True), AppUser.email.is_not(None))
@@ -343,9 +414,13 @@ async def run_reminders(now: datetime | None = None) -> int:
         prefs = {(p.household_id, p.user_id): p for p in (await s.execute(select(ReminderPref))).scalars()}
         plan: list[tuple[uuid.UUID, uuid.UUID, str, str, date, list[Due], int]] = []
         project_names: dict[uuid.UUID, dict[uuid.UUID, str]] = {}
-        for member, user, org in rows:
+        people: dict[uuid.UUID, list[Member]] = {}
+        owner_of: dict[uuid.UUID, uuid.UUID] = {}
+        for member, user, org, owner_id in rows:
             pref = prefs.get((member.household_id, user.id))
             days = days_for(pref, member.org_role)
+            people.setdefault(member.household_id, []).append((member, user, days > 0))
+            owner_of[member.household_id] = owner_id
             if days <= 0:
                 continue
             local = _local_now(now, user.time_zone)
@@ -384,11 +459,27 @@ async def run_reminders(now: datetime | None = None) -> int:
                 except Exception:  # the rest of the email still goes out
                     log.exception("card payments for the morning email failed in household %s", member.household_id)
             plan.append((member.household_id, user.id, user.email, org, today, items, days))
-        try:
-            ended = await _ended_notes(s, {(p[0], p[1]): p[4] for p in plan})
-        except Exception:  # the rest of the email still goes out; the notes wait for another day
-            log.exception("ended-reminder notes for the morning email failed")
-            ended = {}
+        planned = {(p[0], p[1]): p[4] for p in plan}
+        pending = set(
+            (
+                await s.execute(
+                    select(Debtor.household_id).where(
+                        Debtor.enabled.is_(True),
+                        Debtor.ended_for.is_not(None),
+                        Debtor.ended_noted.is_(False),
+                    ).distinct()
+                )
+            ).scalars()
+        )
+        ended: dict[tuple[uuid.UUID, uuid.UUID], list[tuple[uuid.UUID, date, str]]] = {}
+        for household_id in pending & {h for h, _u in planned}:
+            try:  # each household on its own: one failing never stops the others' notes
+                ended.update(await _ended_notes(
+                    household_id, owner_of[household_id], people[household_id], planned,
+                    now.astimezone(UTC).date(),
+                ))
+            except Exception:  # noqa: BLE001 - the email still goes out; the notes wait
+                log.exception("ended-reminder notes for household %s failed", household_id)
 
     for household_id, user_id, email, org, today, items, days in plan:
         notes = ended.get((household_id, user_id), [])
@@ -410,12 +501,8 @@ async def run_reminders(now: datetime | None = None) -> int:
                 session.add(pref)
             pref.last_sent_on = today
             if mailed:
-                for debtor_id, ended_for, _line in notes:  # told once; a newer end is told again
-                    await session.execute(
-                        update(Debtor)
-                        .where(Debtor.id == debtor_id, Debtor.ended_for == ended_for)
-                        .values(ended_noted=True)
-                    )
+                for debtor_id, ended_for, _line in notes:
+                    await _mark_noted(session, debtor_id, ended_for)
             await session.commit()
         finally:
             await session.close()
