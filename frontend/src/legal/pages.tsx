@@ -62,7 +62,7 @@ function Privacy() {
         <li><strong>The CountPanda administrator.</strong> To fix a problem, the administrator can open an organisation&apos;s books read-only: they can&apos;t change anything, export the organisation&apos;s data or download an account&apos;s ledger. They can open its reports and attached receipts. Each opening is recorded in the log.</li>
         <li><strong>Statement layouts you offer.</strong> If you offer a statement layout to everyone, the CountPanda administrator sees its name, bank and label words; once shared, every CountPanda user can pick it. A layout never holds amounts from your statements.</li>
         <li><strong>Our mail server.</strong> Emails go out through our own mail server, mail.marketyantra.com.</li>
-        <li><strong>WhatsApp (Meta).</strong> If you turn on WhatsApp notifications, Meta delivers them and receives your number and the message.</li>
+        <li><strong>WhatsApp (Meta).</strong> If you turn on WhatsApp notifications, or WhatsApp reminders to someone who owes you, Meta delivers them and receives the number each one goes to and the message.</li>
         <li><strong>Rate and price services.</strong> To show exchange rates and fund or coin prices, the server asks public services (open.er-api.com, AMFI and CoinGecko) for codes such as a currency or fund code. Nothing about you is sent.</li>
         <li><strong>Our hosting provider</strong> runs the server your data is stored on.</li>
         <li><strong>Authorities</strong>, when the law requires us to share something.</li>

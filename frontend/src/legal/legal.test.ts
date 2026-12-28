@@ -54,6 +54,9 @@ describe('privacy notice and terms', () => {
     expect(privacy).toContain('automatic reminder to someone who owes you:')
     expect(privacy).toContain('reminders to people who owe you (rent, customers, loans), only for accounts you switch on, which go out in your name')
     expect(privacy).not.toContain('money-lent reminder')
+    // Meta also receives the number and message of WhatsApp reminders to people who owe you
+    expect(privacy).toContain('WhatsApp reminders to someone who owes you')
+    expect(privacy).not.toContain('receives your number and the message')
   })
 
   it('the privacy notice covers statement passwords and PDF statements as they work today', () => {
