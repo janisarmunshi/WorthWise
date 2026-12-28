@@ -1226,7 +1226,8 @@ def test_debt_reminders_upgrade_and_downgrade(db_url):
     _ensure_ww_system(db_url)
     _ensure_ww_app(db_url)
     seeded, ids = _seed_loans_0041(db_url, {
-        "auto": {"reminder_mode": "auto", "contact_email": "ravi@example.com", "contact_phone": "+919800000001",
+        "auto": {"reminder_mode": "auto", "due_on": (dt.date.today() - dt.timedelta(days=10)).isoformat(),
+                 "contact_email": "ravi@example.com", "contact_phone": "+919800000001",
                  "whatsapp_consent_at": "2026-11-02 10:00+00", "borrower_link_version": 3,
                  "stops": '{"old@example.com": "2026-10-01T10:00:00+00:00"}'},
         "manual": {"contact_email": "asha@example.com"},
@@ -1305,5 +1306,30 @@ def test_finished_loans_move_over_ended(db_url):
             rows = c.execute(text("SELECT enabled, ended_for, ended_noted, hold_level, raised_level, paused_until "
                                   "FROM debtor")).all()
         assert [tuple(r) for r in rows] == [(True, dt.date(2026, 5, 1), True, None, None, None)]
+    finally:
+        eng.dispose()
+
+
+def test_auto_loans_past_the_old_schedule_move_over_ended(db_url):
+    """The old schedule's last stage runs until 7 * (6 + 1) = 49 days after the due date. An automatic loan
+    already past that window comes over ended (whatever its history), so a debtor the old sender had gone
+    quiet on is not woken up; one still inside the window carries on."""
+    import datetime as dt
+
+    _ensure_ww_system(db_url)
+    _ensure_ww_app(db_url)
+    today = dt.date.today()
+    past, inside = today - dt.timedelta(days=60), today - dt.timedelta(days=20)
+    seeded, ids = _seed_loans_0041(db_url, {
+        "dormant": {"reminder_mode": "auto", "contact_email": "old@example.com", "due_on": past.isoformat()},
+        "running": {"reminder_mode": "auto", "contact_email": "new@example.com", "due_on": inside.isoformat()},
+    })
+    command.upgrade(_cfg(), REV_0042)
+    eng = create_engine(db_url)
+    try:
+        with eng.connect() as c:
+            rows = {r[0]: tuple(r[1:]) for r in c.execute(text(
+                "SELECT d.name, d.enabled, d.ended_for, d.ended_noted FROM debtor d"))}
+        assert rows == {"dormant": (True, past, True), "running": (True, None, False)}
     finally:
         eng.dispose()

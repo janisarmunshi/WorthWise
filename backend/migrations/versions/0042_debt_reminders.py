@@ -6,8 +6,10 @@
   the defaults).
 * Every loan with a contact (email or phone) or with automatic reminders gets a setup on its account,
   switched on for automatic loans, which then keep ``reminder_mode = 'manual'`` (``auto`` lives on the
-  setup now). A loan whose six weekly overdue reminders all went out for its due date moves over as ended
-  for that date, already noted (no morning note for an ending from before the upgrade).
+  setup now). An automatic loan whose six weekly overdue reminders all went out for its due date, or that is
+  already past the old schedule (49 days or more after its due date, when the old sender had no stage left),
+  moves over as ended for that date, already noted (no morning note for an ending from before the upgrade),
+  so a borrower the old sender had gone quiet on is not woken up.
 * ``lending`` loses ``contact_phone``, ``contact_email``, ``stops``, ``borrower_link_version`` and
   ``whatsapp_consent_at``. Downgrade copies them back from the setups (and ``auto`` where switched on).
 
@@ -145,10 +147,13 @@ def _move_loan_contacts() -> None:
         LEFT JOIN LATERAL (
             SELECT l.due_on
             WHERE l.reminder_mode = 'auto' AND l.due_on IS NOT NULL
-              AND (SELECT count(DISTINCT n.stage_number) FROM notification n
-                   WHERE n.kind = 'lending_reminder' AND n.subject_id = l.id AND n.stage = 'overdue'
-                     AND n.for_date = l.due_on AND n.stage_number BETWEEN 1 AND 6
-                     AND n.status IN ('sent', 'sending')) = 6
+              AND ((SELECT count(DISTINCT n.stage_number) FROM notification n
+                    WHERE n.kind = 'lending_reminder' AND n.subject_id = l.id AND n.stage = 'overdue'
+                      AND n.for_date = l.due_on AND n.stage_number BETWEEN 1 AND 6
+                      AND n.status IN ('sent', 'sending')) = 6
+                   -- past the old schedule: lending_reminders.current_stage has no stage left once
+                   -- (today - due_on) // 7 > 6, i.e. 49 days or more after the due date
+                   OR current_date - l.due_on >= 49)
         ) f ON true
         WHERE l.contact_email IS NOT NULL OR l.contact_phone IS NOT NULL OR l.reminder_mode = 'auto'
         ORDER BY l.account_id, l.reminder_mode = 'auto' DESC, l.created_at DESC
