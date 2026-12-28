@@ -35,6 +35,7 @@ from app.services.debt_schedule import (
 from app.services.hidden_amounts import KEY_INFO, attach_key, hidden_for_lines
 from app.services.lending_reminders import KIND as LENDING_KIND
 from app.services.lending_reminders import fmt_date, owed_for
+from app.services.todo_alerts import local_now
 
 RECEIVABLES = "1300"
 KIND = "debt_reminder"
@@ -217,12 +218,16 @@ def _level_of(row: Notification) -> int | None:
 
 
 async def sent_and_history(
-    session: AsyncSession, debtor_id: uuid.UUID | None, loan_id: uuid.UUID | None
+    session: AsyncSession,
+    debtor_id: uuid.UUID | None,
+    loan_id: uuid.UUID | None,
+    tz: str | None = None,
 ) -> tuple[list[Sent], list[HistoryRow]]:
     """What counts as sent for the schedule, and the newest 50 for the history list.
 
     Old loan reminders count as level 0 (before/due) or 1 (overdue) and never toward Final's limit.
-    A failed send is listed but does not count as sent.
+    A failed send is listed but does not count as sent. The day of a send is the sender's local day
+    (``tz``; UTC when none); one step sent on two channels counts once.
     """
     rows = await _went(session, debtor_id, loan_id)
     sent: list[Sent] = []
@@ -230,7 +235,9 @@ async def sent_and_history(
     for row in rows:
         level = _level_of(row)
         if row.status != "failed" and level is not None and row.for_date is not None:
-            sent.append((row.send_at.date(), level, row.for_date))
+            item = (local_now(row.send_at, tz).date(), level, row.for_date)
+            if item not in sent:
+                sent.append(item)
         if len(history) < MAX_HISTORY:
             label = (
                 _lending_label(row.stage, row.stage_number)

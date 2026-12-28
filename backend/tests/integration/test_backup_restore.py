@@ -456,6 +456,25 @@ async def test_restore_drops_receipt_details_from_the_file(env, monkeypatch, tmp
     assert items and not any(t.get("has_attachment") for t in items)
 
 
+async def _old_loan_reminder(sys_sessions, lid: str, when) -> None:
+    """A due-day reminder the old loan sender sent (its rows are kept as history; new ones are
+    debt_reminder rows, which the backup takes from Task 7 on)."""
+    from sqlalchemy import select
+
+    from app.models.lending import Lending
+    from app.models.notification import Notification
+    from app.services import lending_reminders as lr
+    from tests.integration.test_lending_schedule import DUE
+
+    loan = uuid.UUID(lid)
+    async with sys_sessions() as s:
+        hh = (await s.execute(select(Lending.household_id).where(Lending.id == loan))).scalar_one()
+        s.add(Notification(household_id=hh, kind=lr.KIND, subject_id=loan, channel="email",
+                           to_address="ravi@example.com", dedupe_key=lr.dedupe_key(loan, DUE, "due", None, "email"),
+                           for_date=DUE, stage="due", send_at=when, sent_at=when, status="sent", attempts=1))
+        await s.commit()
+
+
 async def test_backup_keeps_money_lent_history_and_no_other_alerts(env, monkeypatch):
     from sqlalchemy import select
 
@@ -464,7 +483,7 @@ async def test_backup_keeps_money_lent_history_and_no_other_alerts(env, monkeypa
     from app.services import lending_reminders as lr
     from app.services import mailer
     from tests.integration.helpers import make_org
-    from tests.integration.test_lending_schedule import DUE, _auto_loan, at, run
+    from tests.integration.test_lending_schedule import DUE, _auto_loan, at
 
     async def deliver(*a, **k):
         return None
@@ -473,7 +492,7 @@ async def test_backup_keeps_money_lent_history_and_no_other_alerts(env, monkeypa
     client, sys_sessions, _ = env
     who = f"Ravi-{uuid.uuid4().hex[:6]}"
     own, _, ln, _ = await _auto_loan(client, sys_sessions, person=who)
-    assert await run(at(DUE, 9, 30)) == 1
+    await _old_loan_reminder(sys_sessions, ln["id"], at(DUE, 9, 30))
     async with sys_sessions() as s:
         hh, uid = (await s.execute(select(Lending.household_id, Lending.created_by).where(Lending.id == uuid.UUID(ln["id"])))).one()
         s.add(Notification(household_id=hh, kind="todo_due", subject_id=uuid.uuid4(), channel="email", user_id=uid,
@@ -507,7 +526,7 @@ async def test_backup_keeps_unconfirmed_sends_and_no_error_text(env, monkeypatch
     from app.services import lending_reminders as lr
     from app.services import mailer
     from tests.integration.helpers import make_org
-    from tests.integration.test_lending_schedule import DUE, _auto_loan, at, run
+    from tests.integration.test_lending_schedule import DUE, _auto_loan, at
 
     async def deliver(*a, **k):
         return None
@@ -516,7 +535,7 @@ async def test_backup_keeps_unconfirmed_sends_and_no_error_text(env, monkeypatch
     client, sys_sessions, _ = env
     who = f"Ravi-{uuid.uuid4().hex[:6]}"
     own, _, ln, _ = await _auto_loan(client, sys_sessions, person=who)
-    assert await run(at(DUE, 9, 30)) == 1
+    await _old_loan_reminder(sys_sessions, ln["id"], at(DUE, 9, 30))
     async with sys_sessions() as s:
         await s.execute(update(Notification).where(Notification.subject_id == uuid.UUID(ln["id"])).values(status="sending"))
         await s.commit()

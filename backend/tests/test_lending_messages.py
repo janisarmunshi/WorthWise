@@ -1,6 +1,6 @@
 """The reminder wording: one renderer for every channel."""
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from app.services.lending_reminders import fmt_short_date, render
@@ -42,43 +42,9 @@ def test_render_mentions_rate_only_when_recorded():
     assert "1,000.00 USD" in with_rate
 
 
-# --- the automatic schedule ------------------------------------------------------------------
+# --- the automatic schedule: retired with the old loan sender; see debt_schedule's tests --------
 
 import pytest  # noqa: E402
-
-from app.services.lending_reminders import current_stage, next_stage_on  # noqa: E402
-
-DUE = date(2026, 12, 20)
-
-
-@pytest.mark.parametrize("today, expected", [
-    (date(2026, 12, 16), None),
-    (date(2026, 12, 17), ("before", None)),
-    (date(2026, 12, 18), None),
-    (date(2026, 12, 20), ("due", None)),
-    (date(2026, 12, 21), None),
-    (date(2026, 12, 26), None),
-    (date(2026, 12, 27), ("overdue", 1)),
-    (date(2026, 12, 30), ("overdue", 1)),
-    (date(2027, 1, 3), ("overdue", 2)),
-    (date(2027, 1, 31), ("overdue", 6)),
-    (date(2027, 2, 6), ("overdue", 6)),
-    (date(2027, 2, 7), None),
-])
-def test_current_stage_table(today, expected):
-    assert current_stage(DUE, today) == expected
-
-
-def test_next_stage_on_skips_sent():
-    assert next_stage_on(DUE, date(2026, 12, 14), set()) == date(2026, 12, 17)
-    assert next_stage_on(DUE, date(2026, 12, 17), set()) == date(2026, 12, 17)
-    assert next_stage_on(DUE, date(2026, 12, 17), {("before", None)}) == DUE
-    assert next_stage_on(DUE, date(2026, 12, 18), set()) == DUE
-    assert next_stage_on(DUE, DUE, {("due", None)}) == date(2026, 12, 27)
-    assert next_stage_on(DUE, date(2026, 12, 28), {("overdue", 1)}) == date(2027, 1, 3)
-    assert next_stage_on(DUE, date(2027, 1, 31), {("overdue", 6)}) is None
-    assert next_stage_on(DUE, date(2027, 2, 6), {("overdue", 6)}) is None
-    assert next_stage_on(DUE, date(2027, 2, 7), set()) is None
 
 
 def test_mail_headers_carry_the_lender(monkeypatch):
@@ -94,13 +60,6 @@ def test_mail_headers_carry_the_lender(monkeypatch):
     assert msg["From"] == "Asha Rao via CountPanda <mail@worthwise.test>"
     assert msg["To"] == "b@example.com" and msg["Subject"] == "Hi"
     assert msg.get_content().strip() == "Body"
-
-
-def test_next_stage_on_is_today_while_the_current_stage_is_unsent():
-    d16 = DUE + timedelta(days=16)
-    assert next_stage_on(DUE, d16, set()) == d16
-    assert next_stage_on(DUE, d16, {("overdue", 2)}) == DUE + timedelta(days=21)
-    assert next_stage_on(DUE, DUE, set()) == DUE
 
 
 async def test_deliver_raises_what_sending_raises(monkeypatch):
@@ -191,22 +150,24 @@ def test_a_failing_send_still_raises(monkeypatch):
 
 
 def test_whatsapp_ok_needs_every_setting(monkeypatch):
-    """F15."""
+    """F15, on the reminder sender (its templates are fixed by level, so no template setting)."""
     from datetime import UTC, datetime
 
     from app.core.config import settings
     from app.models.debtor import Debtor
-    from app.services import lending_reminders as lr
+    from app.services import debt_reminders as dr
 
-    ln = Debtor(phone="+442079460958", whatsapp_consent_at=datetime.now(UTC))
-    full = {"whatsapp_enabled": True, "whatsapp_token": "tok", "whatsapp_phone_number_id": "1", "whatsapp_template": "t"}
+    d = Debtor(phone="+442079460958", whatsapp_consent_at=datetime.now(UTC))
+    full = {"whatsapp_enabled": True, "whatsapp_token": "tok", "whatsapp_phone_number_id": "1"}
     for k, v in full.items():
         monkeypatch.setattr(settings, k, v)
-    assert lr._whatsapp_ok(ln) is True
-    for k in ("whatsapp_token", "whatsapp_phone_number_id", "whatsapp_template"):
+    assert dr.whatsapp_ok(d) is True and dr.whatsapp_template(2) == "debt_level_2"
+    for k in ("whatsapp_token", "whatsapp_phone_number_id"):
         monkeypatch.setattr(settings, k, " ")
-        assert lr._whatsapp_ok(ln) is False and lr._whatsapp_candidate() == []
+        assert dr.whatsapp_ok(d) is False and dr.whatsapp_ready() is False
         monkeypatch.setattr(settings, k, full[k])
+    monkeypatch.setattr(settings, "whatsapp_enabled", False)
+    assert dr.whatsapp_ok(d) is False
 
 
 def test_template_param():

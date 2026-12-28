@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date
+from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
@@ -16,22 +16,44 @@ from app.core.config import settings
 from app.models.account import Account
 from app.models.debtor import Debtor
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
-from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingDocument, LendingEntry, LendingReminder
+from app.models.lending import (
+    LEND,
+    REPAY,
+    WRITE_OFF,
+    Lending,
+    LendingDocument,
+    LendingEntry,
+    LendingReminder,
+)
 from app.models.notification import Notification
 from app.models.project import Project
-from app.schemas.lending import LendingDetail, LendingDocumentRead, LendingEntryIn, LendingEntryRead, LendingIn, LendingRead, LendingUpdate, PreparedIn, PreparedOut, ReminderRead
+from app.schemas.lending import (
+    LendingDetail,
+    LendingDocumentRead,
+    LendingEntryIn,
+    LendingEntryRead,
+    LendingIn,
+    LendingRead,
+    LendingUpdate,
+    PreparedIn,
+    PreparedOut,
+    ReminderRead,
+)
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services import attachments as att
+from app.services import debt_reminders
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
-from app.services.debt_accounts import set_contacts
+from app.services.debt_accounts import next_on, sent_and_history, set_contacts
+from app.services.debt_reminders import KIND as DEBT_KIND
+from app.services.debt_schedule import Debt
+from app.services.debt_wording import load_settings
 from app.services.lending_reminders import KIND as LENDING_KIND
 from app.services.lending_reminders import (
     MANUAL_FOOTER,
-    EMAIL,
     is_stopped,
     lender_for,
-    next_stage_on,
+    owed_for,
     render,
     stopped_on,
     totals,
@@ -97,41 +119,33 @@ def _mode(ln: Lending, d: Debtor | None) -> str:
     return "auto" if d is not None and d.enabled else ln.reminder_mode
 
 
-def _next_reminder_on(ln: Lending, d: Debtor | None, owed: Decimal, today: date,
-                      sent: set[tuple[str, int | None]]) -> date | None:
-    # the old loan schedule for now; the new one (debt_schedule.next_step) arrives with its sender
-    if d is None or not d.enabled or is_stopped(d) or owed <= 0 or ln.due_on is None or not d.email:
-        return None
-    return next_stage_on(ln.due_on, today, sent)
-
-
-async def _sent_stages(ctx: RequestContext, loans: list[Lending], today: date,
-                       setups: dict[uuid.UUID, Debtor]
-                       ) -> dict[uuid.UUID, set[tuple[str, int | None]]]:
-    """The automatic email stages done for each loan's current due date, as the queue holds them: sent,
-    not confirmed, failed for good, or cancelled (its key is taken, so it never goes again); one still
-    waiting from an earlier day counts too (it will not go out late). The row's UTC date stands in for the lender's local day, like the server date `today` does."""
-    out: dict[uuid.UUID, set[tuple[str, int | None]]] = {ln.id: set() for ln in loans}
-    due = {ln.id: ln.due_on for ln in loans
-           if _mode(ln, setups.get(ln.id)) == "auto" and ln.due_on is not None}
-    if not due:
+async def _next_dates(ctx: RequestContext, loans: list[Lending], today: date,
+                      setups: dict[uuid.UUID, Debtor]) -> dict[uuid.UUID, date | None]:
+    """The day the next automatic reminder would go for each loan, on the reminder schedule
+    (debt_accounts.next_on); None while automatic reminders cannot run. The send's UTC day stands
+    in for the sender's local day, like the server date `today` does."""
+    out: dict[uuid.UUID, date | None] = {ln.id: None for ln in loans}
+    live = []
+    for ln in loans:
+        d = setups.get(ln.id)
+        if (d is not None and d.enabled and not is_stopped(d) and ln.due_on is not None
+                and (d.email or debt_reminders.whatsapp_ok(d))):
+            live.append((ln, d))
+    if not live:
         return out
-    rows = (await ctx.db.execute(select(
-        Notification.subject_id, Notification.stage, Notification.stage_number, Notification.for_date,
-        Notification.status, Notification.send_at,
-    ).where(
-        Notification.kind == LENDING_KIND, Notification.subject_id.in_(list(due)), Notification.channel == EMAIL,
-    ))).all()
-    for lid, stage, n, for_date, status_, send_at in rows:
-        if due.get(lid) != for_date:
+    owed = await owed_for(ctx.db, [ln.id for ln, _ in live])
+    levels, heads_up, _ = await load_settings(ctx.db, ctx.household_id)
+    for ln, d in live:
+        if owed[ln.id] <= 0:
             continue
-        if status_ != "queued" or send_at.astimezone(UTC).date() < today:
-            out[lid].add((stage, n))
+        sent, _ = await sent_and_history(ctx.db, d.id, ln.id)
+        debt = Debt(owed=owed[ln.id], due_on=ln.due_on, currency=ln.currency)
+        out[ln.id] = next_on(debt, today, levels, heads_up, d, sent)
     return out
 
 
 def _read(ln: Lending, d: Debtor | None, entries: list[LendingEntry], today: date,
-          sent: set[tuple[str, int | None]] | None = None) -> LendingRead:
+          next_reminder_on: date | None = None) -> LendingRead:
     lent, repaid, written, interest = _totals(entries)
     owed = money(lent - repaid - written)
     return LendingRead(
@@ -146,29 +160,42 @@ def _read(ln: Lending, d: Debtor | None, entries: list[LendingEntry], today: dat
         stopped_on=stopped_on(d),
         whatsapp_agreed=d is not None and d.whatsapp_consent_at is not None,
         whatsapp_available=bool(settings.whatsapp_enabled),
-        next_reminder_on=_next_reminder_on(ln, d, owed, today, sent or set()),
+        next_reminder_on=next_reminder_on if owed > 0 else None,
     )
+
+
+def _stage(n: Notification) -> str:
+    """The old loan wording of a stage: a reminder-setup row's level 0 is the heads-up ('before', or
+    'due' on the due day), any later level is 'overdue'."""
+    if n.kind != DEBT_KIND:
+        return n.stage or "due"
+    if n.stage == "0":
+        return "before" if n.for_date is not None and n.send_at.date() < n.for_date else "due"
+    return "overdue"
 
 
 async def _documents(ctx: RequestContext, ln: Lending) -> list[LendingDocument]:
     return list((await ctx.db.execute(select(LendingDocument).where(LendingDocument.lending_id == ln.id).order_by(LendingDocument.created_at))).scalars())
 
 
-async def _reminders(ctx: RequestContext, ln: Lending) -> list[ReminderRead]:
+async def _reminders(ctx: RequestContext, ln: Lending, d: Debtor | None = None) -> list[ReminderRead]:
     """The loan's reminder history: the owner's own prepared ones, and the automatic ones the queue holds
-    (cancelled ones never went anywhere, so they are left out); newest first."""
+    under either kind (the old loan sender's, and the reminder setup's); cancelled ones never went
+    anywhere, so they are left out; newest first."""
     manual = (await ctx.db.execute(
         select(LendingReminder).where(LendingReminder.lending_id == ln.id, LendingReminder.how == "manual")
         .order_by(LendingReminder.created_at.desc(), LendingReminder.id).limit(MAX_HISTORY)
     )).scalars()
+    subjects = (Notification.kind == LENDING_KIND) & (Notification.subject_id == ln.id)
+    if d is not None:
+        subjects = subjects | ((Notification.kind == DEBT_KIND) & (Notification.subject_id == d.id))
     auto = (await ctx.db.execute(
-        select(Notification).where(Notification.kind == LENDING_KIND, Notification.subject_id == ln.id,
-                                   Notification.status != "cancelled")
+        select(Notification).where(subjects, Notification.status != "cancelled")
         .order_by(Notification.send_at.desc(), Notification.id).limit(MAX_HISTORY)
     )).scalars()
     out = [ReminderRead(id=r.id, channel=r.channel, how=r.how, stage=r.stage, overdue_number=r.overdue_number,
                         status=r.status, created_at=r.created_at) for r in manual]
-    out += [ReminderRead(id=n.id, channel=n.channel, how="auto", stage=n.stage or "due", overdue_number=n.stage_number,
+    out += [ReminderRead(id=n.id, channel=n.channel, how="auto", stage=_stage(n), overdue_number=n.stage_number,
                          status=n.status, created_at=n.send_at) for n in auto]
     out.sort(key=lambda r: r.created_at, reverse=True)
     return out[:MAX_HISTORY]
@@ -178,12 +205,12 @@ async def _detail(ctx: RequestContext, ln: Lending) -> LendingDetail:
     entries = await _entries(ctx, ln)
     today = _today()
     setups = await _setups(ctx, [ln])
-    sent = (await _sent_stages(ctx, [ln], today, setups))[ln.id]
+    next_date = (await _next_dates(ctx, [ln], today, setups))[ln.id]
     return LendingDetail(
-        **_read(ln, setups.get(ln.id), entries, today, sent).model_dump(),
+        **_read(ln, setups.get(ln.id), entries, today, next_date).model_dump(),
         entries=[LendingEntryRead(id=e.id, on=e.on, kind=e.kind, principal=e.principal, interest=e.interest, note=e.note, transaction_id=e.transaction_id) for e in reversed(entries)],
         documents=[LendingDocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, ln)],
-        reminders=await _reminders(ctx, ln),
+        reminders=await _reminders(ctx, ln, setups.get(ln.id)),
     )
 
 
@@ -311,9 +338,9 @@ async def list_lendings(ctx: RequestContext = Depends(VIEW)) -> list[LendingRead
     out = []
     loans = [ln for ln in (await ctx.db.execute(select(Lending).where(Lending.household_id == ctx.household_id))).scalars() if _visible(ctx, ln)]
     setups = await _setups(ctx, loans)
-    sent = await _sent_stages(ctx, loans, today, setups)
+    next_dates = await _next_dates(ctx, loans, today, setups)
     for ln in loans:
-        out.append(_read(ln, setups.get(ln.id), await _entries(ctx, ln), today, sent[ln.id]))
+        out.append(_read(ln, setups.get(ln.id), await _entries(ctx, ln), today, next_dates[ln.id]))
     out.sort(key=lambda r: (r.closed, not r.overdue, r.due_on or date.max, r.person.lower()))
     return out
 
