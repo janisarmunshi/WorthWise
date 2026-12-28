@@ -16,12 +16,14 @@ from app.core.config import settings
 from app.models.account import Account
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
 from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingDocument, LendingEntry, LendingReminder
+from app.models.notification import Notification
 from app.models.project import Project
 from app.schemas.lending import LendingDetail, LendingDocumentRead, LendingEntryIn, LendingEntryRead, LendingIn, LendingRead, LendingUpdate, PreparedIn, PreparedOut, ReminderRead
 from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
+from app.services.lending_reminders import KIND as LENDING_KIND
 from app.services.lending_reminders import (
     MANUAL_FOOTER,
     EMAIL,
@@ -79,24 +81,24 @@ def _next_reminder_on(ln: Lending, owed: Decimal, today: date, sent: set[tuple[s
 
 
 async def _sent_stages(ctx: RequestContext, loans: list[Lending], today: date) -> dict[uuid.UUID, set[tuple[str, int | None]]]:
-    """The automatic email stages done for each loan's current due date: sent, or failed on an earlier
-    day (the timer retries a failure on its own day only). The row's UTC date stands in for the
-    lender's local day, like the server date `today` does."""
+    """The automatic email stages done for each loan's current due date, as the queue holds them: sent,
+    not confirmed, or failed for good; one still waiting from an earlier day counts too (it will not go
+    out late). The row's UTC date stands in for the lender's local day, like the server date `today` does."""
     out: dict[uuid.UUID, set[tuple[str, int | None]]] = {ln.id: set() for ln in loans}
     due = {ln.id: ln.due_on for ln in loans if ln.reminder_mode == "auto" and ln.due_on is not None}
     if not due:
         return out
     rows = (await ctx.db.execute(select(
-        LendingReminder.lending_id, LendingReminder.stage, LendingReminder.overdue_number, LendingReminder.for_due_on,
-        LendingReminder.status, LendingReminder.created_at,
+        Notification.subject_id, Notification.stage, Notification.stage_number, Notification.for_date,
+        Notification.status, Notification.send_at,
     ).where(
-        LendingReminder.lending_id.in_(list(due)), LendingReminder.how == "auto", LendingReminder.channel == EMAIL,
-        LendingReminder.status.in_(("sent", "failed")),
+        Notification.kind == LENDING_KIND, Notification.subject_id.in_(list(due)), Notification.channel == EMAIL,
+        Notification.status != "cancelled",
     ))).all()
-    for lid, stage, n, for_due_on, status_, created_at in rows:
-        if due.get(lid) != for_due_on:
+    for lid, stage, n, for_date, status_, send_at in rows:
+        if due.get(lid) != for_date:
             continue
-        if status_ == "sent" or created_at.astimezone(UTC).date() < today:
+        if status_ != "queued" or send_at.astimezone(UTC).date() < today:
             out[lid].add((stage, n))
     return out
 

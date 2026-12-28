@@ -8,13 +8,12 @@ import hmac
 import logging
 import re
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import and_, func, or_, select
 
 from app.core import db as core_db
 from app.core.config import settings
@@ -256,94 +255,98 @@ def auto_footer(ln: Lending, lender_name: str) -> str:
 MANUAL_FOOTER = "\n--\nReminder sent with CountPanda (countpanda.com)"
 
 
-@dataclass
-class _Due:
-    household_id: uuid.UUID
-    lending_id: uuid.UUID
-    user_id: uuid.UUID
-    to: str
-    lender: Lender
-    stage: str
-    overdue_number: int | None
-    due_on: date
-    today: date
-    person: str
-    owed: Decimal
-    currency: str
-    interest_rate: Decimal | None
-    footer: str
-    retry_id: uuid.UUID | None
-    channel: str = EMAIL
+KIND = "lending_reminder"
 
 
-async def _existing(session, ln: Lending, stage: str, overdue_number: int | None, channel: str = EMAIL) -> LendingReminder | None:
-    """The automatic row for this channel, stage and due date, if one was written."""
-    return (await session.execute(select(LendingReminder).where(
-        LendingReminder.lending_id == ln.id, LendingReminder.how == "auto", LendingReminder.channel == channel,
-        LendingReminder.stage == stage, func.coalesce(LendingReminder.overdue_number, 0) == (overdue_number or 0),
-        LendingReminder.for_due_on == ln.due_on,
-    ).limit(1))).scalars().first()
+def dedupe_key(lending_id, due_on: date, stage: str, overdue_number: int | None, channel: str) -> str:
+    """One automatic reminder per loan, due date, stage and channel."""
+    return f"lending:{lending_id}:{due_on.isoformat()}:{stage}:{overdue_number or 0}:{channel}"
 
 
-def _whatsapp_configured() -> bool:
-    """The switch is on and the sender has everything it needs."""
-    return bool(settings.whatsapp_enabled and settings.whatsapp_token.strip() and settings.whatsapp_phone_number_id.strip()
-                and settings.whatsapp_template.strip())
+def _whatsapp_ready() -> bool:
+    from app.services.notifications import whatsapp_ready
+
+    return whatsapp_ready(KIND)
 
 
 def _whatsapp_ok(ln: Lending) -> bool:
     """WhatsApp only with the switch on and configured, a number and the borrower's agreement."""
-    return bool(_whatsapp_configured() and ln.contact_phone and ln.whatsapp_consent_at is not None)
+    return bool(_whatsapp_ready() and ln.contact_phone and ln.whatsapp_consent_at is not None)
 
 
 def _whatsapp_candidate() -> list:
-    if not _whatsapp_configured():
+    if not _whatsapp_ready():
         return []
     return [and_(Lending.contact_phone.is_not(None), Lending.contact_phone != "", Lending.whatsapp_consent_at.is_not(None))]
+
+
+def _local_now(now: datetime, tz: str | None) -> datetime:
+    from app.services.todo_alerts import local_now
+
+    return local_now(now, tz)
 
 
 def _day_bounds(day: date, tz: str | None) -> tuple[datetime, datetime]:
     """The instants a local day starts and ends, in the zone given (UTC when none or unknown)."""
     try:
         zone = ZoneInfo(tz) if tz else UTC
-    except ZoneInfoNotFoundError:
+    except (ZoneInfoNotFoundError, ValueError, OSError):
         zone = UTC
     start = datetime.combine(day, time(0), tzinfo=zone)
     end = datetime.combine(day + timedelta(days=1), time(0), tzinfo=zone)
     return start, end
 
 
-async def _sent_today(session, lending_id: uuid.UUID, channel: str, today: date, tz: str | None,
-                      except_id: uuid.UUID | None = None) -> bool:
-    """Any automatic row for this loan and channel written on the lender's local day, whatever its due
-    date, stage or status (one message a day at most, even after a due date is moved). The row being
-    retried in place does not count."""
+async def _queued_today(session, lending_id: uuid.UUID, channel: str, today: date, tz: str | None,
+                        except_id: uuid.UUID | None = None, statuses: tuple[str, ...] | None = None) -> bool:
+    """A reminder for this loan and channel already meant for the lender's local day, whatever its due date
+    or stage (one message a day at most, even after a due date is moved)."""
+    from app.models.notification import Notification
+
     start, end = _day_bounds(today, tz)
-    q = select(LendingReminder.id).where(
-        LendingReminder.lending_id == lending_id, LendingReminder.how == "auto", LendingReminder.channel == channel,
-        LendingReminder.created_at >= start, LendingReminder.created_at < end,
+    q = select(Notification.id).where(
+        Notification.kind == KIND, Notification.subject_id == lending_id, Notification.channel == channel,
+        Notification.send_at >= start, Notification.send_at < end,
     )
     if except_id is not None:
-        q = q.where(LendingReminder.id != except_id)
+        q = q.where(Notification.id != except_id)
+    if statuses is not None:
+        q = q.where(Notification.status.in_(statuses))
     return (await session.execute(q.limit(1))).first() is not None
 
 
 async def _emails_today(session, now: datetime) -> dict[uuid.UUID, int]:
-    """Automatic borrower emails each organization has written today (UTC day)."""
+    """Automatic borrower emails each organization has had queued today (UTC day), cancelled ones aside."""
+    from app.models.notification import Notification
+
     start, end = _day_bounds(now.astimezone(UTC).date(), None)
     rows = (await session.execute(
-        select(LendingReminder.household_id, func.count()).where(
-            LendingReminder.how == "auto", LendingReminder.channel == EMAIL,
-            LendingReminder.created_at >= start, LendingReminder.created_at < end,
-        ).group_by(LendingReminder.household_id)
+        select(Notification.household_id, func.count()).where(
+            Notification.kind == KIND, Notification.channel == EMAIL, Notification.status != "cancelled",
+            Notification.send_at >= start, Notification.send_at < end,
+        ).group_by(Notification.household_id)
     )).all()
     return {hh: n for hh, n in rows}
 
 
-async def _plan(now: datetime) -> list[_Due]:
-    from app.services.reminders import _local_now
+@dataclass
+class _Planned:
+    household_id: uuid.UUID
+    user_id: uuid.UUID
+    lending_id: uuid.UUID
+    due_on: date
+    stage: str
+    overdue_number: int | None
+    channel: str
 
-    plan: list[_Due] = []
+
+async def produce(now: datetime) -> int:
+    """Queue today's stage for every loan on automatic reminders, once per channel; nothing is sent here."""
+    from app.models.notification import Notification
+    from app.services.nominees import scoped_session
+    from app.services.notifications import queue
+
+    planned: list[_Planned] = []
     async with core_db.system_session() as s:
         loans = list((await s.execute(
             select(Lending).join(Household, Household.id == Lending.household_id).where(
@@ -370,24 +373,14 @@ async def _plan(now: datetime) -> list[_Due]:
             stage = current_stage(ln.due_on, today)
             if stage is None:
                 continue
-            lender = replace(lender, name=clean_name(lender.name, "the lender"))
-            person = clean_name(ln.person, "there")
-            targets = []
-            if ln.contact_email:
-                targets.append((EMAIL, ln.contact_email))
-            if _whatsapp_ok(ln):
-                targets.append((WHATSAPP, ln.contact_phone))
-            for channel, to in targets:
-                row = await _existing(s, ln, *stage, channel)
-                retry_id = None
-                if row is not None:
-                    # sent is done; a failure is tried again only on the local day it happened
-                    if row.status != "failed" or _local_now(row.created_at, lender.time_zone).date() < today:
-                        continue
-                    retry_id = row.id
-                if await _sent_today(s, ln.id, channel, today, lender.time_zone, except_id=retry_id):
+            channels = ([EMAIL] if ln.contact_email else []) + ([WHATSAPP] if _whatsapp_ok(ln) else [])
+            for channel in channels:
+                key = dedupe_key(ln.id, ln.due_on, stage[0], stage[1], channel)
+                if (await s.execute(select(Notification.id).where(Notification.dedupe_key == key))).first() is not None:
                     continue
-                if channel == EMAIL and retry_id is None:
+                if await _queued_today(s, ln.id, channel, today, lender.time_zone):
+                    continue
+                if channel == EMAIL:
                     if emails.get(ln.household_id, 0) >= settings.borrower_emails_per_day:
                         if ln.household_id not in capped:
                             capped.add(ln.household_id)
@@ -395,107 +388,47 @@ async def _plan(now: datetime) -> list[_Due]:
                                         ln.household_id, settings.borrower_emails_per_day)
                         continue
                     emails[ln.household_id] = emails.get(ln.household_id, 0) + 1
-                plan.append(_Due(
-                    household_id=ln.household_id, lending_id=ln.id, user_id=lender.user_id, to=to, lender=lender,
-                    stage=stage[0], overdue_number=stage[1], due_on=ln.due_on, today=today, person=person, owed=owed[ln.id],
-                    currency=ln.currency, interest_rate=ln.interest_rate, footer=auto_footer(ln, lender.name), retry_id=retry_id,
-                    channel=channel,
-                ))
-    return plan
+                planned.append(_Planned(ln.household_id, lender.user_id, ln.id, ln.due_on, stage[0], stage[1], channel))
+    added = 0
+    for p in planned:
+        session = await scoped_session(p.household_id, p.user_id)
+        try:
+            if await queue(session, household_id=p.household_id, kind=KIND, subject_id=p.lending_id, channel=p.channel,
+                           dedupe_key=dedupe_key(p.lending_id, p.due_on, p.stage, p.overdue_number, p.channel),
+                           send_at=now, user_id=p.user_id, for_date=p.due_on, stage=p.stage, stage_number=p.overdue_number):
+                added += 1
+            await session.commit()
+        finally:
+            await session.close()
+    return added
 
 
-AUTO_STAGE_INDEX = "uq_lending_reminder_auto_stage"
+async def prepare(session, row, now: datetime):
+    """The reminder as it should go now (re-read, locked), or None when it is no longer wanted."""
+    from app.services.notifications import Outgoing, whatsapp_template_for
 
-
-def _is_stage_taken(exc: IntegrityError) -> bool:
-    """Only a clash on the one-row-per-stage index means another run already has this stage."""
-    orig = exc.orig
-    names = {getattr(orig, "constraint_name", None), getattr(getattr(orig, "__cause__", None), "constraint_name", None)}
-    return AUTO_STAGE_INDEX in names or AUTO_STAGE_INDEX in str(orig)
-
-
-async def _still_wanted(session, d: _Due) -> bool:
-    """Re-read the loan inside the claim, locked, so a stop or switch-off that landed after the plan wins."""
-    ln = (await session.execute(select(Lending).where(Lending.id == d.lending_id).with_for_update())).scalar_one_or_none()
-    if ln is None or is_stopped(ln) or ln.reminder_mode != "auto" or ln.due_on != d.due_on:
-        return False
-    if await _sent_today(session, ln.id, d.channel, d.today, d.lender.time_zone, except_id=d.retry_id):
-        return False
-    if d.channel == WHATSAPP:
-        return _whatsapp_ok(ln) and ln.contact_phone == d.to
-    return bool(ln.contact_email) and ln.contact_email == d.to
-
-
-async def _claim(d: _Due, now: datetime) -> uuid.UUID | None:
-    """Write (or flip back) the row as sent before anything goes out; None when it should not go out."""
-    from app.services.nominees import scoped_session
-
-    session = await scoped_session(d.household_id, d.user_id)
-    try:
-        if not await _still_wanted(session, d):
-            await session.rollback()
+    ln = (await session.execute(select(Lending).where(Lending.id == row.subject_id).with_for_update())).scalar_one_or_none()
+    if ln is None or is_stopped(ln) or ln.reminder_mode != "auto" or ln.due_on is None or ln.due_on != row.for_date:
+        return None
+    owed = (await owed_for(session, [ln.id])).get(ln.id, ZERO)
+    if owed <= 0:
+        return None
+    lender = await lender_for(session, ln)
+    if lender.user_id is None:
+        return None
+    today = _local_now(now, lender.time_zone).date()
+    if current_stage(ln.due_on, today) != (row.stage, row.stage_number):
+        return None  # its day has passed: the wording would be wrong
+    if await _queued_today(session, ln.id, row.channel, today, lender.time_zone, except_id=row.id, statuses=("sent", "sending")):
+        return None
+    name = clean_name(lender.name, "the lender")
+    person = clean_name(ln.person, "there")
+    if row.channel == WHATSAPP:
+        if not _whatsapp_ok(ln):
             return None
-        if d.retry_id is not None:
-            done = await session.execute(
-                update(LendingReminder).where(LendingReminder.id == d.retry_id, LendingReminder.status == "failed")
-                .values(status="sent", error=None)
-            )
-            if done.rowcount != 1:
-                await session.rollback()
-                return None
-            await session.commit()
-            return d.retry_id
-        row_id = uuid.uuid4()
-        session.add(LendingReminder(
-            id=row_id, household_id=d.household_id, lending_id=d.lending_id, channel=d.channel, how="auto", stage=d.stage,
-            overdue_number=d.overdue_number, status="sent", for_due_on=d.due_on, created_at=now,
-        ))
-        try:
-            await session.commit()
-        except IntegrityError as exc:
-            await session.rollback()
-            if _is_stage_taken(exc):  # a parallel run already took this stage
-                return None
-            raise
-        return row_id
-    finally:
-        await session.close()
-
-
-async def _mark_failed(d: _Due, row_id: uuid.UUID, exc: Exception) -> None:
-    from app.services.nominees import scoped_session
-
-    session = await scoped_session(d.household_id, d.user_id)
-    try:
-        await session.execute(update(LendingReminder).where(LendingReminder.id == row_id).values(status="failed", error=str(exc)[:300]))
-        await session.commit()
-    finally:
-        await session.close()
-
-
-async def run_lending_reminders(now: datetime | None = None) -> int:
-    """Email (and, when switched on and agreed, WhatsApp) each borrower on automatic reminders the stage due today,
-    once per channel; returns how many went out."""
-    from app.services import mailer, whatsapp
-
-    now = now or datetime.now(UTC)
-    sent = 0
-    for d in await _plan(now):
-        try:
-            row_id = await _claim(d, now)
-            if row_id is None:
-                continue
-            try:
-                if d.channel == WHATSAPP:
-                    await whatsapp.send_template(d.to, [d.person, fmt_money(d.owed, d.currency), fmt_date(d.due_on), d.lender.name])
-                else:
-                    msg = render(d.person, d.owed, d.currency, d.due_on, d.today, d.lender.name, d.interest_rate, footer=d.footer)
-                    await mailer.deliver(d.to, msg.subject, msg.text, reply_to=d.lender.email, from_name=f"{d.lender.name} via CountPanda")
-            except Exception as exc:  # noqa: BLE001 - rendering, building or sending failed; recorded, retried today only
-                log.warning("borrower %s reminder for lending %s failed: %s", d.channel, d.lending_id, exc)
-                await _mark_failed(d, row_id, exc)
-                continue
-            sent += 1
-        except Exception:  # noqa: BLE001 - one loan must not stop the rest
-            log.exception("borrower reminder failed for lending %s", d.lending_id)
-    return sent
+        return Outgoing(WHATSAPP, ln.contact_phone, params=[person, fmt_money(owed, ln.currency), fmt_date(ln.due_on), name],
+                        template=whatsapp_template_for(KIND))
+    if not ln.contact_email:
+        return None
+    msg = render(person, owed, ln.currency, ln.due_on, today, name, ln.interest_rate, footer=auto_footer(ln, name))
+    return Outgoing(EMAIL, ln.contact_email, msg.subject, msg.text, reply_to=lender.email, from_name=f"{name} via CountPanda")
