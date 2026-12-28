@@ -43,9 +43,9 @@ describe('privacy notice and terms', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
     for (const must of ['Notifications sent.', 'never the message itself', 'Kept for 13 months.', 'WhatsApp (Meta).',
       'to-do alerts the day before', 'your WhatsApp number and when you agreed to WhatsApp notifications']) expect(privacy).toContain(must)
-    // money-lent reminders are not on the 13-month record yet: the notice must not say they are
-    expect(privacy).toContain('A record of each to-do alert:')
-    expect(privacy).not.toContain('to-do alert and automatic reminder')
+    // the 13-month record now holds to-do alerts, subscription alerts and automatic money-lent reminders
+    expect(privacy).toContain('A record of each to-do alert, subscription alert and automatic money-lent reminder:')
+    expect(privacy).toContain('subscription alerts the day before a subscription is charged')
   })
 
   it('the privacy notice covers statement passwords and PDF statements as they work today', () => {

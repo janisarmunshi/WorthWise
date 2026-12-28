@@ -44,13 +44,13 @@ function Privacy() {
         <li><strong>Your sign-in details.</strong> You sign in through authYantra, MarketYantra&apos;s own sign-in service. It keeps your email address, name, username and password (stored only as a one-way hash that nobody can read), your two-step sign-in settings (encrypted), and a record of your sign-ins with the IP address and browser used.</li>
         <li><strong>Your profile in CountPanda.</strong> Your email address, name, picture and phone number if your sign-in shares them, your currency, language and time zone settings, when you last visited, and how you found us (a referral code or the page you signed up from); and your WhatsApp number and when you agreed to WhatsApp notifications, if you add them.</li>
         <li><strong>What you enter.</strong> Entries, accounts, budgets, plans, to-dos and payees; bank and card details, which are the bank name and the last 4 digits only (we never keep a full account or card number); files you attach, up to 10 MB each; vault items; the lines you import from a bank or card statement (the statement file itself is not kept); a credit card&apos;s statement password, if you choose to save it; statement layouts you teach (the label words a statement prints beside its totals, never its amounts); the name, phone and email of people you record lending to; the email addresses of members you invite and of nominees you choose.</li>
-        <li><strong>Notifications sent.</strong> A record of each to-do alert: what it was about, when, and the email address or number it went to, never the message itself. Kept for 13 months.</li>
+        <li><strong>Notifications sent.</strong> A record of each to-do alert, subscription alert and automatic money-lent reminder: what it was about, when, and the email address or number it went to, never the message itself. Kept for 13 months.</li>
       </ul>
 
       <h2>Why we use it</h2>
       <p>
         Only to run CountPanda for you: to show your books to you and the people you share them with, to send the emails
-        you can turn on or off (the morning reminder, to-do alerts the day before a to-do is due, nominee emails, and reminders to people who owe you, which go out in your name
+        you can turn on or off (the morning reminder, to-do alerts the day before a to-do is due, subscription alerts the day before a subscription is charged, nominee emails, and reminders to people who owe you, which go out in your name
         with replies coming back to you), to keep the activity log of changes, and to keep the service secure. There are
         no ads. We do not sell your data, share it for marketing, build profiles of you, or feed it to AI.
       </p>
