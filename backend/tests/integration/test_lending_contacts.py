@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.db.rls import HOUSEHOLD_SCOPED_TABLES
+from app.models.debtor import Debtor
 from app.models.lending import Lending
 from tests.integration.helpers import API, auth, book, dev, make_org
 from tests.integration.test_lendings import _lend
@@ -27,9 +28,11 @@ async def test_new_columns_default_for_existing_loans(env):
     async with sys_sessions() as s:
         ln = (await s.execute(select(Lending).where(Lending.id == uuid.UUID(r.json()["id"])))).scalar_one()
     assert ln.reminder_mode == "manual"
-    assert ln.borrower_link_version == 0
-    assert ln.stops == {} and ln.contact_phone is None
-    assert ln.contact_email is None and ln.whatsapp_consent_at is None
+    # no contacts given: no reminder setup (contacts, stops and the link version live there)
+    async with sys_sessions() as s:
+        assert (await s.execute(select(Debtor).where(Debtor.account_id == ln.account_id))).first() is None
+    assert r.json()["contact_phone"] is None and r.json()["contact_email"] is None
+    assert r.json()["stopped"] is False and r.json()["whatsapp_agreed"] is False
 
     assert "lending_reminder" in HOUSEHOLD_SCOPED_TABLES
     assert "lending_document" in HOUSEHOLD_SCOPED_TABLES
@@ -106,16 +109,17 @@ async def test_changing_email_bumps_link_and_leaves_the_stop_with_its_address(en
     b = await book(client, own)
     ln = await _lend(client, own, b, contact_email="ravi@example.com")
     lid = uuid.UUID(ln["id"])
+    account = uuid.UUID(ln["account_id"])
 
     async def state():
         async with sys_sessions() as s:
-            row = (await s.execute(select(Lending).where(Lending.id == lid))).scalar_one()
-            return row.borrower_link_version
+            row = (await s.execute(select(Debtor).where(Debtor.account_id == account))).scalar_one()
+            return row.link_version
 
     async def stop(address="ravi@example.com"):
         async with sys_sessions() as s:
             when = datetime(2026, 12, 1, 10, tzinfo=UTC).isoformat()
-            await s.execute(update(Lending).where(Lending.id == lid).values(stops={address: when}, borrower_link_version=0))
+            await s.execute(update(Debtor).where(Debtor.account_id == account).values(stops={address: when}, link_version=0))
             await s.commit()
 
     async def patch(**body):
@@ -294,12 +298,119 @@ async def test_new_phone_needs_whatsapp_agreement_again(env):
     b = await book(client, own)
     ln = await _lend(client, own, b, contact_phone="+442079460958")
     lid = uuid.UUID(ln["id"])
+    account = uuid.UUID(ln["account_id"])
     async with sys_sessions() as s:
-        await s.execute(update(Lending).where(Lending.id == lid).values(whatsapp_consent_at=datetime.now(UTC)))
+        await s.execute(update(Debtor).where(Debtor.account_id == account).values(whatsapp_consent_at=datetime.now(UTC)))
         await s.commit()
     r = await client.patch(f"{API}/lendings/{lid}", json={"contact_phone": "+44 20 7946 0958"}, headers=own)
     assert r.status_code == 200 and r.json()["whatsapp_agreed"] is True
     r = await client.patch(f"{API}/lendings/{lid}", json={"contact_phone": "+442079460000"}, headers=own)
     assert r.status_code == 200 and r.json()["whatsapp_agreed"] is False
     async with sys_sessions() as s:
-        assert (await s.execute(select(Lending.whatsapp_consent_at).where(Lending.id == lid))).scalar_one() is None
+        assert (await s.execute(select(Debtor.whatsapp_consent_at).where(Debtor.account_id == account))).scalar_one() is None
+
+
+# --- reminders to people who owe you: the loan's contacts live on its account's setup -------------
+
+
+async def _setup_row(sys_sessions, account_id):
+    from app.models.debtor import Debtor
+
+    async with sys_sessions() as s:
+        return (await s.execute(select(Debtor).where(Debtor.account_id == uuid.UUID(str(account_id))))).scalar_one_or_none()
+
+
+async def test_loan_api_contacts_live_on_the_setup(env):
+    client, sys_sessions, _ = env
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b, contact_email="ravi@example.com", contact_phone="+442079460958")
+    d = await _setup_row(sys_sessions, ln["account_id"])
+    assert (d.name, d.email, d.phone, d.enabled, d.link_version) == ("Ravi", "ravi@example.com", "+442079460958", False, 0)
+    assert d.whatsapp_consent_at is None and d.set_up_by is None
+    setup = (await client.get(f"{API}/accounts/{ln['account_id']}/reminders", headers=own)).json()
+    assert (setup["email"], setup["phone"]) == ("ravi@example.com", "+442079460958")
+
+    # the same contact rule as the setup screen: a new email only raises the link, a new phone only clears WhatsApp
+    async with sys_sessions() as s:
+        from app.models.debtor import Debtor
+
+        await s.execute(update(Debtor).where(Debtor.id == d.id).values(whatsapp_consent_at=datetime.now(UTC)))
+        await s.commit()
+    r = await client.patch(f"{API}/lendings/{ln['id']}", json={"contact_email": "new@example.com"}, headers=own)
+    assert r.status_code == 200, r.text
+    assert r.json()["contact_email"] == "new@example.com" and r.json()["whatsapp_agreed"] is True
+    d = await _setup_row(sys_sessions, ln["account_id"])
+    assert (d.email, d.link_version) == ("new@example.com", 1) and d.whatsapp_consent_at is not None
+    r = await client.patch(f"{API}/lendings/{ln['id']}", json={"contact_phone": "+442079460000"}, headers=own)
+    assert r.status_code == 200 and r.json()["whatsapp_agreed"] is False
+    d = await _setup_row(sys_sessions, ln["account_id"])
+    assert (d.phone, d.link_version, d.whatsapp_consent_at) == ("+442079460000", 1, None)
+
+    # changed on the setup screen, the loan shows it
+    r = await client.put(f"{API}/accounts/{ln['account_id']}/reminders", headers=own, json={
+        "name": "Ravi", "email": "third@example.com", "phone": None, "enabled": False, "term_days": 0,
+        "owed_since": None, "hold": False, "raised_level": None, "paused_until": None})
+    assert r.status_code == 200, r.text
+    got = (await client.get(f"{API}/lendings/{ln['id']}", headers=own)).json()
+    assert got["contact_email"] == "third@example.com" and got["contact_phone"] is None
+
+    # a loan made without contacts has no setup until one is given
+    bare = await _lend(client, own, b)
+    assert await _setup_row(sys_sessions, bare["account_id"]) is None
+    r = await client.patch(f"{API}/lendings/{bare['id']}", json={"notes": "x"}, headers=own)
+    assert r.status_code == 200 and await _setup_row(sys_sessions, bare["account_id"]) is None
+    r = await client.patch(f"{API}/lendings/{bare['id']}", json={"contact_phone": "+442079460958"}, headers=own)
+    assert r.status_code == 200, r.text
+    d = await _setup_row(sys_sessions, bare["account_id"])
+    assert (d.name, d.phone, d.email, d.enabled) == ("Ravi", "+442079460958", None, False)
+
+
+async def test_auto_mode_is_the_setup_switch(env):
+    from app.models.user import AppUser
+
+    client, sys_sessions, _ = env
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b, contact_email="ravi@example.com", due_on="2027-06-01", reminder_mode="auto")
+    assert ln["reminder_mode"] == "auto"
+    d = await _setup_row(sys_sessions, ln["account_id"])
+    async with sys_sessions() as s:
+        row = (await s.execute(select(Lending).where(Lending.id == uuid.UUID(ln["id"])))).scalar_one()
+        me = (await s.execute(select(AppUser.id).where(AppUser.id == row.created_by))).scalar_one()
+    assert row.reminder_mode == "manual" and d.enabled is True and d.set_up_by == me
+
+    r = await client.patch(f"{API}/lendings/{ln['id']}", json={"reminder_mode": "off"}, headers=own)
+    assert r.status_code == 200 and r.json()["reminder_mode"] == "off" and r.json()["next_reminder_on"] is None
+    d = await _setup_row(sys_sessions, ln["account_id"])
+    async with sys_sessions() as s:
+        assert (await s.execute(select(Lending.reminder_mode).where(Lending.id == uuid.UUID(ln["id"])))).scalar_one() == "off"
+    assert d.enabled is False
+
+    # switched on from the setup screen: the loan reads automatic
+    r = await client.put(f"{API}/accounts/{ln['account_id']}/reminders", headers=own, json={
+        "name": "Ravi", "email": "ravi@example.com", "phone": None, "enabled": True, "term_days": 0,
+        "owed_since": None, "hold": False, "raised_level": None, "paused_until": None})
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{API}/lendings/{ln['id']}", headers=own)).json()["reminder_mode"] == "auto"
+    r = await client.patch(f"{API}/lendings/{ln['id']}", json={"reminder_mode": "manual"}, headers=own)
+    assert r.status_code == 200 and r.json()["reminder_mode"] == "manual"
+    assert (await _setup_row(sys_sessions, ln["account_id"])).enabled is False
+
+
+async def test_manual_prepare_uses_setup_contacts(env, monkeypatch):
+    client, _, _ = env
+    _today_utc(monkeypatch)
+    own, _ = await make_org(client, currency="USD")
+    b = await book(client, own)
+    ln = await _lend(client, own, b)
+    url = f"{API}/lendings/{ln['id']}/reminders/prepared"
+    assert (await client.post(url, json={"channel": "email"}, headers=own)).status_code == 422
+    r = await client.put(f"{API}/accounts/{ln['account_id']}/reminders", headers=own, json={
+        "name": "Ravi", "email": "ravi@example.com", "phone": "+442079460958", "enabled": False, "term_days": 0,
+        "owed_since": None, "hold": False, "raised_level": None, "paused_until": None})
+    assert r.status_code == 200, r.text
+    for channel in ("email", "whatsapp"):
+        r = await client.post(url, json={"channel": channel}, headers=own)
+        assert r.status_code == 200, r.text
+        assert "Hello Ravi" in r.json()["text"]

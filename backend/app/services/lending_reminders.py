@@ -1,4 +1,9 @@
-"""Money lent: who the lender is and the one wording every reminder uses."""
+"""Money lent: who the lender is and the one wording every reminder uses.
+
+A loan's contacts, the borrower's stops and the stop-link version live on the loan account's
+reminder setup (``Debtor``); so do every other receivable's. The stop link of a loan keeps the loan
+id and its old label, so links already sent still work; any other account's link carries the
+setup's id under its own label."""
 
 from __future__ import annotations
 
@@ -18,6 +23,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from app.core import db as core_db
 from app.core.config import settings
 from app.core.crypto import derive_key
+from app.models.debtor import Debtor
 from app.models.enums import MemberStatus
 from app.models.household import Household, HouseholdMember
 from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingEntry, LendingReminder
@@ -49,19 +55,32 @@ async def lender_for(session, ln: Lending) -> Lender:
     (account gone, or they left) the household's first active owner.
 
     Plain selects only, so it works on a request session and on the system session alike."""
+    return await _sender(session, ln.household_id, ln.created_by)
+
+
+async def sender_for(session, d: Debtor, loan: Lending | None) -> Lender:
+    """Who reminders on this setup go out for: a loan's lender, otherwise the person who switched
+    the setup on while still an active member, else the household's first active owner."""
+    if loan is not None:
+        return await lender_for(session, loan)
+    return await _sender(session, d.household_id, d.set_up_by)
+
+
+async def _sender(session, household_id: uuid.UUID, preferred: uuid.UUID | None) -> Lender:
     user = None
-    if ln.created_by is not None:
+    if preferred is not None:
         user = (await session.execute(
             select(AppUser)
             .join(HouseholdMember, HouseholdMember.user_id == AppUser.id)
-            .where(AppUser.id == ln.created_by, HouseholdMember.household_id == ln.household_id,
+            .where(AppUser.id == preferred, HouseholdMember.household_id == household_id,
                    HouseholdMember.status == MemberStatus.active)
         )).scalar_one_or_none()
     if user is None:
         user = (await session.execute(
             select(AppUser)
             .join(HouseholdMember, HouseholdMember.user_id == AppUser.id)
-            .where(HouseholdMember.household_id == ln.household_id, HouseholdMember.org_role == "owner",
+            .where(HouseholdMember.household_id == household_id,
+                   HouseholdMember.org_role == "owner",
                    HouseholdMember.status == MemberStatus.active)
             .order_by(HouseholdMember.created_at, HouseholdMember.id)
             .limit(1)
@@ -71,23 +90,23 @@ async def lender_for(session, ln: Lending) -> Lender:
     return _lender(user)
 
 
-def is_stopped(ln: Lending) -> bool:
-    """The borrower asked to stop from the address the loan has now. Every address that ever stopped
+def is_stopped(d: Debtor | None) -> bool:
+    """The person asked to stop from the address the setup has now. Every address that ever stopped
     is kept, so changing the email back to one of them never restarts reminders."""
-    return ln.contact_email is not None and ln.contact_email in (ln.stops or {})
+    return d is not None and d.email is not None and d.email in (d.stops or {})
 
 
-def stopped_on(ln: Lending) -> date | None:
+def stopped_on(d: Debtor | None) -> date | None:
     """The day the current address stopped reminders (UTC), or None."""
-    if not is_stopped(ln):
+    if not is_stopped(d):
         return None
-    return datetime.fromisoformat(ln.stops[ln.contact_email]).astimezone(UTC).date()
+    return datetime.fromisoformat(d.stops[d.email]).astimezone(UTC).date()
 
 
-def record_stop(ln: Lending, at: datetime) -> None:
-    """The borrower stops reminders to the address the loan has now (kept with the others)."""
-    if ln.contact_email is not None and not is_stopped(ln):
-        ln.stops = {**(ln.stops or {}), ln.contact_email: at.astimezone(UTC).isoformat()}
+def record_stop(d: Debtor, at: datetime) -> None:
+    """The person stops reminders to the address the setup has now (kept with the others)."""
+    if d.email is not None and not is_stopped(d):
+        d.stops = {**(d.stops or {}), d.email: at.astimezone(UTC).isoformat()}
 
 
 _URLISH = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
@@ -164,11 +183,14 @@ async def owed_for(session, lending_ids: list[uuid.UUID]) -> dict[uuid.UUID, Dec
 
 # --- the borrower's link ---------------------------------------------------------------------
 
+# a loan's links: the loan id under the label every link already sent was made with
 _LINK_LABEL = b"worthwise-borrower-link"
+# every other receivable's links: the setup's id
+_DEBTOR_LABEL = b"countpanda-debtor-link"
 
 
-def _mac(lending_id: uuid.UUID, version: int) -> str:
-    raw = hmac.new(derive_key(_LINK_LABEL), f"{lending_id}:{version}".encode(), hashlib.sha256).digest()
+def _mac(subject_id: uuid.UUID, version: int, label: bytes = _LINK_LABEL) -> str:
+    raw = hmac.new(derive_key(label), f"{subject_id}:{version}".encode(), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
@@ -176,33 +198,61 @@ def borrower_token(lending_id: uuid.UUID, version: int) -> str:
     return f"{lending_id}.{_mac(lending_id, version)}"
 
 
+def debtor_token(debtor_id: uuid.UUID, version: int) -> str:
+    return f"{debtor_id}.{_mac(debtor_id, version, _DEBTOR_LABEL)}"
+
+
 def borrower_link(lending_id: uuid.UUID, version: int) -> str:
     return f"{settings.frontend_base_url}/borrower?token={borrower_token(lending_id, version)}"
 
 
-async def find_by_token(token: str) -> Lending | None:
-    """The loan a link belongs to, or None for anything malformed, unknown, wrong or out of date, and
-    for a loan of an organization that has been closed."""
+def debtor_link(debtor_id: uuid.UUID, version: int) -> str:
+    return f"{settings.frontend_base_url}/borrower?token={debtor_token(debtor_id, version)}"
+
+
+def stop_link(d: Debtor, loan: Lending | None) -> str:
+    """The stop link for this setup: a loan's keeps the loan id (old links verify); any other
+    account's carries the setup's id."""
+    if loan is not None:
+        return borrower_link(loan.id, d.link_version or 0)
+    return debtor_link(d.id, d.link_version or 0)
+
+
+async def find_by_token(token: str) -> Debtor | None:
+    """The reminder setup a link belongs to (a loan's, by the loan id; any other, by its own id),
+    or None for anything malformed, unknown, wrong or out of date, and for an organization that
+    has been closed."""
     try:
         head, sep, mac = token.partition(".")
         if not sep or not mac:
             return None
-        lending_id = uuid.UUID(head)
+        subject_id = uuid.UUID(head)
         supplied = mac.encode("ascii")
     except (ValueError, AttributeError, UnicodeEncodeError):
         return None
     async with core_db.system_session() as s:
         ln = (await s.execute(
             select(Lending).join(Household, Household.id == Lending.household_id)
-            .where(Lending.id == lending_id, Household.is_active.is_(True))
+            .where(Lending.id == subject_id, Household.is_active.is_(True))
         )).scalar_one_or_none()
-        if ln is None:
+        if ln is not None:
+            d = (await s.execute(
+                select(Debtor).where(Debtor.account_id == ln.account_id)
+            )).scalar_one_or_none()
+            label = _LINK_LABEL
+        else:
+            d = (await s.execute(
+                select(Debtor).join(Household, Household.id == Debtor.household_id)
+                .where(Debtor.id == subject_id, Household.is_active.is_(True))
+            )).scalar_one_or_none()
+            label = _DEBTOR_LABEL
+        if d is None:
             return None
-        expected = _mac(ln.id, ln.borrower_link_version or 0).encode("ascii")
+        expected = _mac(subject_id, d.link_version or 0, label).encode("ascii")
         if not hmac.compare_digest(supplied, expected):
             return None
-        s.expunge(ln)
-        return ln
+        s.expunge(d)
+        return d
 
 
 # --- the automatic email schedule ------------------------------------------------------------
@@ -246,8 +296,7 @@ def next_stage_on(due_on: date, today: date, sent: set[Stage]) -> date | None:
     return next((d for d, stage in _stage_dates(due_on) if d >= today and stage not in sent), None)
 
 
-def auto_footer(ln: Lending, lender_name: str) -> str:
-    link = borrower_link(ln.id, ln.borrower_link_version or 0)
+def auto_footer(link: str, lender_name: str) -> str:
     return f"\n--\nStop these reminders: {link}\nAutomated message from countpanda.com, sent for {lender_name}"
 
 
@@ -269,15 +318,17 @@ def _whatsapp_ready() -> bool:
     return whatsapp_ready(KIND)
 
 
-def _whatsapp_ok(ln: Lending) -> bool:
-    """WhatsApp only with the switch on and configured, a number and the borrower's agreement."""
-    return bool(_whatsapp_ready() and ln.contact_phone and ln.whatsapp_consent_at is not None)
+def _whatsapp_ok(d: Debtor | None) -> bool:
+    """WhatsApp only with the switch on and configured, a number and the person's agreement."""
+    return bool(_whatsapp_ready() and d is not None and d.phone
+                and d.whatsapp_consent_at is not None)
 
 
 def _whatsapp_candidate() -> list:
     if not _whatsapp_ready():
         return []
-    return [and_(Lending.contact_phone.is_not(None), Lending.contact_phone != "", Lending.whatsapp_consent_at.is_not(None))]
+    return [and_(Debtor.phone.is_not(None), Debtor.phone != "",
+                 Debtor.whatsapp_consent_at.is_not(None))]
 
 
 def _local_now(now: datetime, tz: str | None) -> datetime:
@@ -348,18 +399,20 @@ async def produce(now: datetime) -> int:
 
     planned: list[_Planned] = []
     async with core_db.system_session() as s:
-        loans = list((await s.execute(
-            select(Lending).join(Household, Household.id == Lending.household_id).where(
-                Lending.reminder_mode == "auto", Lending.due_on.is_not(None),
-                or_(and_(Lending.contact_email.is_not(None), Lending.contact_email != ""), *_whatsapp_candidate()),
+        pairs = list((await s.execute(
+            select(Lending, Debtor)
+            .join(Debtor, Debtor.account_id == Lending.account_id)
+            .join(Household, Household.id == Lending.household_id).where(
+                Debtor.enabled.is_(True), Lending.due_on.is_not(None),
+                or_(and_(Debtor.email.is_not(None), Debtor.email != ""), *_whatsapp_candidate()),
                 Household.is_active.is_(True),
             ).order_by(Lending.household_id, Lending.due_on, Lending.id)
-        )).scalars())
-        loans = [ln for ln in loans if not is_stopped(ln)]
-        owed = await owed_for(s, [ln.id for ln in loans])
+        )).tuples())
+        pairs = [(ln, d) for ln, d in pairs if not is_stopped(d)]
+        owed = await owed_for(s, [ln.id for ln, _ in pairs])
         emails = await _emails_today(s, now)
         capped: set[uuid.UUID] = set()
-        for ln in loans:
+        for ln, d in pairs:
             if owed[ln.id] <= 0:
                 continue
             lender = await lender_for(s, ln)
@@ -373,7 +426,7 @@ async def produce(now: datetime) -> int:
             stage = current_stage(ln.due_on, today)
             if stage is None:
                 continue
-            channels = ([EMAIL] if ln.contact_email else []) + ([WHATSAPP] if _whatsapp_ok(ln) else [])
+            channels = ([EMAIL] if d.email else []) + ([WHATSAPP] if _whatsapp_ok(d) else [])
             for channel in channels:
                 key = dedupe_key(ln.id, ln.due_on, stage[0], stage[1], channel)
                 if (await s.execute(select(Notification.id).where(Notification.dedupe_key == key))).first() is not None:
@@ -408,7 +461,14 @@ async def prepare(session, row, now: datetime):
     from app.services.notifications import Outgoing, whatsapp_template_for
 
     ln = (await session.execute(select(Lending).where(Lending.id == row.subject_id).with_for_update())).scalar_one_or_none()
-    if ln is None or is_stopped(ln) or ln.reminder_mode != "auto" or ln.due_on is None or ln.due_on != row.for_date:
+    if ln is None:
+        return None
+    d = (await session.execute(
+        select(Debtor).where(Debtor.account_id == ln.account_id).with_for_update()
+    )).scalar_one_or_none()
+    if d is None or is_stopped(d) or not d.enabled:
+        return None
+    if ln.due_on is None or ln.due_on != row.for_date:
         return None
     owed = (await owed_for(session, [ln.id])).get(ln.id, ZERO)
     if owed <= 0:
@@ -424,14 +484,17 @@ async def prepare(session, row, now: datetime):
     name = clean_name(lender.name, "the lender")
     person = clean_name(ln.person, "there")
     if row.channel == WHATSAPP:
-        if not _whatsapp_ok(ln):
+        if not _whatsapp_ok(d):
             return None
-        return Outgoing(WHATSAPP, ln.contact_phone, params=[person, fmt_money(owed, ln.currency), fmt_date(ln.due_on), name],
+        return Outgoing(WHATSAPP, d.phone,
+                        params=[person, fmt_money(owed, ln.currency), fmt_date(ln.due_on), name],
                         template=whatsapp_template_for(KIND))
-    if not ln.contact_email:
+    if not d.email:
         return None
-    msg = render(person, owed, ln.currency, ln.due_on, today, name, ln.interest_rate, footer=auto_footer(ln, name))
-    return Outgoing(EMAIL, ln.contact_email, msg.subject, msg.text, reply_to=lender.email, from_name=f"{name} via CountPanda")
+    msg = render(person, owed, ln.currency, ln.due_on, today, name, ln.interest_rate,
+                 footer=auto_footer(stop_link(d, ln), name))
+    return Outgoing(EMAIL, d.email, msg.subject, msg.text, reply_to=lender.email,
+                    from_name=f"{name} via CountPanda")
 
 
 async def purge_old_records(now: datetime) -> int:

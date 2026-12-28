@@ -10,6 +10,10 @@ A transaction line's hidden part is stored encrypted for its own line and organi
 file never carries ``hidden_enc``: it carries ``amount``, ``primary_amount`` and ``shadow_amount``
 in clear, as files always have. Restore checks that they add up and seals the hidden part again
 for the new organization and the new line id. Every older file restores the same way.
+
+Reminder setups (``debtor``) come back switched off, credited to nobody: the person restoring
+switches each one on again. A file from before the setups carries a loan's contacts and stops on
+its ``lending`` row; restore turns them into the loan account's setup (switched off too).
 """
 
 from __future__ import annotations
@@ -37,7 +41,8 @@ TABLES = [
     "project", "todo_folder", "todo", "account", "rule", "payee", "exchange_rate", "instrument", "budget",
     "plan_month", "plan_line", "plan_override",
     "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
-    "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "lending_entry",
+    "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "debtor",
+    "lending_entry",
     "lending_reminder", "notification",
     "account_project_visibility",
 ]
@@ -221,6 +226,40 @@ def _lending_stops(row: dict) -> dict:
     return {**row, "stops": {address: row["stopped_at"]}} if address else row
 
 
+# what a lending row carried before the reminder setups (0042)
+_OLD_CONTACTS = (
+    "contact_email", "contact_phone", "whatsapp_consent_at", "stops", "borrower_link_version",
+)
+
+
+def _old_loan_setups(lendings: list[dict], debtors: list[dict]) -> list[dict]:
+    """Setups (file rows, switched off) for loans whose contacts a file from before 0042 kept on the
+    lending row, unless the file has a setup for that account already."""
+    have = {str(d.get("account_id")) for d in debtors}
+    now = datetime.now(UTC).isoformat()
+    out = []
+    for row in lendings:
+        if str(row.get("account_id")) in have:
+            continue
+        if not (any(row.get(k) for k in _OLD_CONTACTS) or row.get("reminder_mode") == "auto"):
+            continue
+        out.append({
+            "id": str(uuid.uuid4()), "household_id": row.get("household_id"),
+            "account_id": row.get("account_id"),
+            "name": (row.get("person") or "")[:200] or "Borrower",
+            "email": row.get("contact_email"),
+            "phone": row.get("contact_phone"),
+            "whatsapp_consent_at": row.get("whatsapp_consent_at"),
+            "stops": row.get("stops") or {}, "link_version": row.get("borrower_link_version") or 0,
+            "enabled": False, "term_days": 0, "owed_since": None, "hold_level": None,
+            "raised_level": None,
+            "paused_until": None, "ended_for": None, "ended_noted": False, "set_up_by": None,
+            "created_at": now, "updated_at": now,
+        })
+        have.add(str(row.get("account_id")))
+    return out
+
+
 def _check_transfers(rows: list[dict]) -> None:
     """A transfer between currencies is two entries in two currencies; half of one could never be
     changed again."""
@@ -288,6 +327,12 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
 
     _check_transfers(data["tables"].get("transaction") or [])
 
+    source = dict(data["tables"])
+    lendings = [_lending_stops(r) for r in source.get("lending") or [] if isinstance(r, dict)]
+    debtors = [r for r in source.get("debtor") or [] if isinstance(r, dict)]
+    source["lending"] = lendings
+    source["debtor"] = debtors + _old_loan_setups(lendings, debtors)
+
     # the chart of accounts a new organization starts with is replaced by the backup's
     vis = _table("account_project_visibility")
     acc = _table("account")
@@ -298,7 +343,7 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     idmap: dict[str, str] = {}  # old id (text) -> new id (text), across all tables
     tables_of: dict[str, set[str]] = {}
     for name in TABLES:
-        for row in data["tables"].get(name, []) or []:
+        for row in source.get(name, []) or []:
             if "id" in row and row["id"]:
                 idmap[str(row["id"])] = str(uuid.uuid4())
                 tables_of.setdefault(name, set()).add(str(row["id"]))
@@ -318,9 +363,7 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     for name in TABLES:
         t = _table(name)
         rows_out = []
-        for row in data["tables"].get(name, []) or []:
-            if name == "lending":
-                row = _lending_stops(row)
+        for row in source.get(name, []) or []:
             if name == "notification" and not _kept_reminder(row, tables_of):
                 continue
             new: dict[str, Any] = {}
@@ -364,6 +407,11 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 new = _restored_line(ctx, new, row)
             if not skip and name == "notification":
                 new = _restored_reminder(new, row, idmap)
+            if not skip and name == "lending" and new.get("reminder_mode") == "auto":
+                # "on" lives on the setup now, and a restore brings it back off
+                new["reminder_mode"] = "manual"
+            if not skip and name == "debtor":
+                new["enabled"], new["set_up_by"] = False, None
             if not skip:
                 for col in NEVER_RESTORED.get(name, ()):
                     new[col] = None

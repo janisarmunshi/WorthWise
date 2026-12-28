@@ -74,6 +74,17 @@ async def loan_for(session: AsyncSession, account_id: uuid.UUID) -> Lending | No
     ).scalar_one_or_none()
 
 
+def set_contacts(debtor: Debtor, email: str | None, phone: str | None) -> None:
+    """The contact rule, the same on the setup screen and the loan screen: a new email (or none)
+    only raises the link version, so links sent to the old address stop working (a stop stays tied
+    to the address it came from); a new phone (or none) only clears the WhatsApp agreement."""
+    if (email or None) != (debtor.email or None):
+        debtor.link_version = (debtor.link_version or 0) + 1
+    if (phone or None) != (debtor.phone or None):
+        debtor.whatsapp_consent_at = None
+    debtor.email, debtor.phone = email, phone
+
+
 async def _currency(session: AsyncSession, household_id: uuid.UUID, account: Account) -> str:
     if account.currency:
         return account.currency

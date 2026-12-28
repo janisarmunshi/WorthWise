@@ -14,6 +14,7 @@ from app.api.deps import RequestContext, require_any_permission, require_permiss
 from app.api.v1.holdings import _account
 from app.core.config import settings
 from app.models.account import Account
+from app.models.debtor import Debtor
 from app.models.enums import AccountType, NormalBalance, TransactionStatus
 from app.models.lending import LEND, REPAY, WRITE_OFF, Lending, LendingDocument, LendingEntry, LendingReminder
 from app.models.notification import Notification
@@ -23,6 +24,7 @@ from app.schemas.transaction import TransactionCreate, TransactionLineInput
 from app.services import attachments as att
 from app.services.account_codes import next_child_code
 from app.services.currencies import assert_known_currency
+from app.services.debt_accounts import set_contacts
 from app.services.lending_reminders import KIND as LENDING_KIND
 from app.services.lending_reminders import (
     MANUAL_FOOTER,
@@ -74,18 +76,44 @@ async def _entries(ctx: RequestContext, ln: Lending) -> list[LendingEntry]:
 _totals = totals
 
 
-def _next_reminder_on(ln: Lending, owed: Decimal, today: date, sent: set[tuple[str, int | None]]) -> date | None:
-    if ln.reminder_mode != "auto" or is_stopped(ln) or owed <= 0 or ln.due_on is None or not ln.contact_email:
+async def _setups(ctx: RequestContext, loans: list[Lending]) -> dict[uuid.UUID, Debtor]:
+    """Each loan's reminder setup (its contacts, stops and switch), by loan id; a loan without one
+    is left out."""
+    if not loans:
+        return {}
+    by_account = {ln.account_id: ln.id for ln in loans}
+    rows = (await ctx.db.execute(
+        select(Debtor).where(Debtor.account_id.in_(list(by_account)))
+    )).scalars()
+    return {by_account[d.account_id]: d for d in rows}
+
+
+async def _setup(ctx: RequestContext, ln: Lending) -> Debtor | None:
+    return (await _setups(ctx, [ln])).get(ln.id)
+
+
+def _mode(ln: Lending, d: Debtor | None) -> str:
+    """'auto' while the setup is switched on; otherwise what the loan keeps ('off' or 'manual')."""
+    return "auto" if d is not None and d.enabled else ln.reminder_mode
+
+
+def _next_reminder_on(ln: Lending, d: Debtor | None, owed: Decimal, today: date,
+                      sent: set[tuple[str, int | None]]) -> date | None:
+    # the old loan schedule for now; the new one (debt_schedule.next_step) arrives with its sender
+    if d is None or not d.enabled or is_stopped(d) or owed <= 0 or ln.due_on is None or not d.email:
         return None
     return next_stage_on(ln.due_on, today, sent)
 
 
-async def _sent_stages(ctx: RequestContext, loans: list[Lending], today: date) -> dict[uuid.UUID, set[tuple[str, int | None]]]:
+async def _sent_stages(ctx: RequestContext, loans: list[Lending], today: date,
+                       setups: dict[uuid.UUID, Debtor]
+                       ) -> dict[uuid.UUID, set[tuple[str, int | None]]]:
     """The automatic email stages done for each loan's current due date, as the queue holds them: sent,
     not confirmed, failed for good, or cancelled (its key is taken, so it never goes again); one still
     waiting from an earlier day counts too (it will not go out late). The row's UTC date stands in for the lender's local day, like the server date `today` does."""
     out: dict[uuid.UUID, set[tuple[str, int | None]]] = {ln.id: set() for ln in loans}
-    due = {ln.id: ln.due_on for ln in loans if ln.reminder_mode == "auto" and ln.due_on is not None}
+    due = {ln.id: ln.due_on for ln in loans
+           if _mode(ln, setups.get(ln.id)) == "auto" and ln.due_on is not None}
     if not due:
         return out
     rows = (await ctx.db.execute(select(
@@ -102,7 +130,8 @@ async def _sent_stages(ctx: RequestContext, loans: list[Lending], today: date) -
     return out
 
 
-def _read(ln: Lending, entries: list[LendingEntry], today: date, sent: set[tuple[str, int | None]] | None = None) -> LendingRead:
+def _read(ln: Lending, d: Debtor | None, entries: list[LendingEntry], today: date,
+          sent: set[tuple[str, int | None]] | None = None) -> LendingRead:
     lent, repaid, written, interest = _totals(entries)
     owed = money(lent - repaid - written)
     return LendingRead(
@@ -111,11 +140,13 @@ def _read(ln: Lending, entries: list[LendingEntry], today: date, sent: set[tuple
         lent=money(lent), repaid=money(repaid), written_off=money(written), interest_received=money(interest),
         outstanding=owed, closed=owed <= 0, overdue=owed > 0 and ln.due_on is not None and ln.due_on < today,
         last_activity=max((e.on for e in entries), default=ln.lent_on),
-        contact_phone=ln.contact_phone, contact_email=ln.contact_email, reminder_mode=ln.reminder_mode,
-        stopped=is_stopped(ln),
-        stopped_on=stopped_on(ln),
-        whatsapp_agreed=ln.whatsapp_consent_at is not None, whatsapp_available=bool(settings.whatsapp_enabled),
-        next_reminder_on=_next_reminder_on(ln, owed, today, sent or set()),
+        contact_phone=d.phone if d else None, contact_email=d.email if d else None,
+        reminder_mode=_mode(ln, d),
+        stopped=is_stopped(d),
+        stopped_on=stopped_on(d),
+        whatsapp_agreed=d is not None and d.whatsapp_consent_at is not None,
+        whatsapp_available=bool(settings.whatsapp_enabled),
+        next_reminder_on=_next_reminder_on(ln, d, owed, today, sent or set()),
     )
 
 
@@ -146,9 +177,10 @@ async def _reminders(ctx: RequestContext, ln: Lending) -> list[ReminderRead]:
 async def _detail(ctx: RequestContext, ln: Lending) -> LendingDetail:
     entries = await _entries(ctx, ln)
     today = _today()
-    sent = (await _sent_stages(ctx, [ln], today))[ln.id]
+    setups = await _setups(ctx, [ln])
+    sent = (await _sent_stages(ctx, [ln], today, setups))[ln.id]
     return LendingDetail(
-        **_read(ln, entries, today, sent).model_dump(),
+        **_read(ln, setups.get(ln.id), entries, today, sent).model_dump(),
         entries=[LendingEntryRead(id=e.id, on=e.on, kind=e.kind, principal=e.principal, interest=e.interest, note=e.note, transaction_id=e.transaction_id) for e in reversed(entries)],
         documents=[LendingDocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, ln)],
         reminders=await _reminders(ctx, ln),
@@ -202,27 +234,28 @@ async def _post(ctx: RequestContext, ln: Lending, payload: LendingEntryIn) -> uu
     return made.id
 
 
-def _check_mode(ln: Lending) -> None:
-    if ln.reminder_mode == "auto" and (ln.due_on is None or not ln.contact_email):
+def _check_mode(ln: Lending, d: Debtor | None) -> None:
+    if d is not None and d.enabled and (ln.due_on is None or not d.email):
         raise _422("automatic reminders need a due date and the borrower's email")
 
 
-def _set_email(ln: Lending, new: str | None) -> None:
-    """A really different address (or none) retires the old borrower link. A borrower's stop stays tied
-    to the address it came from (see `is_stopped`): it doesn't apply to a new address and holds again
-    whenever a stopped address comes back."""
-    if (new or None) == (ln.contact_email or None):
-        return
-    ln.contact_email = new
-    ln.borrower_link_version = (ln.borrower_link_version or 0) + 1
+def _new_setup(ctx: RequestContext, ln: Lending) -> Debtor:
+    return Debtor(household_id=ctx.household_id, account_id=ln.account_id, name=ln.person,
+                  email=None, phone=None, whatsapp_consent_at=None, stops={}, link_version=0,
+                  enabled=False, term_days=0, ended_noted=False)
 
 
-def _set_phone(ln: Lending, new: str | None) -> None:
-    """A different number (or none) needs the borrower's WhatsApp agreement again."""
-    if (new or None) == (ln.contact_phone or None):
-        return
-    ln.contact_phone = new
-    ln.whatsapp_consent_at = None
+def _set_mode(ctx: RequestContext, ln: Lending, d: Debtor, mode: str) -> None:
+    """'auto' switches the setup on (and the loan keeps 'manual' for when it is switched off again);
+    'off' or 'manual' switches it off and is kept on the loan."""
+    if mode == "auto":
+        if not d.enabled:
+            d.set_up_by = ctx.user.id
+        d.enabled = True
+        ln.reminder_mode = "manual"
+    else:
+        d.enabled = False
+        ln.reminder_mode = mode
 
 
 def _check_entry(payload: LendingEntryIn, owed: Decimal) -> None:
@@ -252,9 +285,18 @@ async def create_lending(payload: LendingIn, ctx: RequestContext = Depends(requi
     account = await _receivable(ctx, payload.person.strip(), currency)
     ln = Lending(household_id=ctx.household_id, project_id=project.id, account_id=account.id, person=payload.person.strip(), currency=currency,
                  lent_on=payload.lent_on, due_on=payload.due_on, interest_rate=payload.interest_rate, notes=payload.notes, created_by=ctx.user.id,
-                 contact_phone=payload.contact_phone, contact_email=payload.contact_email, reminder_mode=payload.reminder_mode)
-    _check_mode(ln)
+                 reminder_mode=payload.reminder_mode)
+    d = None
+    if payload.contact_email or payload.contact_phone or payload.reminder_mode == "auto":
+        # the loan's contacts and switch live on its account's reminder setup
+        d = _new_setup(ctx, ln)
+        d.email, d.phone = payload.contact_email, payload.contact_phone
+    if d is not None:
+        _set_mode(ctx, ln, d, payload.reminder_mode)
+    _check_mode(ln, d)
     ctx.db.add(ln)
+    if d is not None:
+        ctx.db.add(d)
     await ctx.db.flush()
     txn = await _post(ctx, ln, first)
     ctx.db.add(LendingEntry(household_id=ctx.household_id, lending_id=ln.id, on=first.on, kind=LEND, principal=first.principal, interest=ZERO, note=first.note, transaction_id=txn))
@@ -268,9 +310,10 @@ async def list_lendings(ctx: RequestContext = Depends(VIEW)) -> list[LendingRead
     today = _today()
     out = []
     loans = [ln for ln in (await ctx.db.execute(select(Lending).where(Lending.household_id == ctx.household_id))).scalars() if _visible(ctx, ln)]
-    sent = await _sent_stages(ctx, loans, today)
+    setups = await _setups(ctx, loans)
+    sent = await _sent_stages(ctx, loans, today, setups)
     for ln in loans:
-        out.append(_read(ln, await _entries(ctx, ln), today, sent[ln.id]))
+        out.append(_read(ln, setups.get(ln.id), await _entries(ctx, ln), today, sent[ln.id]))
     out.sort(key=lambda r: (r.closed, not r.overdue, r.due_on or date.max, r.person.lower()))
     return out
 
@@ -285,14 +328,26 @@ async def update_lending(lending_id: uuid.UUID, payload: LendingUpdate, ctx: Req
     """Change the due date, the agreed interest or the notes; amounts change only through entries."""
     ln = await _get(ctx, lending_id)
     ctx.require_project_write(ln.project_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        if field == "contact_email":
-            _set_email(ln, value)
-        elif field == "contact_phone":
-            _set_phone(ln, value)
+    changes = payload.model_dump(exclude_unset=True)
+    d = await _setup(ctx, ln)
+    contact = {k: changes.pop(k) for k in ("contact_email", "contact_phone", "reminder_mode")
+               if k in changes}
+    wanted = (contact.get("contact_email") or contact.get("contact_phone")
+              or contact.get("reminder_mode") == "auto")
+    if d is None and wanted:
+        d = _new_setup(ctx, ln)
+        ctx.db.add(d)
+    if d is not None:
+        set_contacts(d, contact.get("contact_email", d.email),
+                     contact.get("contact_phone", d.phone))
+    if "reminder_mode" in contact:
+        if d is not None:
+            _set_mode(ctx, ln, d, contact["reminder_mode"])
         else:
-            setattr(ln, field, value)
-    _check_mode(ln)
+            ln.reminder_mode = contact["reminder_mode"]
+    for field, value in changes.items():
+        setattr(ln, field, value)
+    _check_mode(ln, d)
     if ln.due_on is not None and ln.due_on < ln.lent_on:
         raise _422("the due date is before the day it was lent")
     await ctx.db.flush()
@@ -373,9 +428,10 @@ async def prepare_reminder(lending_id: uuid.UUID, payload: PreparedIn, ctx: Requ
     owed = money(lent - repaid - written)
     if owed <= 0:
         raise _422("this loan is settled")
-    if payload.channel == "whatsapp" and not ln.contact_phone:
+    d = await _setup(ctx, ln)
+    if payload.channel == "whatsapp" and not (d and d.phone):
         raise _422("add the borrower's mobile first")
-    if payload.channel == "email" and not ln.contact_email:
+    if payload.channel == "email" and not (d and d.email):
         raise _422("add the borrower's email first")
     lender = await lender_for(ctx.db, ln)
     msg = render(ln.person, owed, ln.currency, ln.due_on, today, lender.name, ln.interest_rate, footer=MANUAL_FOOTER)

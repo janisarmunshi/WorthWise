@@ -195,10 +195,10 @@ def test_whatsapp_ok_needs_every_setting(monkeypatch):
     from datetime import UTC, datetime
 
     from app.core.config import settings
-    from app.models.lending import Lending
+    from app.models.debtor import Debtor
     from app.services import lending_reminders as lr
 
-    ln = Lending(contact_phone="+442079460958", whatsapp_consent_at=datetime.now(UTC))
+    ln = Debtor(phone="+442079460958", whatsapp_consent_at=datetime.now(UTC))
     full = {"whatsapp_enabled": True, "whatsapp_token": "tok", "whatsapp_phone_number_id": "1", "whatsapp_template": "t"}
     for k, v in full.items():
         monkeypatch.setattr(settings, k, v)
@@ -221,16 +221,17 @@ def test_clean_name_and_is_stopped():
     """F6 and F1 helpers."""
     from datetime import UTC, datetime
 
-    from app.models.lending import Lending
+    from app.models.debtor import Debtor
     from app.services.lending_reminders import clean_name, is_stopped
 
     assert clean_name("Ravi https://x.example/a?b  WWW.y.example\r\nKumar", "there") == "Ravi Kumar"
     assert clean_name("http://only.example", "there") == "there"
     t = datetime.now(UTC).isoformat()
     both = {"a@x.com": t, "b@x.com": t}
-    assert is_stopped(Lending(stops={"a@x.com": t}, contact_email="a@x.com"))
-    assert not is_stopped(Lending(stops={"a@x.com": t}, contact_email="c@x.com"))
-    assert is_stopped(Lending(stops=both, contact_email="a@x.com"))
-    assert is_stopped(Lending(stops=both, contact_email="b@x.com"))
-    assert not is_stopped(Lending(stops=both, contact_email=None))
-    assert not is_stopped(Lending(stops={}, contact_email="a@x.com"))
+    assert is_stopped(Debtor(stops={"a@x.com": t}, email="a@x.com"))
+    assert not is_stopped(Debtor(stops={"a@x.com": t}, email="c@x.com"))
+    assert is_stopped(Debtor(stops=both, email="a@x.com"))
+    assert is_stopped(Debtor(stops=both, email="b@x.com"))
+    assert not is_stopped(Debtor(stops=both, email=None))
+    assert not is_stopped(Debtor(stops={}, email="a@x.com"))
+    assert not is_stopped(None)

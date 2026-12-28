@@ -109,6 +109,7 @@ async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_pat
     from sqlalchemy import select, update
 
     from app.api.v1 import lendings as lendings_api
+    from app.models.debtor import Debtor
     from app.models.lending import Lending, LendingReminder
     from tests.integration.helpers import book, make_org
     from tests.integration.test_lending_documents import PDF, _file
@@ -126,9 +127,9 @@ async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_pat
     assert r.status_code == 200, r.text
     stamp = datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
     async with sys_sessions() as s:
-        await s.execute(update(Lending).where(Lending.id == uuid.UUID(lid)).values(
+        await s.execute(update(Debtor).where(Debtor.account_id == uuid.UUID(ln["account_id"])).values(
             stops={"ravi@example.com": stamp.isoformat(), "old@example.com": stamp.isoformat()},
-            whatsapp_consent_at=stamp, borrower_link_version=2))
+            whatsapp_consent_at=stamp, link_version=2))
         hh = (await s.execute(select(Lending.household_id).where(Lending.id == uuid.UUID(lid)))).scalar_one()
         s.add(LendingReminder(household_id=hh, lending_id=uuid.UUID(lid), channel="email", how="auto", stage="due",
                               overdue_number=None, status="sent", for_due_on=date(2027, 6, 1), created_at=stamp))
@@ -151,36 +152,62 @@ async def test_lending_contacts_and_history_round_trip(env, monkeypatch, tmp_pat
             rems = list((await s.execute(select(LendingReminder).where(LendingReminder.lending_id == rows[0].id))).scalars())
         return o2, rows[0], rems
 
+    async def setup_of(loan):
+        async with sys_sessions() as s:
+            return (await s.execute(select(Debtor).where(Debtor.account_id == loan.account_id))).scalar_one_or_none()
+
     o2, new, rems = await restore_into_fresh(backup)
-    assert (new.contact_phone, new.contact_email, new.reminder_mode) == ("+442079460958", "ravi@example.com", "auto")
-    assert new.whatsapp_consent_at == stamp and new.borrower_link_version == 2
-    assert set(new.stops) == {"ravi@example.com", "old@example.com"}
+    d = await setup_of(new)
+    # contacts, the agreement, the stops and the link version come back; the setup comes back switched off
+    assert (d.phone, d.email, d.name) == ("+442079460958", "ravi@example.com", who)
+    assert d.whatsapp_consent_at == stamp and d.link_version == 2
+    assert set(d.stops) == {"ravi@example.com", "old@example.com"}
+    assert d.enabled is False and d.set_up_by is None and d.household_id == new.household_id
+    assert new.reminder_mode == "manual"
     assert sorted((r.channel, r.how, r.status) for r in rems) == [("email", "auto", "sent"), ("email", "manual", "prepared")]
     auto = next(r for r in rems if r.how == "auto")
     assert (auto.stage, auto.for_due_on, auto.created_at) == ("due", date(2027, 6, 1), stamp)
     assert all(r.household_id == new.household_id for r in rems)
     got = (await client.get(f"{API}/lendings/{new.id}", headers=o2)).json()
     assert got["documents"] == [] and len(got["reminders"]) == 2 and got["stopped"] is True
+    assert got["reminder_mode"] == "manual"
 
-    # an old backup, from before the new columns and table existed, still restores with the defaults
+    # a backup from before the reminder setups (0042) carries the contacts on the lending row:
+    # they become the loan account's setup, switched off
+    before = json.loads(backup)
+    before["tables"].pop("debtor")
+    for row in before["tables"]["lending"]:
+        row |= {"contact_phone": "+442079460958", "contact_email": "ravi@example.com", "reminder_mode": "auto",
+                "borrower_link_version": 2, "whatsapp_consent_at": stamp.isoformat(),
+                "stops": {"ravi@example.com": stamp.isoformat()}}
+    o4, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=o4, files={"file": ("b.json", json.dumps(before).encode(), "application/json")})
+    assert r.status_code == 200, r.text
+    async with sys_sessions() as s:
+        (pre,) = (await s.execute(select(Lending).where(Lending.person == who, Lending.id.notin_([uuid.UUID(lid), new.id])))).scalars().all()
+    d = await setup_of(pre)
+    assert (d.phone, d.email, d.link_version, d.whatsapp_consent_at) == ("+442079460958", "ravi@example.com", 2, stamp)
+    assert set(d.stops) == {"ravi@example.com"} and d.enabled is False and d.set_up_by is None
+    assert pre.reminder_mode == "manual"
+
+    # an old backup, from before contacts, the setups and the reminder table existed, still restores with the defaults
     old = json.loads(backup)
     old["tables"].pop("lending_reminder")
+    old["tables"].pop("debtor")
     for row in old["tables"]["lending"]:
-        for k in ("contact_phone", "contact_email", "reminder_mode", "borrower_link_version", "stops",
-                  "whatsapp_consent_at"):
-            row.pop(k)
-    # the first restored copy is now the one to tell apart: delete it from the query by id
-    first = new.id
+        row.pop("reminder_mode")
+    # the restored copies so far are the ones to tell apart: leave them out of the query by id
+    first = [new.id, pre.id]
 
     o3, _ = await make_org(client, currency=None)
     r = await client.post(f"{API}/restore", headers=o3, files={"file": ("b.json", json.dumps(old).encode(), "application/json")})
     assert r.status_code == 200, r.text
     async with sys_sessions() as s:
-        rows = list((await s.execute(select(Lending).where(Lending.person == who, Lending.id.notin_([uuid.UUID(lid), first])))).scalars())
+        rows = list((await s.execute(select(Lending).where(Lending.person == who, Lending.id.notin_([uuid.UUID(lid), *first])))).scalars())
         assert len(rows) == 1
         n = rows[0]
-        assert n.reminder_mode == "manual" and n.borrower_link_version == 0
-        assert n.contact_phone is None and n.contact_email is None and n.stops == {} and n.whatsapp_consent_at is None
+        assert n.reminder_mode == "manual"
+        assert (await s.execute(select(Debtor).where(Debtor.account_id == n.account_id))).first() is None
         assert (await s.execute(select(LendingReminder).where(LendingReminder.lending_id == n.id))).first() is None
 
 
@@ -199,12 +226,14 @@ async def test_backups_from_before_the_list_of_stops_restore_their_stop(env):
     who = f"Old-{uuid.uuid4().hex[:6]}"
     ln = await _lend(client, own, b, person=who, contact_email="ravi@example.com")
     data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    # files that old kept the contact on the lending row and had no reminder setups
+    data["tables"].pop("debtor")
     seen = {uuid.UUID(ln["id"])}
     for old in ({"stopped_email": "ravi@example.com"}, {}):
         for row in data["tables"]["lending"]:
             row.pop("stops", None)
             row.pop("stopped_email", None)
-            row |= {"stopped_at": "2026-12-01T00:00:00+00:00", **old}
+            row |= {"contact_email": "ravi@example.com", "stopped_at": "2026-12-01T00:00:00+00:00", **old}
         o2, _ = await make_org(client, currency=None)
         r = await client.post(f"{API}/restore", headers=o2,
                               files={"file": ("b.json", json.dumps(data).encode(), "application/json")})

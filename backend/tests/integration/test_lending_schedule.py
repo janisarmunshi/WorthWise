@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.api.v1 import lendings as lendings_api
+from app.models.debtor import Debtor
 from app.models.lending import Lending, LendingReminder
 from app.models.notification import Notification
 from app.models.user import AppUser
@@ -238,10 +239,8 @@ async def test_stop_between_queue_and_send_sends_nothing(env, mails):
     _, _, manual, _ = await _auto_loan(client, sys_sessions)
     now = at(DUE, 9, 30)
     assert await lr.produce(now) == 2
-    async with sys_sessions() as s:
-        await s.execute(update(Lending).where(Lending.id == uuid.UUID(stopped["id"])).values(stops={"ravi@example.com": now.isoformat()}))
-        await s.execute(update(Lending).where(Lending.id == uuid.UUID(manual["id"])).values(reminder_mode="manual"))
-        await s.commit()
+    await _set(sys_sessions, stopped["id"], stops={"ravi@example.com": now.isoformat()})
+    await _set(sys_sessions, manual["id"], reminder_mode="manual")
     assert await send_due(now) == 0
     assert mails == []
     assert [r.status for r in await _rows(sys_sessions, stopped["id"])] == ["cancelled"]
@@ -287,9 +286,23 @@ def wa_calls(monkeypatch):
     return calls
 
 
+# the loan's contacts, stops and switch live on its account's reminder setup
+_ON_SETUP = {"contact_email": "email", "contact_phone": "phone", "whatsapp_consent_at": "whatsapp_consent_at", "stops": "stops"}
+
+
 async def _set(sys_sessions, lid: str, **values):
+    """Change a loan behind the API's back; a contact (or reminder_mode) goes to its setup, as the API keeps them."""
+    setup = {_ON_SETUP[k]: values.pop(k) for k in list(values) if k in _ON_SETUP}
+    if "reminder_mode" in values:
+        mode = values.pop("reminder_mode")
+        setup["enabled"] = mode == "auto"
+        values["reminder_mode"] = "manual" if mode == "auto" else mode
     async with sys_sessions() as s:
-        await s.execute(update(Lending).where(Lending.id == uuid.UUID(lid)).values(**values))
+        account = (await s.execute(select(Lending.account_id).where(Lending.id == uuid.UUID(lid)))).scalar_one()
+        if values:
+            await s.execute(update(Lending).where(Lending.id == uuid.UUID(lid)).values(**values))
+        if setup:
+            await s.execute(update(Debtor).where(Debtor.account_id == account).values(**setup))
         await s.commit()
 
 
@@ -567,9 +580,11 @@ async def test_whatsapp_needs_full_configuration(env, mails, wa_calls, monkeypat
     assert wa_calls == []
 
 
-async def _rows_loan(sys_sessions, lid: str) -> Lending:
+async def _rows_loan(sys_sessions, lid: str) -> Debtor:
+    """The loan's reminder setup (where its phone and WhatsApp agreement live)."""
     async with sys_sessions() as s:
-        return (await s.execute(select(Lending).where(Lending.id == uuid.UUID(lid)))).scalar_one()
+        account = (await s.execute(select(Lending.account_id).where(Lending.id == uuid.UUID(lid)))).scalar_one()
+        return (await s.execute(select(Debtor).where(Debtor.account_id == account))).scalar_one()
 
 
 async def test_template_parameters_are_one_line_and_never_empty(monkeypatch):

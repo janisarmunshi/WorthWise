@@ -262,15 +262,10 @@ async def put_setup(
     else:
         _may_change_loan(ctx, loan)
     d, saved = await _debtor(ctx, account, loan)
-    if (body.email or None) != (d.email or None):
-        # a new address retires every stop link issued so far (a stop stays tied to its address)
-        d.link_version = (d.link_version or 0) + 1
-    if (body.phone or None) != (d.phone or None):
-        # a new number needs the person's WhatsApp agreement again
-        d.whatsapp_consent_at = None
+    debt_accounts.set_contacts(d, body.email, body.phone)
     if body.enabled and not d.enabled:
         d.set_up_by = ctx.user.id
-    d.name, d.email, d.phone, d.enabled = body.name, body.email, body.phone, body.enabled
+    d.name, d.enabled = body.name, body.enabled
     d.term_days, d.owed_since = body.term_days, body.owed_since
     d.raised_level, d.paused_until = body.raised_level, body.paused_until
     if not body.hold:

@@ -161,3 +161,77 @@ async def test_owed_is_never_negative(env):
                            principal=Decimal("1500"), interest=Decimal(0)))
         await s.commit()
     assert (await client.get(f"{API}/borrower/{_token(ln)}")).json()["owed"] == "0.00"
+
+
+# --- reminders to people who owe you: links work on the account's reminder setup ------------------
+
+
+def _formula(label: bytes, subject_id, version: int) -> str:
+    """A stop token built by hand, the way links were (and are) made, so the test does not lean on the code."""
+    import base64
+    import hashlib
+    import hmac
+
+    from app.core.crypto import derive_key
+
+    raw = hmac.new(derive_key(label), f"{subject_id}:{version}".encode(), hashlib.sha256).digest()
+    return f"{subject_id}.{base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')}"
+
+
+async def _setup_row(sys_sessions, account_id):
+    from sqlalchemy import select
+
+    from app.models.debtor import Debtor
+
+    async with sys_sessions() as s:
+        return (await s.execute(select(Debtor).where(Debtor.account_id == uuid.UUID(str(account_id))))).scalar_one()
+
+
+async def test_old_loan_link_still_stops(env):
+    """A link in an email sent before the upgrade (the loan id, the old label) still stops the reminders."""
+    client, sys_sessions, _ = env
+    own, ln = await _loan(client, due_on="2026-12-30", reminder_mode="auto")
+    t = _formula(b"worthwise-borrower-link", ln["id"], 0)
+    r = await client.get(f"{API}/borrower/{t}")
+    assert r.status_code == 200, r.text
+    assert r.json()["reminders_on"] is True and r.json()["person"] == "Ravi"
+    r = await client.post(f"{API}/borrower/{t}/stop")
+    assert r.status_code == 200, r.text
+    assert r.json()["stopped"] is True and r.json()["reminders_on"] is False
+    d = await _setup_row(sys_sessions, ln["account_id"])
+    assert "ravi@example.com" in d.stops
+    detail = (await client.get(f"{API}/lendings/{ln['id']}", headers=own)).json()
+    assert detail["stopped"] is True and detail["next_reminder_on"] is None
+
+
+async def test_rent_account_link_stops(env):
+    """A tenant's link names the tenant and the sender, never the account; stopping it stops the setup."""
+    from tests.integration.test_debt_setup import _rent, _setup, _url
+
+    client, sys_sessions, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    acc = await _rent(client, own, b)
+    r = await client.put(_url(acc), headers=own, json=_setup(name="Kofi Mensah"))
+    assert r.status_code == 200, r.text
+    d = await _setup_row(sys_sessions, acc)
+    t = _formula(b"countpanda-debtor-link", d.id, d.link_version)
+    assert lr.debtor_token(d.id, d.link_version) == t
+    r = await client.get(f"{API}/borrower/{t}")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert set(got) == KEYS
+    assert got["person"] == "Kofi Mensah" and got["lender"] and got["currency"] == "USD"
+    assert got["owed"] == "100.00" and got["reminders_on"] is True and got["stopped"] is False
+    assert "Rent: Kofi" not in r.text
+    # the loan formula over the setup's id is not a link
+    assert (await client.get(f"{API}/borrower/{lr.borrower_token(d.id, d.link_version)}")).status_code == 404
+    r = await client.post(f"{API}/borrower/{t}/stop")
+    assert r.status_code == 200, r.text
+    assert r.json()["stopped"] is True and r.json()["reminders_on"] is False
+    assert "kofi@example.com" in (await _setup_row(sys_sessions, acc)).stops
+    assert (await client.get(_url(acc), headers=own)).json()["stopped"] is True
+    # a new address retires the link
+    r = await client.put(_url(acc), headers=own, json=_setup(name="Kofi Mensah", email="kofi2@example.com"))
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{API}/borrower/{t}")).status_code == 404
