@@ -38,9 +38,13 @@ TABLES = [
     "plan_month", "plan_line", "plan_override",
     "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
     "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "lending_entry",
-    "lending_reminder",
+    "lending_reminder", "notification",
     "account_project_visibility",
 ]
+# the queue's rows a backup keeps: money-lent reminder history only (never to-do or subscription alerts),
+# without who sent it or the address used
+LENDING_KIND = "lending_reminder"
+KEPT_STATUSES = ("sent", "failed")
 # holding_document and lending_document are left out: a backup file carries no files
 # so a restored entry has no receipt either: these columns are never taken from a (user-editable) file
 NO_FILES = {"transaction": ("attachment_url", "attachment_name", "attachment_type")}
@@ -89,6 +93,9 @@ async def dump(ctx: RequestContext) -> dict:
             rows = [r for r in rows if r["project_id"] is not None and r["project_id"] in live_projects]
         elif name == "todo":
             rows = [r for r in rows if r["folder_id"] in ids.get("todo_folder", set())]
+        elif name == "notification":
+            rows = [{**r, "user_id": None, "to_address": None} for r in rows
+                    if r["kind"] == LENDING_KIND and r["status"] in KEPT_STATUSES and r["subject_id"] in ids.get("lending", set())]
         if "id" in t.c:
             ids[name] = {r["id"] for r in rows}
         if name == LINES:
@@ -231,6 +238,44 @@ def _free_folder_name(name: str, taken: set[str]) -> str:
     return candidate
 
 
+def _kept_reminder(row: dict, tables_of: dict[str, set[str]]) -> bool:
+    """Only money-lent history for a loan in the same file is restored from the queue's rows."""
+    return (row.get("kind") == LENDING_KIND and row.get("status") in KEPT_STATUSES
+            and str(row.get("subject_id")) in tables_of.get("lending", set())
+            and bool(row.get("for_date")) and bool(row.get("stage")) and row.get("channel") in ("email", "whatsapp"))
+
+
+def _restored_reminder(new: dict, row: dict, idmap: dict[str, str]) -> dict:
+    """A history row pointed at the restored loan, its key rebuilt, without who sent it or where."""
+    from app.services.lending_reminders import dedupe_key
+
+    lending_id = idmap[str(row["subject_id"])]
+    for_date = date.fromisoformat(str(row["for_date"])[:10])
+    return {**new, "subject_id": uuid.UUID(lending_id), "user_id": None, "to_address": None,
+            "dedupe_key": dedupe_key(lending_id, for_date, row["stage"], row.get("stage_number"), row["channel"])}
+
+
+def _history_from_old_rows(reminders: list[dict]) -> dict[str, dict]:
+    """A backup from before the queue holds automatic reminders only as lending_reminder rows: they become
+    queue history too, so the loan shows them and no stage goes out twice."""
+    from app.services.lending_reminders import dedupe_key
+
+    out: dict[str, dict] = {}
+    for r in reminders:
+        if r.get("how") != "auto" or r.get("status") not in KEPT_STATUSES:
+            continue
+        key = dedupe_key(r["lending_id"], r["for_due_on"], r["stage"], r.get("overdue_number"), r["channel"])
+        at = r.get("created_at") or datetime.now(UTC)
+        out[key] = {
+            "id": uuid.uuid4(), "household_id": r["household_id"], "kind": LENDING_KIND, "subject_id": r["lending_id"],
+            "channel": r["channel"], "user_id": None, "to_address": None, "dedupe_key": key, "for_date": r["for_due_on"],
+            "stage": r["stage"], "stage_number": r.get("overdue_number"), "send_at": at, "status": r["status"],
+            "attempts": 1, "last_error": r.get("error"), "sent_at": at if r["status"] == "sent" else None,
+            "created_at": at, "updated_at": at,
+        }
+    return out
+
+
 async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("tables"), dict):
         raise RestoreError("this is not a CountPanda backup file")
@@ -264,6 +309,7 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     }
 
     counts: dict[str, int] = {}
+    history: dict[str, dict] = {}  # money-lent reminder history for the queue, by key
     deferred: list[tuple[Any, str, str, str]] = []  # (table, column, new row id, new target id)
     for name in TABLES:
         t = _table(name)
@@ -271,6 +317,8 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
         for row in data["tables"].get(name, []) or []:
             if name == "lending":
                 row = _lending_stops(row)
+            if name == "notification" and not _kept_reminder(row, tables_of):
+                continue
             new: dict[str, Any] = {}
             skip = False
             for col in t.columns:
@@ -310,10 +358,17 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
             if not skip and name == LINES:
                 new.pop("hidden_enc", None)  # never taken from a file: sealed again below
                 new = _restored_line(ctx, new, row)
+            if not skip and name == "notification":
+                new = _restored_reminder(new, row, idmap)
             if not skip:
                 for col in NEVER_RESTORED.get(name, ()):
                     new[col] = None
                 rows_out.append(new)
+        if name == "lending_reminder":
+            history = _history_from_old_rows(rows_out)
+        elif name == "notification":
+            history.update({r["dedupe_key"]: r for r in rows_out})
+            rows_out = list(history.values())
         if rows_out:
             await ctx.db.execute(insert(t), rows_out)
         counts[name] = len(rows_out)

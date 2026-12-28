@@ -643,3 +643,39 @@ async def test_money_lent_goes_before_todo_alerts(env, mails, monkeypatch):
     async with sys_sessions() as s:
         todo_status = (await s.execute(select(Notification.status).where(Notification.dedupe_key == "todo_due:older"))).scalar_one()
     assert todo_status == "queued"
+
+
+async def test_history_lists_manual_and_automatic_reminders(env, mails):
+    client, sys_sessions, _ = env
+    own, _, ln, _ = await _auto_loan(client, sys_sessions)
+    assert await run(at(DUE, 9, 30)) == 1
+    r = await client.post(f"{API}/lendings/{ln['id']}/reminders/prepared", json={"channel": "email"}, headers=own)
+    assert r.status_code == 200, r.text
+    got = (await client.get(f"{API}/lendings/{ln['id']}", headers=own)).json()["reminders"]
+    assert [(x["how"], x["channel"], x["status"]) for x in got] == [("manual", "email", "prepared"), ("auto", "email", "sent")]
+    assert got[1]["stage"] == "due"
+
+
+async def test_history_leaves_out_cancelled_reminders(env, mails):
+    client, sys_sessions, _ = env
+    own, _, ln, _ = await _auto_loan(client, sys_sessions)
+    now = at(DUE, 9, 30)
+    assert await lr.produce(now) == 1
+    await _set(sys_sessions, ln["id"], reminder_mode="manual")
+    await send_due(now)
+    assert (await client.get(f"{API}/lendings/{ln['id']}", headers=own)).json()["reminders"] == []
+
+
+async def test_stage_sent_before_upgrade_is_not_sent_again(env, mails):
+    """A stage the old sender already sent (copied into the queue as history) is not sent again."""
+    client, sys_sessions, _ = env
+    _, _, ln, _ = await _auto_loan(client, sys_sessions)
+    lid = uuid.UUID(ln["id"])
+    async with sys_sessions() as s:
+        hh = (await s.execute(select(Lending.household_id).where(Lending.id == lid))).scalar_one()
+        s.add(Notification(household_id=hh, kind=lr.KIND, subject_id=lid, channel="email",
+                           dedupe_key=lr.dedupe_key(lid, DUE, "due", None, "email"), for_date=DUE, stage="due",
+                           send_at=at(DUE - timedelta(days=1), 9, 30), status="sent", attempts=1))
+        await s.commit()
+    assert await run(at(DUE, 9, 30)) == 0
+    assert mails == []

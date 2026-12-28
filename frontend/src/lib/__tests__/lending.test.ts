@@ -61,6 +61,10 @@ describe('statusLines', () => {
 })
 
 describe('reminderLabel', () => {
+  it('says when an automatic reminder is still waiting or not confirmed', () => {
+    expect(reminderLabel({ how: 'auto', status: 'queued' })).toBe('waiting to be sent')
+    expect(reminderLabel({ how: 'auto', status: 'sending' })).toBe('not confirmed')
+  })
   it('names how each reminder went', () => {
     expect(reminderLabel({ how: 'auto', status: 'sent' })).toBe('sent automatically')
     expect(reminderLabel({ how: 'manual', status: 'prepared' })).toBe('prepared by you')

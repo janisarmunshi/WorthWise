@@ -425,3 +425,44 @@ async def test_restore_drops_receipt_details_from_the_file(env, monkeypatch, tmp
     listed = (await client.get(f"{API}/transactions", headers=o2)).json()
     items = listed["items"] if isinstance(listed, dict) else listed
     assert items and not any(t.get("has_attachment") for t in items)
+
+
+async def test_backup_keeps_money_lent_history_and_no_other_alerts(env, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models.lending import Lending, LendingReminder
+    from app.models.notification import Notification
+    from app.services import lending_reminders as lr
+    from app.services import mailer
+    from tests.integration.helpers import make_org
+    from tests.integration.test_lending_schedule import DUE, _auto_loan, at, run
+
+    async def deliver(*a, **k):
+        return None
+
+    monkeypatch.setattr(mailer, "deliver", deliver)
+    client, sys_sessions, _ = env
+    who = f"Ravi-{uuid.uuid4().hex[:6]}"
+    own, _, ln, _ = await _auto_loan(client, sys_sessions, person=who)
+    assert await run(at(DUE, 9, 30)) == 1
+    async with sys_sessions() as s:
+        hh, uid = (await s.execute(select(Lending.household_id, Lending.created_by).where(Lending.id == uuid.UUID(ln["id"])))).one()
+        s.add(Notification(household_id=hh, kind="todo_due", subject_id=uuid.uuid4(), channel="email", user_id=uid,
+                           to_address="me@example.com", dedupe_key=f"todo_due:{uuid.uuid4()}", send_at=at(DUE, 9),
+                           status="sent", attempts=1))
+        await s.commit()
+
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    rows = data["tables"]["notification"]
+    assert [(r["kind"], r["status"], r["stage"]) for r in rows] == [(lr.KIND, "sent", "due")]
+    assert rows[0]["user_id"] is None and rows[0]["to_address"] is None
+
+    o2, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=o2, files={"file": ("b.json", json.dumps(data).encode(), "application/json")})
+    assert r.status_code == 200, r.text
+    async with sys_sessions() as s:
+        new = (await s.execute(select(Lending).where(Lending.person == who, Lending.id != uuid.UUID(ln["id"])))).scalar_one()
+        got = list((await s.execute(select(Notification).where(Notification.household_id == new.household_id))).scalars())
+        assert (await s.execute(select(LendingReminder).where(LendingReminder.lending_id == new.id))).first() is None
+    assert [(n.kind, n.subject_id, n.status, n.user_id, n.to_address) for n in got] == [(lr.KIND, new.id, "sent", None, None)]
+    assert got[0].dedupe_key == lr.dedupe_key(new.id, DUE, "due", None, "email")

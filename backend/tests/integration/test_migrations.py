@@ -1066,3 +1066,72 @@ def test_notification_queue_upgrade_and_downgrade(db_url):
         assert _version(eng) == _head()
     finally:
         eng.dispose()
+
+
+REV_0039 = "0039_notification_queue"
+REV_0040 = "0040_lending_history_to_queue"
+
+
+def test_lending_history_copied_on_upgrade_and_back_on_downgrade(db_url):
+    """Automatic reminders already sent or failed become queue history (never waiting); prepared ones stay
+    where they are; on the way back, what the queue sent since is copied back so the old sender skips it."""
+    _ensure_ww_system(db_url)
+    seeded, _, _ = _seed_0026_with_split(db_url)
+    hid, codes = seeded["household"], seeded["codes"]
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0039)
+    eng = create_engine(db_url)
+    lid = uuid.uuid4()
+    owner = None
+    try:
+        with eng.begin() as c:
+            c.execute(text("INSERT INTO lending (id, household_id, project_id, account_id, person, currency, lent_on, due_on, "
+                           "contact_email, reminder_mode) VALUES (:i, :h, :p, :a, 'Ravi', 'INR', '2026-01-01', '2026-12-20', "
+                           "'ravi@example.com', 'auto')"),
+                      {"i": lid, "h": hid, "p": seeded["project"], "a": codes["1110"]})
+            for how, stage, n, status, err in (("auto", "before", None, "sent", None), ("auto", "overdue", 1, "failed", "OSError"),
+                                               ("manual", "due", None, "prepared", None)):
+                c.execute(text("INSERT INTO lending_reminder (id, household_id, lending_id, channel, how, stage, overdue_number, "
+                               "status, error, for_due_on, created_at) VALUES (gen_random_uuid(), :h, :l, 'email', :how, :st, :n, "
+                               ":s, :e, '2026-12-20', '2026-12-17 04:00+00')"),
+                          {"h": hid, "l": lid, "how": how, "st": stage, "n": n, "s": status, "e": err})
+        owner = _make_non_superuser_owner(eng)
+        settings.database_url_sync = make_url(db_url).set(username=owner, password="pw").render_as_string(hide_password=False)
+        command.upgrade(cfg, REV_0040)
+        with eng.connect() as c:
+            rows = c.execute(text("SELECT kind, subject_id, dedupe_key, stage, stage_number, for_date, status, attempts, "
+                                  "last_error, sent_at IS NOT NULL, user_id, to_address FROM notification ORDER BY stage")).all()
+            forced = c.execute(text("SELECT relname, relforcerowsecurity FROM pg_class WHERE relname IN "
+                                    "('notification', 'lending_reminder', 'lending')")).all()
+            kept = c.execute(text("SELECT count(*) FROM lending_reminder")).scalar_one()
+        assert [tuple(r) for r in rows] == [
+            ("lending_reminder", lid, f"lending:{lid}:2026-12-20:before:0:email", "before", None, __import__("datetime").date(2026, 12, 20),
+             "sent", 1, None, True, None, None),
+            ("lending_reminder", lid, f"lending:{lid}:2026-12-20:overdue:1:email", "overdue", 1, __import__("datetime").date(2026, 12, 20),
+             "failed", 1, "OSError", False, None, None),
+        ]
+        assert dict(forced) == {"notification": True, "lending_reminder": True, "lending": True}
+        assert kept == 3  # the old rows stay as they were
+
+        with eng.begin() as c:  # the queue sends the "due" stage after the upgrade
+            c.execute(text("ALTER TABLE notification NO FORCE ROW LEVEL SECURITY"))
+            c.execute(text("INSERT INTO notification (id, household_id, kind, subject_id, channel, dedupe_key, for_date, stage, "
+                           "send_at, status, attempts, sent_at) VALUES (gen_random_uuid(), :h, 'lending_reminder', :l, 'email', "
+                           ":k, '2026-12-20', 'due', '2026-12-20 04:00+00', 'sent', 1, '2026-12-20 04:00+00')"),
+                      {"h": hid, "l": lid, "k": f"lending:{lid}:2026-12-20:due:0:email"})
+            c.execute(text("ALTER TABLE notification FORCE ROW LEVEL SECURITY"))
+        command.downgrade(cfg, REV_0039)
+        with eng.connect() as c:
+            left = c.execute(text("SELECT count(*) FROM notification WHERE kind = 'lending_reminder'")).scalar_one()
+            auto = c.execute(text("SELECT stage, coalesce(overdue_number, 0), status FROM lending_reminder WHERE how = 'auto' "
+                                  "ORDER BY stage")).all()
+            forced = c.execute(text("SELECT relname, relforcerowsecurity FROM pg_class WHERE relname IN "
+                                    "('notification', 'lending_reminder', 'lending')")).all()
+        assert left == 0
+        assert [tuple(r) for r in auto] == [("before", 0, "sent"), ("due", 0, "sent"), ("overdue", 1, "failed")]
+        assert dict(forced) == {"notification": True, "lending_reminder": True, "lending": True}
+        command.upgrade(cfg, REV_0040)
+        assert _version(eng) == REV_0040
+    finally:
+        eng.dispose()
+        _drop_db_and_owner(db_url, owner)

@@ -124,10 +124,24 @@ async def _documents(ctx: RequestContext, ln: Lending) -> list[LendingDocument]:
     return list((await ctx.db.execute(select(LendingDocument).where(LendingDocument.lending_id == ln.id).order_by(LendingDocument.created_at))).scalars())
 
 
-async def _reminders(ctx: RequestContext, ln: Lending) -> list[LendingReminder]:
-    return list((await ctx.db.execute(
-        select(LendingReminder).where(LendingReminder.lending_id == ln.id).order_by(LendingReminder.created_at.desc(), LendingReminder.id).limit(MAX_HISTORY)
-    )).scalars())
+async def _reminders(ctx: RequestContext, ln: Lending) -> list[ReminderRead]:
+    """The loan's reminder history: the owner's own prepared ones, and the automatic ones the queue holds
+    (cancelled ones never went anywhere, so they are left out); newest first."""
+    manual = (await ctx.db.execute(
+        select(LendingReminder).where(LendingReminder.lending_id == ln.id, LendingReminder.how == "manual")
+        .order_by(LendingReminder.created_at.desc(), LendingReminder.id).limit(MAX_HISTORY)
+    )).scalars()
+    auto = (await ctx.db.execute(
+        select(Notification).where(Notification.kind == LENDING_KIND, Notification.subject_id == ln.id,
+                                   Notification.status != "cancelled")
+        .order_by(Notification.send_at.desc(), Notification.id).limit(MAX_HISTORY)
+    )).scalars()
+    out = [ReminderRead(id=r.id, channel=r.channel, how=r.how, stage=r.stage, overdue_number=r.overdue_number,
+                        status=r.status, created_at=r.created_at) for r in manual]
+    out += [ReminderRead(id=n.id, channel=n.channel, how="auto", stage=n.stage or "due", overdue_number=n.stage_number,
+                         status=n.status, created_at=n.send_at) for n in auto]
+    out.sort(key=lambda r: r.created_at, reverse=True)
+    return out[:MAX_HISTORY]
 
 
 async def _detail(ctx: RequestContext, ln: Lending) -> LendingDetail:
@@ -138,8 +152,7 @@ async def _detail(ctx: RequestContext, ln: Lending) -> LendingDetail:
         **_read(ln, entries, today, sent).model_dump(),
         entries=[LendingEntryRead(id=e.id, on=e.on, kind=e.kind, principal=e.principal, interest=e.interest, note=e.note, transaction_id=e.transaction_id) for e in reversed(entries)],
         documents=[LendingDocumentRead(id=d.id, name=d.name, content_type=d.content_type, size=d.size, created_at=d.created_at) for d in await _documents(ctx, ln)],
-        reminders=[ReminderRead(id=r.id, channel=r.channel, how=r.how, stage=r.stage, overdue_number=r.overdue_number, status=r.status, created_at=r.created_at)
-                   for r in await _reminders(ctx, ln)],
+        reminders=await _reminders(ctx, ln),
     )
 
 

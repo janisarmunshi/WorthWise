@@ -48,5 +48,7 @@ export function statusLines(d: Lending): string[] {
 export function reminderLabel(r: { how: string; status: string }): string {
   if (r.status === 'failed') return 'failed'
   if (r.status === 'prepared') return 'prepared by you'
+  if (r.status === 'queued') return 'waiting to be sent'
+  if (r.status === 'sending') return 'not confirmed'
   return r.how === 'auto' ? 'sent automatically' : 'sent'
 }
