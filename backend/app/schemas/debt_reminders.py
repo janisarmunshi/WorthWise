@@ -1,7 +1,13 @@
 """Request and response shapes for the reminder levels and wording."""
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, model_validator
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.schemas.lending import normalize_contact_email, normalize_phone
 
 
 class LevelIn(BaseModel):
@@ -53,3 +59,72 @@ class PreviewOut(BaseModel):
     subject: str
     body: str
     your_name: str
+
+
+class DebtorIn(BaseModel):
+    """The reminder setup of one receivable account."""
+
+    name: str = Field(min_length=1, max_length=200)
+    email: str | None = Field(default=None, max_length=320)
+    phone: str | None = Field(default=None, max_length=40)
+    enabled: bool = False
+    term_days: int = Field(default=0, ge=0, le=365)
+    owed_since: date | None = None
+    hold: bool = False
+    raised_level: int | None = Field(default=None, ge=1, le=3)
+    paused_until: date | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("enter the name the reminders greet")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        return normalize_contact_email(v)
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str | None) -> str | None:
+        return normalize_phone(v)
+
+    @model_validator(mode="after")
+    def _needs_email(self) -> DebtorIn:
+        if self.enabled and not self.email:
+            raise ValueError("switching reminders on needs the person's email")
+        return self
+
+
+class HistoryItem(BaseModel):
+    at: datetime
+    level: int | None
+    label: str
+    channel: str
+    status: str
+
+
+class DebtorRead(BaseModel):
+    account_id: uuid.UUID
+    is_loan: bool
+    name: str
+    email: str | None
+    phone: str | None
+    whatsapp_agreed: bool
+    enabled: bool
+    term_days: int
+    owed_since: date | None
+    hold: bool
+    raised_level: int | None
+    paused_until: date | None
+    level: int | None
+    why: str
+    next_on: date | None
+    ended: bool
+    stopped: bool
+    owed: Decimal
+    currency: str
+    history: list[HistoryItem]
