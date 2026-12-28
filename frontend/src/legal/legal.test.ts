@@ -43,9 +43,17 @@ describe('privacy notice and terms', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
     for (const must of ['Notifications sent.', 'never the message itself', 'Kept for 13 months.', 'WhatsApp (Meta).',
       'to-do alerts the day before', 'your WhatsApp number and when you agreed to WhatsApp notifications']) expect(privacy).toContain(must)
-    // the 13-month record now holds to-do alerts, subscription alerts and automatic money-lent reminders
-    expect(privacy).toContain('A record of each to-do alert, subscription alert and automatic money-lent reminder:')
+    // the 13-month record holds to-do alerts, subscription alerts and automatic reminders to people who owe you
+    expect(privacy).toContain('A record of each to-do alert, subscription alert and automatic reminder to someone who owes you: what it was about, when, and the email address or number it went to, never the message itself. Kept for 13 months.')
     expect(privacy).toContain('subscription alerts the day before a subscription is charged')
+  })
+
+  it('the privacy notice covers reminders to people who owe you as they work today', () => {
+    const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
+    expect(privacy).toContain("People who owe you. For an account you choose to send reminders from: the person's name, email and WhatsApp number, whether they agreed to WhatsApp, and when they asked to stop.")
+    expect(privacy).toContain('automatic reminder to someone who owes you:')
+    expect(privacy).toContain('reminders to people who owe you (rent, customers, loans), only for accounts you switch on, which go out in your name')
+    expect(privacy).not.toContain('money-lent reminder')
   })
 
   it('the privacy notice covers statement passwords and PDF statements as they work today', () => {
