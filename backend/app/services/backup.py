@@ -334,7 +334,7 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 elif col.foreign_keys:
                     target = next(iter(col.foreign_keys)).column.table.name
                     if target == PEOPLE:
-                        if name == "todo" and col.name == "assignee_id":
+                        if col.name == "assignee_id":  # a to-do's or a subscription's
                             v = None  # the people it was for are not in the new organization
                         else:
                             v = str(ctx.user.id) if v is not None else None

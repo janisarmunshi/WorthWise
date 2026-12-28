@@ -14,6 +14,8 @@ from app.api.v1.templates import _check_lines, _check_project, _dump_lines
 from app.models.recurring_entry import RecurringEntry
 from app.schemas.recurring import RecurringIn, RecurringRead, RecurringUpdate, RunResult
 from app.schemas.template import TemplateLine
+from app.schemas.todo import Person
+from app.services import entry_people as ep
 from app.services.currencies import assert_known_currency
 from app.services.recurrence import first_index_after
 from app.services.recurring import (
@@ -46,7 +48,36 @@ async def _get(ctx: RequestContext, entry_id: uuid.UUID) -> RecurringEntry:
     return entry
 
 
-def _read(ctx: RequestContext, entry: RecurringEntry) -> RecurringRead:
+SUBSCRIPTION = "subscription"
+NOT_ELIGIBLE = "choose someone who can see this subscription"
+People = dict[uuid.UUID, tuple]
+
+
+def _assignee(ctx: RequestContext, entry: RecurringEntry, everyone: People) -> dict:
+    if entry.assignee_id is None:
+        return {"assignee_id": None, "assignee_name": None, "assignee_has_access": False}
+    from app.api.v1.todos import _name_of
+
+    person = everyone.get(entry.assignee_id)
+    if person is None:
+        return {"assignee_id": entry.assignee_id, "assignee_name": None, "assignee_has_access": False}
+    member, user = person
+    return {"assignee_id": entry.assignee_id, "assignee_name": _name_of(ctx, user),
+            "assignee_has_access": ep.can_see_entry(ctx.db, user, member, entry.project_id)}
+
+
+async def _check_assignee(ctx: RequestContext, assignee_id: uuid.UUID, project_id: uuid.UUID) -> None:
+    """422 unless the person is an active member who can see a repeating entry in this project."""
+    person = (await ep.people(ctx.db, ctx.household_id)).get(assignee_id)
+    if person is None or not ep.can_see_entry(ctx.db, person[1], person[0], project_id):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=NOT_ELIGIBLE)
+
+
+async def _respond(ctx: RequestContext, entry: RecurringEntry) -> RecurringRead:
+    return _read(ctx, entry, await ep.people(ctx.db, ctx.household_id))
+
+
+def _read(ctx: RequestContext, entry: RecurringEntry, everyone: People) -> RecurringRead:
     # A rule can't hold a split: the entries it makes are plain and everyone on the project sees
     # them in full, so its amounts are shown to everyone too.
     lines = [TemplateLine(**ln) for ln in entry.lines]
@@ -58,6 +89,7 @@ def _read(ctx: RequestContext, entry: RecurringEntry) -> RecurringRead:
         active=entry.active, next_due=entry.next_due, last_due=entry.last_due,
         generated_count=entry.generated_count, last_run_at=entry.last_run_at,
         last_error=entry.last_error, upcoming=upcoming_dates(entry), status=status_of(entry),
+        **_assignee(ctx, entry, everyone),
     )
 
 
@@ -108,7 +140,23 @@ async def list_recurring(
             .order_by(RecurringEntry.next_due.asc().nulls_last(), RecurringEntry.name)
         )
     ).scalars().all()
-    return [_read(ctx, e) for e in rows if recurring_visible(ctx, e)]
+    everyone = await ep.people(ctx.db, ctx.household_id)
+    return [_read(ctx, e, everyone) for e in rows if recurring_visible(ctx, e)]
+
+
+@router.get("/recurring/people", response_model=list[Person])
+async def assignable_people(
+    project_id: uuid.UUID,
+    ctx: RequestContext = Depends(require_permission("transaction.create")),
+) -> list[Person]:
+    """Who a subscription in this project can be assigned to: everyone who can see it."""
+    if not ctx.can_access_project(project_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="project not found")
+    from app.api.v1.todos import _name_of
+
+    everyone = await ep.people(ctx.db, ctx.household_id)
+    out = [Person(user_id=uid, name=_name_of(ctx, everyone[uid][1])) for uid in ep.eligible(ctx.db, everyone, project_id)]
+    return sorted(out, key=lambda p: p.name.lower())
 
 
 @router.post("/recurring", response_model=RecurringRead, status_code=status.HTTP_201_CREATED)
@@ -127,12 +175,15 @@ async def create_recurring(
         end_date=payload.end_date, max_count=payload.max_count, active=True, next_index=0,
         generated_count=0, created_by=ctx.user.id,
     )
+    if payload.kind == SUBSCRIPTION and payload.assignee_id is not None:
+        await _check_assignee(ctx, payload.assignee_id, payload.project_id)
+        entry.assignee_id = payload.assignee_id
     settle_next(entry)
     ctx.db.add(entry)
     await ctx.db.flush()
     # An entry that starts today or earlier is made now, so "salary from the 1st" does not wait.
     await generate(ctx, entry, today=_today())
-    return _read(ctx, entry)
+    return await _respond(ctx, entry)
 
 
 @router.patch("/recurring/{entry_id}", response_model=RecurringRead)
@@ -160,6 +211,13 @@ async def update_recurring(
     for key in ("name", "description", "notes", "kind"):
         if key in data and data[key] is not None or key in ("description", "notes") and key in data:
             setattr(entry, key, data[key])
+    if entry.kind != SUBSCRIPTION:
+        entry.assignee_id = None  # only a subscription has someone assigned
+    else:
+        wanted = data["assignee_id"] if "assignee_id" in data else entry.assignee_id
+        if wanted is not None and ("assignee_id" in data or "project_id" in data):
+            await _check_assignee(ctx, wanted, entry.project_id)
+        entry.assignee_id = wanted
 
     schedule = {"frequency", "interval", "start_date"} & data.keys()
     for key in ("frequency", "interval", "start_date", "end_date", "max_count"):
@@ -177,7 +235,7 @@ async def update_recurring(
         if payload.active:
             entry.last_error = None
     await ctx.db.flush()
-    return _read(ctx, entry)
+    return await _respond(ctx, entry)
 
 
 @router.delete("/recurring/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -211,7 +269,7 @@ async def run_next(
     if entry.next_due is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this schedule has finished")
     await generate(ctx, entry, today=None)
-    return _read(ctx, entry)
+    return await _respond(ctx, entry)
 
 
 @router.post("/recurring/{entry_id}/skip", response_model=RecurringRead)
@@ -226,4 +284,4 @@ async def skip_next(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this schedule has finished")
     advance(entry, entry.next_due)
     await ctx.db.flush()
-    return _read(ctx, entry)
+    return await _respond(ctx, entry)

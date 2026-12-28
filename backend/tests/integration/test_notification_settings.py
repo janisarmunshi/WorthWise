@@ -14,7 +14,8 @@ async def test_defaults(env):
     r = await client.get(URL, headers=h)
     assert r.status_code == 200, r.text
     assert r.json() == {"whatsapp_number": None, "whatsapp_opt_in": False, "todo_alert_email": True,
-                        "todo_alert_whatsapp": True, "whatsapp_available": False}
+                        "todo_alert_whatsapp": True, "subscription_alert_email": True,
+                        "subscription_alert_whatsapp": True, "whatsapp_available": False}
 
 
 async def test_number_is_checked_and_normalised(env):
@@ -68,3 +69,12 @@ async def test_support_cannot_change_them(env):
                    **{"X-Act-As-Org": str(org)})
     r = await client.put(URL, headers=support, json={"todo_alert_email": False})
     assert r.status_code == 403 and "Support access is read-only" in r.text
+
+
+async def test_subscription_alert_switches_saved(env):
+    client, _, _ = env
+    h, _org = await make_org(client)
+    r = await client.put(URL, json={"subscription_alert_email": False}, headers=h)
+    assert r.status_code == 200, r.text
+    got = (await client.get(URL, headers=h)).json()
+    assert (got["subscription_alert_email"], got["subscription_alert_whatsapp"], got["todo_alert_email"]) == (False, True, True)

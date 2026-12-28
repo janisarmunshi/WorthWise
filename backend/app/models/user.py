@@ -58,3 +58,5 @@ class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # to-do alerts the day before a to-do is due, per channel (their own setting across organisations)
     todo_alert_email: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     todo_alert_whatsapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    subscription_alert_email: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    subscription_alert_whatsapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)

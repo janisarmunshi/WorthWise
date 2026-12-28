@@ -236,6 +236,7 @@ def _notification_settings(user) -> NotificationSettings:
     return NotificationSettings(
         whatsapp_number=user.whatsapp_number, whatsapp_opt_in=user.whatsapp_opt_in_at is not None,
         todo_alert_email=user.todo_alert_email, todo_alert_whatsapp=user.todo_alert_whatsapp,
+        subscription_alert_email=user.subscription_alert_email, subscription_alert_whatsapp=user.subscription_alert_whatsapp,
         whatsapp_available=whatsapp_ready(todo_alerts.KIND),
     )
 
@@ -267,5 +268,9 @@ async def set_my_notifications(body: NotificationSettingsIn, ctx: RequestContext
         user.todo_alert_email = body.todo_alert_email
     if body.todo_alert_whatsapp is not None:
         user.todo_alert_whatsapp = body.todo_alert_whatsapp
+    if body.subscription_alert_email is not None:
+        user.subscription_alert_email = body.subscription_alert_email
+    if body.subscription_alert_whatsapp is not None:
+        user.subscription_alert_whatsapp = body.subscription_alert_whatsapp
     await ctx.db.flush()
     return _notification_settings(user)

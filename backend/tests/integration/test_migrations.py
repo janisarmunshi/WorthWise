@@ -1135,3 +1135,29 @@ def test_lending_history_copied_on_upgrade_and_back_on_downgrade(db_url):
     finally:
         eng.dispose()
         _drop_db_and_owner(db_url, owner)
+
+
+REV_0041 = "0041_subscription_alerts"
+
+
+def test_subscription_alerts_upgrade_and_downgrade(db_url):
+    _ensure_ww_system(db_url)
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0041)
+    eng = create_engine(db_url)
+    try:
+        insp = inspect(eng)
+        assert "assignee_id" in {c["name"] for c in insp.get_columns("recurring_entry")}
+        fks = [fk for fk in insp.get_foreign_keys("recurring_entry") if fk["constrained_columns"] == ["assignee_id"]]
+        assert fks and fks[0]["referred_table"] == "app_user" and fks[0]["options"].get("ondelete") == "SET NULL"
+        cols = {c["name"]: c for c in insp.get_columns("app_user")}
+        assert {"subscription_alert_email", "subscription_alert_whatsapp"} <= cols.keys()
+        assert not cols["subscription_alert_email"]["nullable"]
+        command.downgrade(cfg, REV_0040)
+        insp = inspect(eng)
+        assert "assignee_id" not in {c["name"] for c in insp.get_columns("recurring_entry")}
+        assert not {"subscription_alert_email", "subscription_alert_whatsapp"} & {c["name"] for c in insp.get_columns("app_user")}
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+    finally:
+        eng.dispose()

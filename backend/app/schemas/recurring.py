@@ -30,6 +30,8 @@ class RecurringIn(BaseModel):
     start_date: date
     end_date: date | None = None
     max_count: int | None = Field(default=None, ge=1, le=10000)
+    # a subscription's "Assigned to" (ignored for other kinds)
+    assignee_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _dates(self) -> RecurringIn:
@@ -54,6 +56,7 @@ class RecurringUpdate(BaseModel):
     end_date: date | None = None
     max_count: int | None = Field(default=None, ge=1, le=10000)
     active: bool | None = None
+    assignee_id: uuid.UUID | None = None  # left out: unchanged; null: nobody
 
 
 class RecurringRead(BaseModel):
@@ -83,6 +86,10 @@ class RecurringRead(BaseModel):
     upcoming: list[date]
     # "active", "paused", "finished" or "attention" (the next entry could not be made)
     status: str
+    # a subscription's "Assigned to"; has_access is false once they can no longer see it
+    assignee_id: uuid.UUID | None = None
+    assignee_name: str | None = None
+    assignee_has_access: bool = False
 
 
 class RunResult(BaseModel):

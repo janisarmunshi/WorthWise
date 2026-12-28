@@ -38,6 +38,8 @@ class NotificationSettings(BaseModel):
     whatsapp_opt_in: bool
     todo_alert_email: bool
     todo_alert_whatsapp: bool
+    subscription_alert_email: bool
+    subscription_alert_whatsapp: bool
     whatsapp_available: bool
 
 
@@ -46,6 +48,8 @@ class NotificationSettingsIn(BaseModel):
     whatsapp_opt_in: bool | None = None
     todo_alert_email: bool | None = None
     todo_alert_whatsapp: bool | None = None
+    subscription_alert_email: bool | None = None
+    subscription_alert_whatsapp: bool | None = None
 
     @field_validator("whatsapp_number")
     @classmethod
