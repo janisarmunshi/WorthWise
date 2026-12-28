@@ -1162,3 +1162,148 @@ def test_subscription_alerts_upgrade_and_downgrade(db_url):
         assert _version(eng) == _head()
     finally:
         eng.dispose()
+
+
+REV_0042 = "0042_debt_reminders"
+LOAN_COLS = "person, reminder_mode, contact_email, contact_phone, stops, borrower_link_version, whatsapp_consent_at"
+
+
+def _ensure_ww_app(db_url: str) -> None:
+    admin = create_engine(make_url(TEST_DB_URL).set(drivername="postgresql+psycopg"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as c:
+        c.execute(text(
+            "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ww_app') "
+            "THEN CREATE ROLE ww_app NOSUPERUSER NOBYPASSRLS; END IF; "
+            "EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"))
+    admin.dispose()
+
+
+def _seed_loans_0041(db_url: str, loans: dict[str, dict]) -> tuple[dict, dict[str, uuid.UUID]]:
+    """A household at 0041 with one loan per entry of ``loans`` (each on its own receivable account):
+    ``{key: {column: value}}``; a ``finished`` key also gets overdue stages 1-6 sent for its due date."""
+    seeded, _, _ = _seed_0026_with_split(db_url)
+    hid, codes = seeded["household"], seeded["codes"]
+    command.upgrade(_cfg(), REV_0041)
+    accounts = sorted(codes.values())
+    ids = {k: uuid.uuid4() for k in loans}
+    eng = create_engine(db_url)
+    try:
+        with eng.begin() as c:
+            creator = c.execute(text("SELECT owner_user_id FROM household WHERE id = :h"), {"h": hid}).scalar_one()
+            for n, (key, cols) in enumerate(loans.items()):
+                cols = {"due_on": "2026-06-01", "reminder_mode": "manual", **cols}
+                names = ", ".join(cols)
+                values = ", ".join(f"CAST(:{k} AS jsonb)" if k == "stops" else f":{k}" for k in cols)
+                c.execute(text(f"INSERT INTO lending (id, household_id, project_id, account_id, person, currency, lent_on, "
+                               f"created_by, {names}) VALUES (:i, :h, :p, :a, :n, 'INR', '2026-01-01', :u, {values})"),
+                          {"i": ids[key], "h": hid, "p": seeded["project"], "a": accounts[n], "n": key, "u": creator, **cols})
+                if key == "finished":
+                    for stage_number in range(1, 7):
+                        c.execute(text(
+                            "INSERT INTO notification (id, household_id, kind, subject_id, channel, dedupe_key, for_date, "
+                            "stage, stage_number, send_at, status, attempts, sent_at) VALUES (gen_random_uuid(), :h, "
+                            "'lending_reminder', :l, 'email', :k, :d, 'overdue', :s, '2026-07-01 04:00+00', 'sent', 1, "
+                            "'2026-07-01 04:00+00')"),
+                            {"h": hid, "l": ids[key], "k": f"lending:{ids[key]}:{cols['due_on']}:overdue:{stage_number}:email",
+                             "d": cols["due_on"], "s": stage_number})
+    finally:
+        eng.dispose()
+    return seeded, ids
+
+
+def _loan_rows(eng, hid) -> dict[str, tuple]:
+    with eng.connect() as c:
+        return {r[0]: tuple(r[1:]) for r in c.execute(
+            text(f"SELECT {LOAN_COLS} FROM lending WHERE household_id = :h"), {"h": hid})}
+
+
+def test_debt_reminders_upgrade_and_downgrade(db_url):
+    """Loans with a contact or automatic reminders get a setup on their account (switched on for automatic
+    ones) holding the loan's contacts; a loan whose six overdue reminders all went out moves over ended;
+    downgrade puts every value back."""
+    import datetime as dt
+
+    _ensure_ww_system(db_url)
+    _ensure_ww_app(db_url)
+    seeded, ids = _seed_loans_0041(db_url, {
+        "auto": {"reminder_mode": "auto", "contact_email": "ravi@example.com", "contact_phone": "+919800000001",
+                 "whatsapp_consent_at": "2026-11-02 10:00+00", "borrower_link_version": 3,
+                 "stops": '{"old@example.com": "2026-10-01T10:00:00+00:00"}'},
+        "manual": {"contact_email": "asha@example.com"},
+        "off": {"reminder_mode": "off"},
+        "finished": {"reminder_mode": "auto", "contact_email": "dev@example.com", "due_on": "2026-05-01"},
+    })
+    hid = seeded["household"]
+    cfg = _cfg()
+    eng = create_engine(db_url)
+    owner = None
+    try:
+        before = _loan_rows(eng, hid)
+        owner = _make_non_superuser_owner(eng)
+        settings.database_url_sync = make_url(db_url).set(username=owner, password="pw").render_as_string(hide_password=False)
+        command.upgrade(cfg, REV_0042)
+        assert _version(eng) == REV_0042
+        with eng.connect() as c:
+            debtors = {r[0]: r for r in c.execute(text(
+                "SELECT l.person, d.name, d.enabled, d.email, d.phone, d.whatsapp_consent_at, d.stops, d.link_version, "
+                "d.ended_for, d.ended_noted, d.set_up_by = l.created_by, d.household_id = l.household_id "
+                "FROM debtor d JOIN lending l ON l.account_id = d.account_id")).all()}
+            modes = dict(c.execute(text("SELECT person, reminder_mode FROM lending")).all())
+            forced = dict(c.execute(text("SELECT relname, relforcerowsecurity FROM pg_class WHERE relname IN "
+                                         "('debtor', 'debt_reminder_settings', 'lending')")).all())
+            privs = {(role, t, p): c.execute(text(f"SELECT has_table_privilege('{role}', '{t}', '{p}')")).scalar_one()
+                     for role in ("ww_app", "ww_system") for t in ("debtor", "debt_reminder_settings")
+                     for p in ("SELECT", "INSERT", "UPDATE", "DELETE")}
+            policies = _policies(eng)
+        lending_cols = {col["name"] for col in inspect(eng).get_columns("lending")}
+
+        assert set(debtors) == {"auto", "manual", "finished"}
+        auto = debtors["auto"]
+        assert auto[1:8] == ("auto", True, "ravi@example.com", "+919800000001",
+                             dt.datetime(2026, 11, 2, 10, tzinfo=dt.UTC), {"old@example.com": "2026-10-01T10:00:00+00:00"}, 3)
+        assert auto[8:] == (None, False, True, True)
+        assert debtors["manual"][2] is False and debtors["manual"][3] == "asha@example.com"
+        assert debtors["finished"][2] is True and debtors["finished"][8:10] == (dt.date(2026, 5, 1), True)
+        assert modes == {"auto": "manual", "manual": "manual", "off": "off", "finished": "manual"}
+        assert forced == {"debtor": True, "debt_reminder_settings": True, "lending": True}
+        assert policies.get("debtor") == 1 and policies.get("debt_reminder_settings") == 1
+        assert all(privs[("ww_app", t, p)] for t in ("debtor", "debt_reminder_settings")
+                   for p in ("SELECT", "INSERT", "UPDATE", "DELETE"))
+        assert {k[1:]: v for k, v in privs.items() if k[0] == "ww_system"} == {
+            (t, p): p == "SELECT" for t in ("debtor", "debt_reminder_settings") for p in ("SELECT", "INSERT", "UPDATE", "DELETE")}
+        assert not {"contact_phone", "contact_email", "stops", "borrower_link_version", "whatsapp_consent_at"} & lending_cols
+
+        command.downgrade(cfg, REV_0041)
+        assert _version(eng) == REV_0041
+        assert _loan_rows(eng, hid) == before
+        insp = inspect(eng)
+        assert not insp.has_table("debtor") and not insp.has_table("debt_reminder_settings")
+        with eng.connect() as c:
+            assert c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE relname = 'lending'")).scalar_one()
+        command.upgrade(cfg, "head")
+        assert _version(eng) == _head()
+    finally:
+        eng.dispose()
+        _drop_db_and_owner(db_url, owner)
+
+
+def test_finished_loans_move_over_ended(db_url):
+    """A loan whose six overdue reminders all went out stays quiet: ended for its due date, and already
+    noted so no morning note goes for an ending from before the upgrade."""
+    import datetime as dt
+
+    _ensure_ww_system(db_url)
+    _ensure_ww_app(db_url)
+    seeded, ids = _seed_loans_0041(db_url, {
+        "finished": {"reminder_mode": "auto", "contact_email": "dev@example.com", "due_on": "2026-05-01"},
+    })
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0042)
+    eng = create_engine(db_url)
+    try:
+        with eng.connect() as c:
+            rows = c.execute(text("SELECT enabled, ended_for, ended_noted, hold_level, raised_level, paused_until "
+                                  "FROM debtor")).all()
+        assert [tuple(r) for r in rows] == [(True, dt.date(2026, 5, 1), True, None, None, None)]
+    finally:
+        eng.dispose()

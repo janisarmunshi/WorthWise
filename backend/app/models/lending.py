@@ -9,11 +9,11 @@ from the entries.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, Numeric, SmallInteger, String, Text, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import Date, ForeignKey, Index, Integer, Numeric, SmallInteger, String, Text, text
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -40,18 +40,8 @@ class Lending(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     interest_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 3), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[uuid.UUID | None] = _fk("app_user", ondelete="SET NULL", nullable=True)
-    # the borrower's contact (phone as E.164) and how they are reminded
-    contact_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    contact_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    # "off" or "manual"; contacts, stops and automatic reminders live on the account's Debtor setup
     reminder_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="manual", server_default="manual")
-    # bumping this invalidates every borrower link issued for the loan
-    borrower_link_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    # every address the borrower stopped reminders from: {email: ISO time of the stop}. A stop
-    # holds while the contact email is one of these, so going back to one never restarts reminders.
-    stops: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
-    )
-    whatsapp_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class LendingEntry(Base, UUIDPrimaryKeyMixin, TimestampMixin):

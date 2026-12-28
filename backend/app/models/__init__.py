@@ -7,6 +7,7 @@ from app.models.account import Account, AccountProjectVisibility
 from app.models.audit_log import AuditLog
 from app.models.budget import Budget
 from app.models.currency import Currency, ExchangeRate
+from app.models.debtor import DebtReminderSettings, Debtor
 from app.models.goal import Goal
 from app.models.holding import DepositEvent, Holding, HoldingDocument, HoldingPrice, HoldingTrade
 from app.models.household import (
@@ -76,5 +77,7 @@ __all__ = [
     "LendingDocument",
     "LendingReminder",
     "Notification",
+    "Debtor",
+    "DebtReminderSettings",
     "StatementLayout",
 ]
