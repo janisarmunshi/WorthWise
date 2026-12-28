@@ -3,8 +3,9 @@
 export type BorrowerView = {
   lender: string
   person: string
-  currency: string
-  owed: string
+  /** null when the account's entries are in more than one currency: no amount is shown */
+  currency: string | null
+  owed: string | null
   due_on: string | null
   reminders_on: boolean
   stopped: boolean

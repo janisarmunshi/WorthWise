@@ -44,10 +44,12 @@ export function BorrowerPage() {
         ) : (
           <div className="space-y-4">
             <h1 className="text-xl font-bold break-words">Money from {view.lender}</h1>
-            <p className="text-sm text-slate-700">
-              <span className="font-semibold text-slate-900">{view.currency} {formatMoney(view.owed, view.currency)}</span> is still owed
-              {view.due_on ? <>, due {fullDate(view.due_on)}</> : null}.
-            </p>
+            {view.owed !== null && view.currency !== null ? (
+              <p className="text-sm text-slate-700">
+                <span className="font-semibold text-slate-900">{view.currency} {formatMoney(view.owed, view.currency)}</span> is still owed
+                {view.due_on ? <>, due {fullDate(view.due_on)}</> : null}.
+              </p>
+            ) : null}
             {view.stopped ? (
               <p role="status" className="text-sm text-slate-700">Reminders stopped. {view.lender} will see this in CountPanda.</p>
             ) : actions.stop ? (

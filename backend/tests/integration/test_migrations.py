@@ -1333,3 +1333,28 @@ def test_auto_loans_past_the_old_schedule_move_over_ended(db_url):
         assert rows == {"dormant": (True, past, True), "running": (True, None, False)}
     finally:
         eng.dispose()
+
+
+def test_loan_with_only_a_stop_keeps_it(db_url):
+    """A loan whose email was cleared but that kept a stop still gets a setup holding that stop, so
+    adding the address back never wakes reminders up; downgrade puts the loan back as it was."""
+    _ensure_ww_system(db_url)
+    _ensure_ww_app(db_url)
+    seeded, ids = _seed_loans_0041(db_url, {
+        "stopped": {"borrower_link_version": 2, "stops": '{"gone@example.com": "2026-10-01T10:00:00+00:00"}'},
+        "plain": {},
+    })
+    hid = seeded["household"]
+    cfg = _cfg()
+    eng = create_engine(db_url)
+    try:
+        before = _loan_rows(eng, hid)
+        command.upgrade(cfg, REV_0042)
+        with eng.connect() as c:
+            rows = {r[0]: tuple(r[1:]) for r in c.execute(text(
+                "SELECT d.name, d.enabled, d.email, d.phone, d.stops, d.link_version FROM debtor d"))}
+        assert rows == {"stopped": (False, None, None, {"gone@example.com": "2026-10-01T10:00:00+00:00"}, 2)}
+        command.downgrade(cfg, REV_0041)
+        assert _loan_rows(eng, hid) == before
+    finally:
+        eng.dispose()

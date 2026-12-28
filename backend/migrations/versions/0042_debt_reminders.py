@@ -155,7 +155,9 @@ def _move_loan_contacts() -> None:
                    -- (today - due_on) // 7 > 6, i.e. 49 days or more after the due date
                    OR current_date - l.due_on >= 49)
         ) f ON true
+        -- a loan whose email was cleared keeps its stops: adding the address back must not wake it up
         WHERE l.contact_email IS NOT NULL OR l.contact_phone IS NOT NULL OR l.reminder_mode = 'auto'
+           OR l.stops <> '{}'::jsonb
         ORDER BY l.account_id, l.reminder_mode = 'auto' DESC, l.created_at DESC
         ON CONFLICT (account_id) DO NOTHING
         """,

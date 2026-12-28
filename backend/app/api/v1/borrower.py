@@ -29,8 +29,10 @@ GONE = "this link is not valid any more"
 class BorrowerView(BaseModel):
     lender: str
     person: str
-    currency: str
-    owed: Decimal
+    # None for an account whose entries are in more than one currency: nothing is converted, and
+    # no amount is better than 0.00, which would read as paid
+    currency: str | None
+    owed: Decimal | None
     due_on: date | None
     reminders_on: bool
     stopped: bool
@@ -69,14 +71,14 @@ async def _view(d: Debtor) -> BorrowerView:
                 s, fresh.household_id, account, fresh, date.today())
             person = fresh.name
             if debt is None:  # entries in more than one currency: nothing converted, nothing shown
-                currency, owed, due_on = "", Decimal(0), None
+                currency, owed, due_on = None, None, None
             else:
                 currency, owed, due_on = debt.currency, debt.owed, debt.due_on
-        owed = max(owed, Decimal(0))  # never a negative amount
+        if owed is not None:
+            owed = max(owed, Decimal(0)).quantize(Decimal("0.01"))  # never a negative amount
         stopped = lr.is_stopped(fresh)
         return BorrowerView(
-            lender=sender.name, person=person, currency=currency,
-            owed=owed.quantize(Decimal("0.01")),
+            lender=sender.name, person=person, currency=currency, owed=owed,
             due_on=due_on, reminders_on=fresh.enabled and not stopped, stopped=stopped,
             whatsapp_available=bool(settings.whatsapp_enabled and fresh.phone is not None),
             whatsapp_agreed=fresh.whatsapp_consent_at is not None,

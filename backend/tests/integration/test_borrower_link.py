@@ -235,3 +235,28 @@ async def test_rent_account_link_stops(env):
     r = await client.put(_url(acc), headers=own, json=_setup(name="Kofi Mensah", email="kofi2@example.com"))
     assert r.status_code == 200, r.text
     assert (await client.get(f"{API}/borrower/{t}")).status_code == 404
+
+
+async def test_mixed_currency_account_page_names_no_amount(env):
+    """Entries in more than one currency: nothing is converted, so the page shows no amount at all
+    (never 0.00, which would read as paid)."""
+    from tests.integration.helpers import add_rate
+    from tests.integration.test_debt_setup import _rent, _setup, _url
+
+    client, sys_sessions, _ = env
+    own, _ = await make_org(client)
+    b = await book(client, own)
+    acc = await _rent(client, own, b, primary=None)
+    r = await client.put(_url(acc), headers=own, json=_setup(enabled=False))
+    assert r.status_code == 200, r.text
+    await add_rate(client, own, "EUR", "USD", "1.1", "2026-11-02")
+    r = await client.post(f"{API}/transactions", headers=own, json={
+        "project_id": b["project"], "date": "2026-11-02", "currency": "EUR", "status": "posted",
+        "lines": [{"account_id": acc, "direction": "debit", "amount": "50"},
+                  {"account_id": b["income"], "direction": "credit", "amount": "50"}]})
+    assert r.status_code == 201, r.text
+    d = await _setup_row(sys_sessions, acc)
+    r = await client.get(f"{API}/borrower/{lr.debtor_token(d.id, d.link_version)}")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert set(got) == KEYS and got["owed"] is None and got["currency"] is None and got["due_on"] is None
