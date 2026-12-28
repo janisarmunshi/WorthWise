@@ -193,12 +193,12 @@ async def test_a_closed_organisation_is_cancelled(env, script):
 async def test_finished_rows_are_purged_after_13_months_only(env, script):
     client, sys_sessions, _ = env
     hh, uid = await _world(client, sys_sessions)
-    for key in ("old-sent", "recent-sent", "old-queued"):
+    for key in ("old-sent", "recent-sent", "old-queued", "old-sending"):
         await _queue(hh, uid, key=key)
     async with sys_sessions() as s:
-        for key, status, days in (("old-sent", "sent", 398), ("recent-sent", "sent", 300), ("old-queued", "queued", 500)):
+        for key, status, days in (("old-sent", "sent", 398), ("recent-sent", "sent", 300), ("old-queued", "queued", 500), ("old-sending", "sending", 398)):
             await s.execute(update(Notification).where(Notification.dedupe_key == key)
                             .values(status=status, created_at=NOW - timedelta(days=days)))
         await s.commit()
-    assert await purge_old(NOW) == 1
+    assert await purge_old(NOW) == 2  # a send left unconfirmed by a crash is not kept longer either
     assert {r.dedupe_key for r in await _rows(sys_sessions)} == {"recent-sent", "old-queued"}

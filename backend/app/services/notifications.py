@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +41,8 @@ MAX_ATTEMPTS = 3
 RETENTION_DAYS = 397  # at least 13 months
 BATCH = 500
 FINISHED = ("sent", "failed", "cancelled")
+# deleted once older than RETENTION_DAYS: finished rows, and sends a crash left unconfirmed
+PURGED = (*FINISHED, "sending")
 
 
 @dataclass
@@ -237,13 +239,13 @@ async def send_due(now: datetime) -> int:
 
 
 async def purge_old(now: datetime) -> int:
-    """Delete finished rows older than RETENTION_DAYS; queued and sending rows are kept."""
+    """Delete finished (and unconfirmed) rows older than RETENTION_DAYS; queued rows are kept."""
     cutoff = now - timedelta(days=RETENTION_DAYS)
     async with core_db.system_session() as s:
         households = (await s.execute(
             select(Notification.household_id, Household.owner_user_id)
             .join(Household, Household.id == Notification.household_id)
-            .where(Notification.status.in_(FINISHED), Notification.created_at < cutoff)
+            .where(Notification.status.in_(PURGED), Notification.created_at < cutoff)
             .distinct()
         )).all()
     gone = 0
@@ -251,7 +253,7 @@ async def purge_old(now: datetime) -> int:
         session = await _scoped(household_id, owner_id)
         try:
             result = await session.execute(delete(Notification).where(
-                Notification.household_id == household_id, Notification.status.in_(FINISHED),
+                Notification.household_id == household_id, Notification.status.in_(PURGED),
                 Notification.created_at < cutoff,
             ))
             gone += result.rowcount or 0
@@ -259,6 +261,29 @@ async def purge_old(now: datetime) -> int:
         finally:
             await session.close()
     return gone
+
+
+async def forget_person(user_id: uuid.UUID) -> int:
+    """An account was deleted: remove the address recorded on every notification to them and cancel the
+    ones still queued, in each organisation. Returns how many rows changed."""
+    async with core_db.system_session() as s:
+        households = (await s.execute(
+            select(Notification.household_id, Household.owner_user_id)
+            .join(Household, Household.id == Notification.household_id)
+            .where(Notification.user_id == user_id).distinct()
+        )).all()
+    changed = 0
+    for household_id, owner_id in households:
+        session = await _scoped(household_id, owner_id)
+        try:
+            mine = (Notification.household_id == household_id, Notification.user_id == user_id)
+            await session.execute(update(Notification).where(*mine, Notification.status == "queued").values(status="cancelled"))
+            result = await session.execute(update(Notification).where(*mine).values(to_address=None))
+            changed += result.rowcount or 0
+            await session.commit()
+        finally:
+            await session.close()
+    return changed
 
 
 async def run_notifications(now: datetime | None = None) -> int:

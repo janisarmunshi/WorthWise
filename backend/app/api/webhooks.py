@@ -283,6 +283,9 @@ async def _on_user_deleted(data: dict[str, Any], now: datetime) -> None:
             .values(email=None, phone=None, display_name=None, avatar_url=None, email_verified=False,
                     whatsapp_number=None, whatsapp_opt_in_at=None)
         )
+    from app.services.notifications import forget_person
+
+    await forget_person(user_id)
 
 
 async def _on_org_deleted(data: dict[str, Any], now: datetime) -> None:

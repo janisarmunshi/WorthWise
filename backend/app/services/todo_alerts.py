@@ -58,7 +58,7 @@ def local_now(now: datetime, tz: str | None) -> datetime:
     """``now`` in the person's zone; a missing or unknown zone counts as UTC."""
     try:
         return now.astimezone(ZoneInfo(tz)) if tz else now.astimezone(UTC)
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):  # OSError: a folder of zones such as "America"
         return now.astimezone(UTC)
 
 

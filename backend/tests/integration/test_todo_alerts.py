@@ -338,3 +338,32 @@ async def test_a_member_removed_after_queuing_is_not_told(env, sent):
         await s.commit()
     await send_due(EVE)
     assert _to(sent, subs["mem"]) == [] and len(_to(sent, subs["own"])) == 1
+
+
+async def test_a_time_zone_that_is_a_folder_name_counts_as_utc(env, sent):
+    """'America' names a folder of zones, not a zone: opening it raises OSError, which must not stop the run."""
+    client, sys_sessions, _ = env
+    _subs, h, ids, _home, _fam = await _world(client)
+    await _user(sys_sessions, ids["own"], time_zone="America")
+    await _user(sys_sessions, ids["adm"], time_zone="America")
+    await _add(client, h["own"], "Pay rent")
+    await _add(client, h["adm"], "Buy milk")
+    await run_notifications(EVE)
+    assert len(sent["mail"]) == 2
+
+
+async def test_account_deletion_forgets_addresses_and_stops_queued_alerts(env, sent):
+    from app.api import webhooks
+
+    client, sys_sessions, _ = env
+    subs, h, ids, _home, _fam = await _world(client)
+    await _add(client, h["own"], "Pay rent")
+    await run_notifications(EVE)  # sent, with the address recorded
+    await _add(client, h["own"], "Buy milk", due="2027-03-11")
+    await todo_alerts.produce(datetime(2027, 3, 10, 9, 0, tzinfo=UTC))  # queued
+    await webhooks._on_user_deleted({"user_id": subs["own"]}, datetime.now(UTC))
+    async with sys_sessions() as s:
+        rows = list((await s.execute(select(Notification))).scalars())
+    assert len(rows) == 2
+    assert all(r.to_address is None for r in rows)
+    assert sorted(r.status for r in rows) == ["cancelled", "sent"]
