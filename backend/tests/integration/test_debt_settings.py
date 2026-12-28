@@ -74,3 +74,20 @@ async def test_preview_uses_sample_values(env):
     assert "Stop these reminders: https://countpanda.com/borrower/" in out["body"]
     assert out["body"].rstrip().endswith("Automated message from countpanda.com, sent for " + out["your_name"])
     assert "\n\n\n" not in out["body"].split("\n--\n")[0]
+
+
+async def test_null_max_count_is_kept(env):
+    from sqlalchemy import text
+
+    from app.services.debt_wording import load_settings
+
+    client, sys_sessions, _ = env
+    h, org = await make_org(client)
+    levels = _levels(l3={"max_count": None}, l0={"max_count": None})
+    assert (await client.put(URL, headers=h, json={"heads_up": True, "levels": levels})).status_code == 200
+    got = (await client.get(URL, headers=h)).json()
+    assert got["levels"][3]["max_count"] is None and got["levels"][0]["max_count"] is None
+    async with sys_sessions() as s:
+        hh = (await s.execute(text("select id from household where auth_org_id = :o"), {"o": org})).scalar_one()
+        schedule, _heads_up, _wording = await load_settings(s, hh)
+    assert schedule[3].max_count is None and schedule[0].max_count is None

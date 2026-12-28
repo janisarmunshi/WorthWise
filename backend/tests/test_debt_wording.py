@@ -49,3 +49,10 @@ def test_defaults_read_without_interest():
         assert "Kofi" in b and "GHS 1,200.00" in b, level
         assert "\n\n\n" not in b
         assert "()" not in b and "  " not in b
+
+
+def test_defaults_speak_in_one_voice():
+    for level, (subject, body) in DEFAULT_WORDING.items():
+        text = f" {subject} {body} "
+        assert "We " not in text and " we " not in text and " us " not in text, level
+        assert "{your name}" in body, level

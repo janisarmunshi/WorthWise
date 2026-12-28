@@ -31,7 +31,7 @@ DEFAULT_WORDING: dict[int, tuple[str, str]] = {
     1: (
         "A reminder from {your name}",
         "Hello {name},\n\n"
-        "We have not yet received {amount owed}, which has been outstanding since {oldest date}.\n\n"
+        "I have not yet received {amount owed}, which has been outstanding since {oldest date}.\n\n"
         "If you have already paid, thank you, and please ignore this message. "
         "If not, please arrange payment when you can.\n\n"
         "Kind regards,\n{your name}",
@@ -41,7 +41,7 @@ DEFAULT_WORDING: dict[int, tuple[str, str]] = {
         "Hello {name},\n\n"
         "{amount owed} is now {days late} days overdue, outstanding since {oldest date}.\n\n"
         "Please arrange payment as soon as you can. If something is stopping you, "
-        "please get in touch with me so we can sort it out.\n\n"
+        "please get in touch with me so that I can help sort it out.\n\n"
         "Kind regards,\n{your name}",
     ),
     3: (
@@ -107,9 +107,9 @@ def effective_levels(stored: list | None) -> list[dict]:
         subject, body = _text(item.get("subject")), _text(item.get("body"))
         result.append({
             "number": lv.number,
-            "start_days": item["start_days"] if item.get("start_days") is not None else lv.start_days,
-            "every_days": item["every_days"] if item.get("every_days") is not None else lv.every_days,
-            "max_count": item["max_count"] if item.get("max_count") is not None else lv.max_count,
+            "start_days": item["start_days"] if "start_days" in item else lv.start_days,
+            "every_days": item["every_days"] if "every_days" in item else lv.every_days,
+            "max_count": item["max_count"] if "max_count" in item else lv.max_count,
             "subject": subject or d_subject,
             "body": body or d_body,
             "is_default_wording": subject is None and body is None,
