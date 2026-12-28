@@ -202,3 +202,50 @@ async def test_finished_rows_are_purged_after_13_months_only(env, script):
         await s.commit()
     assert await purge_old(NOW) == 2  # a send left unconfirmed by a crash is not kept longer either
     assert {r.dedupe_key for r in await _rows(sys_sessions)} == {"recent-sent", "old-queued"}
+
+
+async def _queue_kind(hh, uid, kind, key, send_at) -> None:
+    s = await scoped_session(hh, uid)
+    try:
+        await queue(s, household_id=hh, kind=kind, subject_id=uuid.uuid4(), channel=EMAIL,
+                    dedupe_key=key, send_at=send_at, user_id=uid)
+        await s.commit()
+    finally:
+        await s.close()
+
+
+def _ranked(monkeypatch, script, **ranks) -> None:
+    ping = notifications.KINDS["test_ping"]
+    for name, rank in ranks.items():
+        monkeypatch.setitem(notifications.KINDS, name, Kind(name, ping.produce, ping.prepare, rank=rank))
+
+
+async def _status(sys_sessions) -> dict[str, str]:
+    return {r.dedupe_key: r.status for r in await _rows(sys_sessions)}
+
+
+async def test_higher_rank_goes_first_when_more_is_due_than_one_batch(env, script, monkeypatch):
+    client, sys_sessions, _ = env
+    hh, uid = await _world(client, sys_sessions)
+    _ranked(monkeypatch, script, test_low=3, test_high=1)
+    monkeypatch.setattr(notifications, "BATCH", 2)
+    await _queue_kind(hh, uid, "test_low", "low1", NOW - timedelta(hours=2))
+    await _queue_kind(hh, uid, "test_low", "low2", NOW - timedelta(hours=1))
+    await _queue_kind(hh, uid, "test_high", "high", NOW)
+    assert await send_due(NOW) == 2
+    st = await _status(sys_sessions)
+    assert st["high"] == "sent"
+    assert sorted([st["low1"], st["low2"]]) == ["queued", "sent"]
+    assert st["low1"] == "sent"  # within a rank, oldest first
+
+
+async def test_unknown_kind_goes_last(env, script, monkeypatch):
+    client, sys_sessions, _ = env
+    hh, uid = await _world(client, sys_sessions)
+    _ranked(monkeypatch, script, test_low=3)
+    monkeypatch.setattr(notifications, "BATCH", 1)
+    await _queue_kind(hh, uid, "test_gone", "gone", NOW - timedelta(hours=2))
+    await _queue_kind(hh, uid, "test_low", "low", NOW)
+    await send_due(NOW)
+    st = await _status(sys_sessions)
+    assert st["low"] == "sent" and st["gone"] == "queued"

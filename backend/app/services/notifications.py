@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import httpx
-from sqlalchemy import delete, select, update
+from sqlalchemy import case, delete, literal, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,7 @@ WHATSAPP = "whatsapp"
 MAX_ATTEMPTS = 3
 RETENTION_DAYS = 397  # at least 13 months
 BATCH = 500
+UNRANKED = 99  # a kind with no rank, or one no longer registered
 FINISHED = ("sent", "failed", "cancelled")
 # deleted once older than RETENTION_DAYS: finished rows, and sends a crash left unconfirmed
 PURGED = (*FINISHED, "sending")
@@ -64,9 +65,16 @@ class Kind:
     name: str
     produce: Callable[[datetime], Awaitable[int]]
     prepare: Callable[[AsyncSession, Notification, datetime], Awaitable[Outgoing | None]]
+    rank: int = UNRANKED  # lower goes first when more is due than one round sends
 
 
 KINDS: dict[str, Kind] = {}
+
+
+def rank_order():
+    """Each queued row's rank, from the registry; unregistered kinds sort last."""
+    ranks = {k.name: k.rank for k in KINDS.values()}
+    return case(ranks, value=Notification.kind, else_=UNRANKED) if ranks else literal(UNRANKED)
 
 
 def register(kind: Kind) -> None:
@@ -214,7 +222,7 @@ async def send_due(now: datetime) -> int:
             select(Notification.id, Notification.household_id, Notification.user_id, Household.owner_user_id, Household.is_active)
             .join(Household, Household.id == Notification.household_id)
             .where(Notification.status == "queued", Notification.send_at <= now)
-            .order_by(Notification.send_at, Notification.id)
+            .order_by(rank_order(), Notification.send_at, Notification.id)
             .limit(BATCH)
         )).all()
     sent = 0
