@@ -13,7 +13,14 @@ for the new organization and the new line id. Every older file restores the same
 
 Reminder setups (``debtor``) come back switched off, credited to nobody: the person restoring
 switches each one on again. A file from before the setups carries a loan's contacts and stops on
-its ``lending`` row; restore turns them into the loan account's setup (switched off too).
+its ``lending`` row; restore turns them into the loan account's setup (switched off too). The
+organisation's reminder levels and wording (``debt_reminder_settings``) come back as saved, checked
+as the settings screen checks them.
+
+The queue's rows a backup keeps are reminder history only: money lent (``lending_reminder``)
+and reminders to people who owe you (``debt_reminder``), sent or failed, never who sent them,
+the address used or the error text. Restore points them at the restored loan or setup and
+rebuilds their keys, so a step that went is never sent again.
 """
 
 from __future__ import annotations
@@ -42,13 +49,17 @@ TABLES = [
     "plan_month", "plan_line", "plan_override",
     "goal", "holding", "holding_price", "loan", "reconciliation", "recurring_entry", "transaction_template",
     "transaction", "transaction_line", "holding_trade", "loan_installment", "lending", "debtor",
-    "lending_entry",
+    "debt_reminder_settings", "lending_entry",
     "lending_reminder", "notification",
     "account_project_visibility",
 ]
-# the queue's rows a backup keeps: money-lent reminder history only (never to-do or subscription alerts),
-# without who sent it or the address used
+# the queue's rows a backup keeps: money-lent and debt reminder history only (never to-do or
+# subscription alerts), without who sent it, the address used or the error text (it could quote
+# the address)
 LENDING_KIND = "lending_reminder"
+DEBT_KIND = "debt_reminder"
+# each kept kind, and the table its rows' subject_id points at
+HISTORY_SUBJECT = {LENDING_KIND: "lending", DEBT_KIND: "debtor"}
 KEPT_STATUSES = ("sent", "failed")
 # a send that was never confirmed may have gone out: it is kept as sent, so it is never sent twice after a restore
 UNCONFIRMED = "sending"
@@ -101,10 +112,11 @@ async def dump(ctx: RequestContext) -> dict:
         elif name == "todo":
             rows = [r for r in rows if r["folder_id"] in ids.get("todo_folder", set())]
         elif name == "notification":
-            rows = [{**r, "user_id": None, "to_address": None,
+            rows = [{**r, "user_id": None, "to_address": None, "last_error": None,
                      **({"status": "sent", "sent_at": r["sent_at"] or r["send_at"]} if r["status"] == UNCONFIRMED else {})}
-                    for r in rows if r["kind"] == LENDING_KIND and r["status"] in (*KEPT_STATUSES, UNCONFIRMED)
-                    and r["subject_id"] in ids.get("lending", set())]
+                    for r in rows if r["kind"] in HISTORY_SUBJECT
+                    and r["status"] in (*KEPT_STATUSES, UNCONFIRMED)
+                    and r["subject_id"] in ids.get(HISTORY_SUBJECT[r["kind"]], set())]
         if "id" in t.c:
             ids[name] = {r["id"] for r in rows}
         if name == LINES:
@@ -281,21 +293,78 @@ def _free_folder_name(name: str, taken: set[str]) -> str:
     return candidate
 
 
-def _kept_reminder(row: dict, tables_of: dict[str, set[str]]) -> bool:
-    """Only money-lent history for a loan in the same file is restored from the queue's rows."""
-    return (row.get("kind") == LENDING_KIND and row.get("status") in KEPT_STATUSES
-            and str(row.get("subject_id")) in tables_of.get("lending", set())
-            and bool(row.get("for_date")) and bool(row.get("stage")) and row.get("channel") in ("email", "whatsapp"))
+def _debt_step(row: dict) -> tuple[int, int] | None:
+    """A debt reminder's level and repeat number, or None when the file's row does not hold them."""
+    try:
+        level, n = int(str(row.get("stage"))), int(str(row.get("stage_number")))
+    except (TypeError, ValueError):
+        return None
+    return (level, n) if 0 <= level <= 3 and n >= 1 else None
+
+
+def _kept_reminder(row: dict, restored: dict[str, set[str]]) -> bool:
+    """Only reminder history for a loan or setup restored from the same file is kept from the
+    queue's rows."""
+    kind = row.get("kind")
+    if not (kind in HISTORY_SUBJECT and row.get("status") in KEPT_STATUSES
+            and str(row.get("subject_id")) in restored.get(HISTORY_SUBJECT[kind], set())
+            and bool(row.get("for_date")) and bool(row.get("stage"))
+            and row.get("channel") in ("email", "whatsapp")):
+        return False
+    return kind != DEBT_KIND or _debt_step(row) is not None
 
 
 def _restored_reminder(new: dict, row: dict, idmap: dict[str, str]) -> dict:
-    """A history row pointed at the restored loan, its key rebuilt, without who sent it or where."""
-    from app.services.lending_reminders import dedupe_key
+    """A history row pointed at the restored loan or setup, its key rebuilt (a retry's ``:{row id}``
+    dropped), without who sent it, where or the error text."""
+    from app.services import debt_reminders, lending_reminders
 
-    lending_id = idmap[str(row["subject_id"])]
+    subject = idmap[str(row["subject_id"])]
     for_date = date.fromisoformat(str(row["for_date"])[:10])
-    return {**new, "subject_id": uuid.UUID(lending_id), "user_id": None, "to_address": None,
-            "dedupe_key": dedupe_key(lending_id, for_date, row["stage"], row.get("stage_number"), row["channel"])}
+    if row["kind"] == DEBT_KIND:
+        level, n = _debt_step(row)
+        key = debt_reminders.dedupe_key(subject, for_date, level, n, row["channel"])
+    else:
+        key = lending_reminders.dedupe_key(
+            subject, for_date, row["stage"], row.get("stage_number"), row["channel"]
+        )
+    return {**new, "subject_id": uuid.UUID(subject), "user_id": None, "to_address": None,
+            "last_error": None, "dedupe_key": key}
+
+
+def _keep_history(history: dict[str, dict], rows: list[dict]) -> None:
+    """Add rows by key; when two share one (a failed try and its retry), the send is kept."""
+    for r in rows:
+        had = history.get(r["dedupe_key"])
+        if had is None or (had["status"] != "sent" and r["status"] == "sent"):
+            history[r["dedupe_key"]] = r
+
+
+def _restored_settings(new: dict, row: dict) -> dict:
+    """The levels and wording as the settings screen would save them (no levels: the defaults);
+    a file whose levels that screen would refuse is refused."""
+    from pydantic import ValidationError
+
+    from app.schemas.debt_reminders import SettingsIn
+
+    heads_up, levels = row.get("heads_up", True), row.get("levels")
+    if not isinstance(heads_up, bool):
+        raise RestoreError("the reminder levels in this file are not valid")
+    new["heads_up"] = heads_up
+    if levels is None:
+        new["levels"] = None
+        return new
+    try:
+        checked = SettingsIn.model_validate({"heads_up": heads_up, "levels": levels})
+    except ValidationError:
+        raise RestoreError("the reminder levels in this file are not valid") from None
+    new["levels"] = [
+        {"start_days": lv.start_days, "every_days": None if i == 0 else lv.every_days,
+         "max_count": lv.max_count, "subject": (lv.subject or "").strip() or None,
+         "body": (lv.body or "").strip() or None}
+        for i, lv in enumerate(checked.levels)
+    ]
+    return new
 
 
 def _history_from_old_rows(reminders: list[dict]) -> dict[str, dict]:
@@ -358,14 +427,17 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     }
 
     counts: dict[str, int] = {}
-    history: dict[str, dict] = {}  # money-lent reminder history for the queue, by key
+    history: dict[str, dict] = {}  # reminder history for the queue, by key
+    restored: dict[str, set[str]] = {}  # old ids (text) of the rows restored, by table
     deferred: list[tuple[Any, str, str, str]] = []  # (table, column, new row id, new target id)
     for name in TABLES:
         t = _table(name)
         rows_out = []
         for row in source.get(name, []) or []:
-            if name == "notification" and not _kept_reminder(row, tables_of):
+            if name == "notification" and not _kept_reminder(row, restored):
                 continue
+            if name == "debt_reminder_settings" and rows_out:
+                continue  # one per organisation
             new: dict[str, Any] = {}
             skip = False
             for col in t.columns:
@@ -412,14 +484,18 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
                 new["reminder_mode"] = "manual"
             if not skip and name == "debtor":
                 new["enabled"], new["set_up_by"] = False, None
+            if not skip and name == "debt_reminder_settings":
+                new = _restored_settings(new, row)
             if not skip:
                 for col in NEVER_RESTORED.get(name, ()):
                     new[col] = None
                 rows_out.append(new)
+                if row.get("id"):
+                    restored.setdefault(name, set()).add(str(row["id"]))
         if name == "lending_reminder":
             history = _history_from_old_rows(rows_out)
         elif name == "notification":
-            history.update({r["dedupe_key"]: r for r in rows_out})
+            _keep_history(history, rows_out)
             rows_out = list(history.values())
         if rows_out:
             await ctx.db.execute(insert(t), rows_out)

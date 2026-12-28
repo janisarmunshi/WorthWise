@@ -580,3 +580,22 @@ async def test_archived_account_is_not_reminded(env, mails, monkeypatch):
     assert await send_due(now) == 0
     assert mails == []
     assert [r.status for r in await _rows(sys_sessions, d_later.id)] == ["cancelled"]
+
+
+async def test_debt_reminder_rows_purged_after_13_months(env, mails, monkeypatch):
+    """Retention guard: debt_reminder rows go through the queue's purge_old like every other kind."""
+    from app.services.notifications import purge_old
+
+    client, sys_sessions, _ = env
+    _, _, acc, _ = await _rent(client, sys_sessions, monkeypatch)
+    d = await _debtor(sys_sessions, acc)
+    now = datetime(2028, 1, 10, 9, tzinfo=UTC)
+    async with sys_sessions() as s:
+        for n, (status, days) in enumerate((("sent", 398), ("failed", 398), ("sent", 300)), start=1):
+            s.add(Notification(household_id=d.household_id, kind=dr.KIND, subject_id=d.id, channel="email",
+                               dedupe_key=dr.dedupe_key(d.id, RENT_DUE, 1, n, "email"), for_date=RENT_DUE,
+                               stage="1", stage_number=n, send_at=now - timedelta(days=days), status=status,
+                               attempts=1, created_at=now - timedelta(days=days)))
+        await s.commit()
+    await purge_old(now)
+    assert sorted((r.stage_number, r.status) for r in await _rows(sys_sessions, d.id)) == [(3, "sent")]

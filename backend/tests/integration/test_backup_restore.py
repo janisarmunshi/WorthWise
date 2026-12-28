@@ -558,3 +558,132 @@ async def test_backup_keeps_unconfirmed_sends_and_no_error_text(env, monkeypatch
                                     .order_by(Notification.stage))).scalars())
     assert [(n.stage, n.status, n.last_error) for n in got] == [("before", "failed", None), ("due", "sent", None)]
     assert got[1].dedupe_key == lr.dedupe_key(new.id, DUE, "due", None, "email")
+
+
+# --- reminders to people who owe you: setups, levels and history ---------------------------------------
+
+
+async def _rent_setup(client, sys_sessions, monkeypatch, name: str):
+    """A tenant's account (named ``name``) with its setup switched on, hold on, and the levels saved."""
+    from tests.integration.test_debt_reminders import _org, _rent_account, _switch_on
+    from tests.integration.test_debt_settings import _levels
+
+    own, b, _email = await _org(client, sys_sessions)
+    acc = await _rent_account(client, own, b, name)
+    await _switch_on(client, own, acc, monkeypatch, hold=True, phone="+442079460958")
+    body = {"heads_up": False, "levels": _levels(l2={"start_days": 20, "subject": "Rent is late", "body": "Hi {name}"})}
+    r = await client.put(f"{API}/debt-reminders/settings", headers=own, json=body)
+    assert r.status_code == 200, r.text
+    return own, acc
+
+
+async def _restore_file(client, data: dict):
+    from tests.integration.helpers import make_org
+
+    o2, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=o2, files={"file": ("b.json", json.dumps(data).encode(), "application/json")})
+    assert r.status_code == 200, r.text
+    return o2
+
+
+async def _restored_account(sys_sessions, name: str, old: str):
+    from sqlalchemy import select
+
+    from app.models.account import Account
+
+    async with sys_sessions() as s:
+        return (await s.execute(select(Account).where(Account.name == name, Account.id != uuid.UUID(old)))).scalar_one()
+
+
+async def test_backup_keeps_setups_switched_off_on_restore(env, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models.debtor import Debtor, DebtReminderSettings
+
+    client, sys_sessions, _ = env
+    name = f"Rent: Kofi {uuid.uuid4().hex[:6]}"
+    own, acc = await _rent_setup(client, sys_sessions, monkeypatch, name)
+    async with sys_sessions() as s:
+        old = (await s.execute(select(Debtor).where(Debtor.account_id == uuid.UUID(acc)))).scalar_one()
+    assert old.enabled is True and old.set_up_by is not None and old.hold_level is not None
+
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    assert [r["account_id"] for r in data["tables"]["debtor"]] == [acc]
+    (saved,) = data["tables"]["debt_reminder_settings"]
+    assert saved["heads_up"] is False and saved["levels"][2]["subject"] == "Rent is late"
+
+    o2 = await _restore_file(client, data)
+    new_acc = await _restored_account(sys_sessions, name, acc)
+    async with sys_sessions() as s:
+        d = (await s.execute(select(Debtor).where(Debtor.account_id == new_acc.id))).scalar_one()
+        st = (await s.execute(select(DebtReminderSettings).where(DebtReminderSettings.household_id == new_acc.household_id))).scalar_one()
+    assert d.enabled is False and d.set_up_by is None and d.id != old.id
+    assert d.household_id == new_acc.household_id
+    assert (d.name, d.email, d.phone, d.term_days, d.hold_level) == (old.name, old.email, old.phone, old.term_days, old.hold_level)
+    assert st.heads_up is False and st.levels[2]["subject"] == "Rent is late" and st.levels[2]["start_days"] == 20
+    got = (await client.get(f"{API}/debt-reminders/settings", headers=o2)).json()
+    assert got["saved"] is True and got["levels"][2]["body"] == "Hi {name}"
+
+    # levels that the settings screen would refuse are refused in a file too
+    bad = json.loads(json.dumps(data))
+    bad["tables"]["debt_reminder_settings"][0]["levels"][1]["every_days"] = 0
+    from tests.integration.helpers import make_org
+
+    o3, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=o3, files={"file": ("b.json", json.dumps(bad).encode(), "application/json")})
+    assert r.status_code == 400, r.text
+
+
+async def test_backup_keeps_debt_reminder_history_without_addresses(env, monkeypatch):
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.models.debtor import Debtor
+    from app.models.notification import Notification
+    from app.services import debt_reminders as dr
+    from tests.integration.test_debt_reminders import RENT_DUE
+
+    client, sys_sessions, _ = env
+    name = f"Rent: Kofi {uuid.uuid4().hex[:6]}"
+    own, acc = await _rent_setup(client, sys_sessions, monkeypatch, name)
+    when = datetime(2026, 11, 7, 4, tzinfo=UTC)
+    async with sys_sessions() as s:
+        d = (await s.execute(select(Debtor).where(Debtor.account_id == uuid.UUID(acc)))).scalar_one()
+
+        def row(level, n, status, channel="email", suffix=""):
+            return Notification(household_id=d.household_id, kind=dr.KIND, subject_id=d.id, channel=channel,
+                                user_id=d.set_up_by, to_address="kofi@example.com",
+                                dedupe_key=dr.dedupe_key(d.id, RENT_DUE, level, n, channel) + suffix, for_date=RENT_DUE,
+                                stage=str(level), stage_number=n, send_at=when, status=status, attempts=1,
+                                last_error="550 kofi@example.com refused" if status == "failed" else None,
+                                sent_at=when if status == "sent" else None)
+
+        failed = row(1, 1, "failed")
+        s.add(failed)
+        await s.flush()
+        failed.dedupe_key += f":{failed.id}"  # freed for a later day's try, which went
+        s.add_all([row(1, 1, "sent"), row(1, 2, "sending"), row(1, 3, "failed", "whatsapp"),
+                   row(1, 4, "queued"), row(1, 5, "cancelled")])
+        await s.commit()
+
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    rows = [r for r in data["tables"]["notification"] if r["kind"] == dr.KIND]
+    assert sorted((r["stage_number"], r["channel"], r["status"]) for r in rows) == [
+        (1, "email", "failed"), (1, "email", "sent"), (2, "email", "sent"), (3, "whatsapp", "failed")]
+    assert all(r["user_id"] is None and r["to_address"] is None and r["last_error"] is None for r in rows)
+    assert "kofi@example.com refused" not in json.dumps(data["tables"]["notification"])
+
+    await _restore_file(client, data)
+    new_acc = await _restored_account(sys_sessions, name, acc)
+    async with sys_sessions() as s:
+        nd = (await s.execute(select(Debtor).where(Debtor.account_id == new_acc.id))).scalar_one()
+        got = list((await s.execute(select(Notification).where(Notification.household_id == nd.household_id)
+                                    .order_by(Notification.stage_number, Notification.channel))).scalars())
+    assert [(n.kind, n.subject_id, n.stage, n.stage_number, n.channel, n.status) for n in got] == [
+        (dr.KIND, nd.id, "1", 1, "email", "sent"),  # the failed try and the sent retry share a key: the send is kept
+        (dr.KIND, nd.id, "1", 2, "email", "sent"),
+        (dr.KIND, nd.id, "1", 3, "whatsapp", "failed"),
+    ]
+    assert [n.dedupe_key for n in got] == [dr.dedupe_key(nd.id, RENT_DUE, 1, n, c) for n, c in ((1, "email"), (2, "email"), (3, "whatsapp"))]
+    assert all(n.user_id is None and n.to_address is None and n.last_error is None for n in got)

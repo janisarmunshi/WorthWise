@@ -3,6 +3,13 @@
 Runs from the 15-minute timer. Each person gets at most one digest a day per organization, in their own
 morning, covering what falls due within the number of days they chose (owners and admins default to 3,
 everyone else to off), and only for projects they can see.
+
+It also carries, once, the note that reminders to someone who owes money have ended (Final's limit
+reached, ``Debtor.ended_for``), to the person reminders go out for
+(``lending_reminders.sender_for``: whoever switched the setup on while still a member, else the
+first owner). The note is marked done only once that person's email has gone; while their
+morning email is off, or before their morning, it waits. A note alone is enough for the email
+to go.
 """
 
 from __future__ import annotations
@@ -14,13 +21,15 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import RequestContext
 from app.core import db as core_db
 from app.core.config import settings
 from app.core.security import DEV_ROLE_PERMISSIONS
+from app.models.account import Account
+from app.models.debtor import Debtor
 from app.models.enums import MemberStatus, ProjectAccessLevel
 from app.models.household import Household, HouseholdMember, MemberProjectAccess
 from app.models.holding import DepositEvent, Holding
@@ -33,7 +42,13 @@ from app.models.reminder import DEFAULT_FOR_MANAGERS, ReminderPref
 from app.models.user import AppUser
 from app.services import mailer
 from app.services.card_dues import CardDue, card_dues
-from app.services.lending_reminders import fmt_short_date, owed_for
+from app.services.lending_reminders import (
+    clean_name,
+    fmt_money,
+    fmt_short_date,
+    owed_for,
+    sender_for,
+)
 
 log = logging.getLogger(__name__)
 
@@ -98,8 +113,14 @@ def days_for(pref: ReminderPref | None, role: str) -> int:
     return DEFAULT_FOR_MANAGERS if role in MANAGER_ROLES else 0
 
 
-def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
-    subject = f"Coming up in {org}: {len(items)} item{'s' if len(items) != 1 else ''} in the next {days} day{'s' if days != 1 else ''}"
+def render(
+    org: str, items: list[Due], days: int, notes: list[str] | None = None
+) -> tuple[str, str]:
+    notes = notes or []
+    if items or not notes:
+        subject = f"Coming up in {org}: {len(items)} item{'s' if len(items) != 1 else ''} in the next {days} day{'s' if days != 1 else ''}"
+    else:
+        subject = f"Reminders ended in {org}"
     lines = []
     for d in sorted(items, key=lambda x: (x.day, x.title)):
         if d.kind == TODO:
@@ -110,8 +131,13 @@ def render(org: str, items: list[Due], days: int) -> tuple[str, str]:
             continue
         money = f"{'≈ ' if d.estimate else ''}{d.amount:,.2f} {d.currency}" if d.amount is not None else d.currency
         lines.append(f"- {d.day:%a %d %b}: {d.title} ({d.project}), {money}")
+    parts = []
+    if items or not notes:
+        parts.append(f"Here is what falls due in {org} over the next {days} day(s):\n\n" + "\n".join(lines))
+    if notes:
+        parts.append(("" if items else f"News from {org}:\n\n") + "\n".join(notes))
     body = (
-        f"Here is what falls due in {org} over the next {days} day(s):\n\n" + "\n".join(lines)
+        "\n\n".join(parts)
         + f"\n\nOpen CountPanda: {settings.frontend_base_url}\n\n"
         "You get this because email reminders are on in your Profile. You can change how far ahead, or turn them off, there."
     )
@@ -255,6 +281,49 @@ def card_item(c: CardDue, household_id: uuid.UUID, today: date) -> Due:
     return Due(c.due, f"{c.name} payment due", None, c.currency, household_id, "Card", CARD, detail=detail)
 
 
+def ended_line(name: str, owed: str) -> str:
+    """The one-time note that the final reminders went: no account or project named."""
+    return f"Reminders to {name} have ended: the final reminders went and {owed} is still owed."
+
+
+async def _ended_notes(
+    s, wanted: dict[tuple[uuid.UUID, uuid.UUID], date]
+) -> dict[tuple[uuid.UUID, uuid.UUID], list[tuple[uuid.UUID, date, str]]]:
+    """Not-yet-noted ended setups, by (household, person told), for the people getting an email
+    now (``wanted``: their local today). Each is (debtor id, its ended_for, the line)."""
+    from app.services.debt_accounts import account_debt, loan_for
+
+    out: dict[tuple[uuid.UUID, uuid.UUID], list[tuple[uuid.UUID, date, str]]] = {}
+    households = {h for h, _u in wanted}
+    if not households:
+        return out
+    rows = (
+        await s.execute(
+            select(Debtor, Account)
+            .join(Account, Account.id == Debtor.account_id)
+            .where(
+                Debtor.household_id.in_(households),
+                Debtor.enabled.is_(True),
+                Debtor.ended_for.is_not(None),
+                Debtor.ended_noted.is_(False),
+            )
+            .order_by(Debtor.created_at, Debtor.id)
+        )
+    ).all()
+    for d, account in rows:
+        loan = await loan_for(s, d.account_id)
+        to = (await sender_for(s, d, loan)).user_id
+        key = (d.household_id, to)
+        if to is None or key not in wanted:
+            continue  # nobody to tell, or no email for them now: it waits
+        debt = await account_debt(s, d.household_id, account, d, wanted[key])
+        if debt is None or debt.owed <= 0:
+            continue
+        line = ended_line(clean_name(d.name, "them"), fmt_money(debt.owed, debt.currency))
+        out.setdefault(key, []).append((d.id, d.ended_for, line))
+    return out
+
+
 async def run_reminders(now: datetime | None = None) -> int:
     """Send today's digests that are due; returns how many emails went out."""
     from app.services.nominees import scoped_session  # same scoped-session helper
@@ -315,12 +384,20 @@ async def run_reminders(now: datetime | None = None) -> int:
                 except Exception:  # the rest of the email still goes out
                     log.exception("card payments for the morning email failed in household %s", member.household_id)
             plan.append((member.household_id, user.id, user.email, org, today, items, days))
+        try:
+            ended = await _ended_notes(s, {(p[0], p[1]): p[4] for p in plan})
+        except Exception:  # the rest of the email still goes out; the notes wait for another day
+            log.exception("ended-reminder notes for the morning email failed")
+            ended = {}
 
     for household_id, user_id, email, org, today, items, days in plan:
-        if items:
-            subject, body = render(org, items, days)
+        notes = ended.get((household_id, user_id), [])
+        mailed = False
+        if items or notes:
+            subject, body = render(org, items, days, [line for _i, _f, line in notes])
             mailer.send(email, subject, body)
             sent += 1
+            mailed = True
         session = await scoped_session(household_id, user_id)
         try:
             pref = (
@@ -332,6 +409,13 @@ async def run_reminders(now: datetime | None = None) -> int:
                 pref = ReminderPref(household_id=household_id, user_id=user_id, days_before=None)
                 session.add(pref)
             pref.last_sent_on = today
+            if mailed:
+                for debtor_id, ended_for, _line in notes:  # told once; a newer end is told again
+                    await session.execute(
+                        update(Debtor)
+                        .where(Debtor.id == debtor_id, Debtor.ended_for == ended_for)
+                        .values(ended_noted=True)
+                    )
             await session.commit()
         finally:
             await session.close()

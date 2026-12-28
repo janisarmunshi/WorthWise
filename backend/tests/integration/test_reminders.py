@@ -714,3 +714,89 @@ async def test_each_currency_still_owed_gets_its_own_card_line(env, mails):
     assert "Visa payment due (Card), statement 100.00 USD, paid 40.00, left 60.00, minimum ≈ 3.00" in body
     assert "several currencies" not in body
 
+
+
+# --- reminders to people who owe you: the one-time "ended" note ----------------------------------------
+
+
+async def _ended_rent(client, sys_sessions, monkeypatch):
+    """A tenant's switched-on setup (set up by the owner) whose Final limit was reached for 6 Nov."""
+    from sqlalchemy import select, update
+
+    from app.models.debtor import Debtor
+    from tests.integration.test_debt_reminders import RENT_DUE, _org, _rent_account, _switch_on
+
+    own, b, email = await _org(client, sys_sessions)
+    acc = await _rent_account(client, own, b)
+    await _switch_on(client, own, acc, monkeypatch)
+    async with sys_sessions() as s:
+        await s.execute(update(Debtor).where(Debtor.account_id == uuid.UUID(acc)).values(ended_for=RENT_DUE, ended_noted=False))
+        d = (await s.execute(select(Debtor).where(Debtor.account_id == uuid.UUID(acc)))).scalar_one()
+        await s.commit()
+    return own, acc, email, d
+
+
+async def _noted(sys_sessions, debtor_id) -> bool:
+    from sqlalchemy import select
+
+    from app.models.debtor import Debtor
+
+    async with sys_sessions() as s:
+        return (await s.execute(select(Debtor.ended_noted).where(Debtor.id == debtor_id))).scalar_one()
+
+
+ENDED = "Reminders to Kofi have ended: the final reminders went and 100.00 USD is still owed."
+
+
+async def test_morning_email_says_reminders_ended_once(env, mails, monkeypatch):
+    from datetime import date
+
+    from tests.integration.test_debt_reminders import at
+
+    client, sys_sessions, _ = env
+    _own, _acc, email, d = await _ended_rent(client, sys_sessions, monkeypatch)
+    day = date(2026, 12, 20)
+    await run_reminders(at(day, 6))  # before the morning: nothing, and the note waits
+    assert [m for m in mails if m[0] == email] == [] and await _noted(sys_sessions, d.id) is False
+    await run_reminders(at(day, 8))
+    mine = [m for m in mails if m[0] == email]
+    assert len(mine) == 1
+    body = mine[0][2]
+    assert ENDED in body.splitlines()
+    # the account and the project are never named in the line
+    assert "Rent: Kofi" not in body and "Flat 4B project" not in body and "secret memo" not in body
+    assert await _noted(sys_sessions, d.id) is True
+    before = len(mails)
+    await run_reminders(at(day + timedelta(days=1), 8))
+    assert not any("have ended" in m[2] for m in mails[before:] if m[0] == email)
+
+
+async def test_ended_note_waits_while_the_morning_email_is_off(env, mails, monkeypatch):
+    from datetime import date
+
+    from sqlalchemy import update
+
+    from app.models.debtor import Debtor
+    from tests.integration.test_debt_reminders import at
+
+    client, sys_sessions, _ = env
+    own, _acc, email, d = await _ended_rent(client, sys_sessions, monkeypatch)
+    assert (await client.put(f"{API}/me/reminders", json={"days_before": 0}, headers=own)).status_code == 200
+    day = date(2026, 12, 20)
+    await run_reminders(at(day, 8))
+    assert [m for m in mails if m[0] == email] == [] and await _noted(sys_sessions, d.id) is False
+    # a switched-off setup is never noted, even once the email is back on
+    async with sys_sessions() as s:
+        await s.execute(update(Debtor).where(Debtor.id == d.id).values(enabled=False))
+        await s.commit()
+    assert (await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=own)).status_code == 200
+    await run_reminders(at(day + timedelta(days=1), 8))
+    assert not any("have ended" in m[2] for m in mails if m[0] == email)
+    assert await _noted(sys_sessions, d.id) is False
+    # switched on again: the next morning email carries it
+    async with sys_sessions() as s:
+        await s.execute(update(Debtor).where(Debtor.id == d.id).values(enabled=True))
+        await s.commit()
+    await run_reminders(at(day + timedelta(days=2), 8))
+    assert any(ENDED in m[2].splitlines() for m in mails if m[0] == email)
+    assert await _noted(sys_sessions, d.id) is True
