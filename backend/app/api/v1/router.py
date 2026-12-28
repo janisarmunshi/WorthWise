@@ -9,6 +9,7 @@ from app.api.v1 import (
     admin_layouts,
     admin_stats,
     borrower,
+    debt_reminders,
     nominees,
     activity,
     export,
@@ -70,3 +71,4 @@ api_router.include_router(admin_layouts.router)
 api_router.include_router(nominees.router)
 api_router.include_router(borrower.router)
 api_router.include_router(todos.router)
+api_router.include_router(debt_reminders.router)
