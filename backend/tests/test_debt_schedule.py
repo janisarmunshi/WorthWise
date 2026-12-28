@@ -151,3 +151,16 @@ def test_climbed_level():
     assert climbed_level(14, DEFAULT_LEVELS) == 1
     assert climbed_level(15, DEFAULT_LEVELS) == 2
     assert climbed_level(30, DEFAULT_LEVELS) == 3
+
+
+def test_final_limit_holds_even_if_level_drops():
+    due = date(2026, 12, 1)
+    sent = [(due + timedelta(days=31 + 3 * i), 3, due) for i in range(4)]
+    today = date(2027, 1, 1)
+    assert step(today, due, sent, hold=1) is None
+
+
+def test_hold_set_before_due_caps_at_friendly():
+    due = date(2026, 12, 1)
+    today = due + timedelta(days=40)
+    assert step(today, due, hold=0) == Step(1, 1)

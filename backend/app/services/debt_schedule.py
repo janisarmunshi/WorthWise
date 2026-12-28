@@ -118,9 +118,12 @@ def next_step(
             return Step(0, 1) if days_late >= -lv.start_days else None
         return Step(0, n_done + 1) if days_late == 0 else None
 
+    if final_reached(debt, levels, sent):
+        return None
+
     effective = climbed_level(days_late, levels)
     if hold_level is not None and effective is not None:
-        effective = min(effective, hold_level)
+        effective = min(effective, max(hold_level, 1))
     if raised_level is not None:
         effective = raised_level if effective is None else max(effective, raised_level)
     lv = by_number.get(effective) if effective is not None else None
