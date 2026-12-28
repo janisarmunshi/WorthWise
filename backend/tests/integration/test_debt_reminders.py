@@ -552,3 +552,31 @@ async def test_whatsapp_withdrawn_after_queuing_sends_nothing(env, mails, wa_cal
     assert wa_calls == [] and len(mails) == 1
     assert sorted((r.channel, r.status) for r in await _rows(sys_sessions, d.id)) == [
         ("email", "sent"), ("whatsapp", "cancelled")]
+
+
+async def test_archived_account_is_not_reminded(env, mails, monkeypatch):
+    """An archived receivable is never reminded: nothing is queued for it, and a row queued while it
+    was active is cancelled at send time."""
+    from app.models.account import Account
+
+    client, sys_sessions, _ = env
+    own, b, _ = await _org(client, sys_sessions)
+    archived = await _rent_account(client, own, b, "Rent: Kofi")
+    later = await _rent_account(client, own, b, "Rent: Ama")
+    for acc, who in ((archived, "kofi"), (later, "ama")):
+        await _switch_on(client, own, acc, monkeypatch, email=f"{who}@example.com")
+
+    async def archive(acc: str) -> None:
+        async with sys_sessions() as s:
+            await s.execute(update(Account).where(Account.id == uuid.UUID(acc)).values(is_active=False))
+            await s.commit()
+
+    now = at(RENT_DUE + timedelta(days=1), 9, 30)
+    await archive(archived)
+    assert await dr.produce(now) == 1  # only the active one
+    d_archived, d_later = await _debtor(sys_sessions, archived), await _debtor(sys_sessions, later)
+    assert await _rows(sys_sessions, d_archived.id) == []
+    await archive(later)  # archived after its reminder was queued
+    assert await send_due(now) == 0
+    assert mails == []
+    assert [r.status for r in await _rows(sys_sessions, d_later.id)] == ["cancelled"]

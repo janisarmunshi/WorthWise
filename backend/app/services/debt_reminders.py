@@ -120,8 +120,8 @@ class _State:
 
 
 async def _state(session, d: Debtor, now: datetime, from_hour: int = 0) -> _State | None:
-    """The setup as the schedule sees it now; None when there is nobody to send for, or when it is
-    not yet ``from_hour`` in the sender's zone."""
+    """The setup as the schedule sees it now; None when there is nobody to send for, when its
+    account is archived, or when it is not yet ``from_hour`` in the sender's zone."""
     loan = await loan_for(session, d.account_id)
     sender = await lr.sender_for(session, d, loan)
     if sender.user_id is None:
@@ -132,7 +132,9 @@ async def _state(session, d: Debtor, now: datetime, from_hour: int = 0) -> _Stat
         return None
     account = (
         await session.execute(select(Account).where(Account.id == d.account_id))
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if account is None or not account.is_active:
+        return None  # an archived account is never reminded
     debt = await account_debt(session, d.household_id, account, d, local.date())
     levels, heads_up, wording = await load_settings(session, d.household_id)
     sent, _ = await sent_and_history(session, d.id, loan.id if loan else None, sender.time_zone)
@@ -257,8 +259,12 @@ async def produce(now: datetime) -> int:
             await s.execute(
                 select(Debtor.id, Debtor.household_id, Household.owner_user_id)
                 .join(Household, Household.id == Debtor.household_id)
+                .join(Account, Account.id == Debtor.account_id)
                 .where(
-                    Debtor.enabled.is_(True), Household.is_active.is_(True), _contact_candidate()
+                    Debtor.enabled.is_(True),
+                    Household.is_active.is_(True),
+                    Account.is_active.is_(True),  # an archived account is never reminded
+                    _contact_candidate(),
                 )
                 .order_by(Debtor.household_id, Debtor.created_at, Debtor.id)
             )
