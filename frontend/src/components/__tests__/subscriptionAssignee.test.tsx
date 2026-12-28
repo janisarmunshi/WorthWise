@@ -103,3 +103,27 @@ describe('Assigned to on subscriptions', () => {
     expect(host.textContent).toContain('Assigned to Asha')
   })
 })
+
+describe('Assigned to after a project change', () => {
+  it('clears the assignee when the entry moves to another project', async () => {
+    const { useState } = await import('react')
+    function Harness() {
+      const [f, setF] = useState(form)
+      return (<>
+        <button type="button" onClick={() => setF({ ...f, project_id: 'p2' })}>switch project</button>
+        <RepeatPanel form={f} onDone={() => {}} onClose={() => {}} />
+      </>)
+    }
+    api.recurringPeople.mockResolvedValue(people)
+    api.createRecurring.mockResolvedValue(entry())
+    await render(<Harness />)
+    await choose(byLabel<HTMLSelectElement>('Kind of recurring entry')!, 'subscription')
+    await choose(byLabel<HTMLSelectElement>('Assigned to')!, 'u2')
+    act(() => { button('switch project').click() })
+    await settle()
+    expect(byLabel<HTMLSelectElement>('Assigned to')!.value).toBe('')
+    act(() => { button('Save recurring entry').click() })
+    await settle()
+    expect(api.createRecurring.mock.calls[0][0]).toMatchObject({ project_id: 'p2', assignee_id: null })
+  })
+})

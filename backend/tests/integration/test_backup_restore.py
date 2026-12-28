@@ -466,3 +466,47 @@ async def test_backup_keeps_money_lent_history_and_no_other_alerts(env, monkeypa
         assert (await s.execute(select(LendingReminder).where(LendingReminder.lending_id == new.id))).first() is None
     assert [(n.kind, n.subject_id, n.status, n.user_id, n.to_address) for n in got] == [(lr.KIND, new.id, "sent", None, None)]
     assert got[0].dedupe_key == lr.dedupe_key(new.id, DUE, "due", None, "email")
+
+
+async def test_backup_keeps_unconfirmed_sends_and_no_error_text(env, monkeypatch):
+    """Final review #3/#4: a reminder whose send was not confirmed is kept as sent (so it never goes twice
+    after a restore), and an old backup's error text, which could quote an address, is not copied."""
+    from sqlalchemy import select, update
+
+    from app.models.lending import Lending
+    from app.models.notification import Notification
+    from app.services import lending_reminders as lr
+    from app.services import mailer
+    from tests.integration.helpers import make_org
+    from tests.integration.test_lending_schedule import DUE, _auto_loan, at, run
+
+    async def deliver(*a, **k):
+        return None
+
+    monkeypatch.setattr(mailer, "deliver", deliver)
+    client, sys_sessions, _ = env
+    who = f"Ravi-{uuid.uuid4().hex[:6]}"
+    own, _, ln, _ = await _auto_loan(client, sys_sessions, person=who)
+    assert await run(at(DUE, 9, 30)) == 1
+    async with sys_sessions() as s:
+        await s.execute(update(Notification).where(Notification.subject_id == uuid.UUID(ln["id"])).values(status="sending"))
+        await s.commit()
+
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    assert [(r["stage"], r["status"]) for r in data["tables"]["notification"]] == [("due", "sent")]
+    loan = next(x for x in data["tables"]["lending"] if x["id"] == ln["id"])
+    data["tables"]["lending_reminder"].append({  # as an old backup held an automatic reminder
+        "id": str(uuid.uuid4()), "household_id": loan["household_id"], "lending_id": ln["id"], "channel": "email",
+        "how": "auto", "stage": "before", "overdue_number": None, "status": "failed",
+        "error": "550 ravi@example.com refused", "for_due_on": DUE.isoformat(), "created_at": "2026-12-17T04:00:00+00:00",
+    })
+
+    o2, _ = await make_org(client, currency=None)
+    r = await client.post(f"{API}/restore", headers=o2, files={"file": ("b.json", json.dumps(data).encode(), "application/json")})
+    assert r.status_code == 200, r.text
+    async with sys_sessions() as s:
+        new = (await s.execute(select(Lending).where(Lending.person == who, Lending.id != uuid.UUID(ln["id"])))).scalar_one()
+        got = list((await s.execute(select(Notification).where(Notification.household_id == new.household_id)
+                                    .order_by(Notification.stage))).scalars())
+    assert [(n.stage, n.status, n.last_error) for n in got] == [("before", "failed", None), ("due", "sent", None)]
+    assert got[1].dedupe_key == lr.dedupe_key(new.id, DUE, "due", None, "email")

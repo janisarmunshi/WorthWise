@@ -82,8 +82,8 @@ def _next_reminder_on(ln: Lending, owed: Decimal, today: date, sent: set[tuple[s
 
 async def _sent_stages(ctx: RequestContext, loans: list[Lending], today: date) -> dict[uuid.UUID, set[tuple[str, int | None]]]:
     """The automatic email stages done for each loan's current due date, as the queue holds them: sent,
-    not confirmed, or failed for good; one still waiting from an earlier day counts too (it will not go
-    out late). The row's UTC date stands in for the lender's local day, like the server date `today` does."""
+    not confirmed, failed for good, or cancelled (its key is taken, so it never goes again); one still
+    waiting from an earlier day counts too (it will not go out late). The row's UTC date stands in for the lender's local day, like the server date `today` does."""
     out: dict[uuid.UUID, set[tuple[str, int | None]]] = {ln.id: set() for ln in loans}
     due = {ln.id: ln.due_on for ln in loans if ln.reminder_mode == "auto" and ln.due_on is not None}
     if not due:
@@ -93,7 +93,6 @@ async def _sent_stages(ctx: RequestContext, loans: list[Lending], today: date) -
         Notification.status, Notification.send_at,
     ).where(
         Notification.kind == LENDING_KIND, Notification.subject_id.in_(list(due)), Notification.channel == EMAIL,
-        Notification.status != "cancelled",
     ))).all()
     for lid, stage, n, for_date, status_, send_at in rows:
         if due.get(lid) != for_date:

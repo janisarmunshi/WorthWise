@@ -1089,7 +1089,7 @@ def test_lending_history_copied_on_upgrade_and_back_on_downgrade(db_url):
                            "contact_email, reminder_mode) VALUES (:i, :h, :p, :a, 'Ravi', 'INR', '2026-01-01', '2026-12-20', "
                            "'ravi@example.com', 'auto')"),
                       {"i": lid, "h": hid, "p": seeded["project"], "a": codes["1110"]})
-            for how, stage, n, status, err in (("auto", "before", None, "sent", None), ("auto", "overdue", 1, "failed", "OSError"),
+            for how, stage, n, status, err in (("auto", "before", None, "sent", None), ("auto", "overdue", 1, "failed", "550 ravi@example.com refused"),
                                                ("manual", "due", None, "prepared", None)):
                 c.execute(text("INSERT INTO lending_reminder (id, household_id, lending_id, channel, how, stage, overdue_number, "
                                "status, error, for_due_on, created_at) VALUES (gen_random_uuid(), :h, :l, 'email', :how, :st, :n, "
@@ -1108,10 +1108,11 @@ def test_lending_history_copied_on_upgrade_and_back_on_downgrade(db_url):
             ("lending_reminder", lid, f"lending:{lid}:2026-12-20:before:0:email", "before", None, __import__("datetime").date(2026, 12, 20),
              "sent", 1, None, True, None, None),
             ("lending_reminder", lid, f"lending:{lid}:2026-12-20:overdue:1:email", "overdue", 1, __import__("datetime").date(2026, 12, 20),
-             "failed", 1, "OSError", False, None, None),
+             "failed", 1, None, False, None, None),  # old error text could quote the address: not copied
         ]
         assert dict(forced) == {"notification": True, "lending_reminder": True, "lending": True}
         assert kept == 3  # the old rows stay as they were
+        assert "ravi@example.com" not in str([tuple(r) for r in rows])
 
         with eng.begin() as c:  # the queue sends the "due" stage after the upgrade
             c.execute(text("ALTER TABLE notification NO FORCE ROW LEVEL SECURITY"))

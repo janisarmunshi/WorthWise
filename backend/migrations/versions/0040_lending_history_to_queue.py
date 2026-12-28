@@ -46,7 +46,8 @@ def upgrade() -> None:
                                   for_date, stage, stage_number, send_at, status, attempts, last_error, sent_at,
                                   created_at, updated_at)
         SELECT gen_random_uuid(), r.household_id, 'lending_reminder', r.lending_id, r.channel, NULL, NULL, {KEY},
-               r.for_due_on, r.stage, r.overdue_number, r.created_at, r.status, 1, r.error,
+               r.for_due_on, r.stage, r.overdue_number, r.created_at, r.status, 1, NULL,  -- old error text could quote an address: not copied
+              
                CASE WHEN r.status = 'sent' THEN r.created_at END, r.created_at, r.created_at
         FROM lending_reminder r
         WHERE r.how = 'auto' AND r.status IN ('sent', 'failed')

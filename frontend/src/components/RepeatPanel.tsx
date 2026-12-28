@@ -21,6 +21,12 @@ export function RepeatPanel({ form, onDone, onClose }: { form: FormState; onDone
   const [s, setS] = useState<Schedule>(() => defaultSchedule(form.description.trim(), form.date))
   const set = (patch: Partial<Schedule>) => setS((x) => ({ ...x, ...patch }))
   const [error, setError] = useState<string | null>(null)
+  // the people who can see a subscription depend on its project: a move to another project clears the choice
+  const [project, setProject] = useState(form.project_id)
+  if (project !== form.project_id) {
+    setProject(form.project_id)
+    if (s.assigneeId) set({ assigneeId: '' })
+  }
 
   const problem = scheduleProblem(s, form)
   const past = problem === null ? backfillCount(s.start, s.frequency, Number(s.interval), localToday()) : 0

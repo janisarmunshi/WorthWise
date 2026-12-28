@@ -679,3 +679,20 @@ async def test_stage_sent_before_upgrade_is_not_sent_again(env, mails):
         await s.commit()
     assert await run(at(DUE, 9, 30)) == 0
     assert mails == []
+
+
+async def test_a_cancelled_stage_is_not_shown_as_next(env, mails, monkeypatch):
+    """Final review #1: a stage whose reminder was cancelled is never sent again (its key is taken), so the
+    loan must not promise it as the next reminder."""
+    client, sys_sessions, _ = env
+    own, _, ln, _ = await _auto_loan(client, sys_sessions)
+    lid = uuid.UUID(ln["id"])
+    async with sys_sessions() as s:
+        hh = (await s.execute(select(Lending.household_id).where(Lending.id == lid))).scalar_one()
+        s.add(Notification(household_id=hh, kind=lr.KIND, subject_id=lid, channel="email",
+                           dedupe_key=lr.dedupe_key(lid, DUE, "due", None, "email"), for_date=DUE, stage="due",
+                           send_at=at(DUE, 9, 30), status="cancelled", attempts=0))
+        await s.commit()
+    assert await run(at(DUE, 18)) == 0  # really not sent again
+    monkeypatch.setattr(lendings_api, "_today", lambda: DUE)
+    assert await _next_on(client, own, ln["id"]) != DUE.isoformat()

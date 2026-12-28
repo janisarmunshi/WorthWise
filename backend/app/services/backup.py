@@ -45,6 +45,8 @@ TABLES = [
 # without who sent it or the address used
 LENDING_KIND = "lending_reminder"
 KEPT_STATUSES = ("sent", "failed")
+# a send that was never confirmed may have gone out: it is kept as sent, so it is never sent twice after a restore
+UNCONFIRMED = "sending"
 # holding_document and lending_document are left out: a backup file carries no files
 # so a restored entry has no receipt either: these columns are never taken from a (user-editable) file
 NO_FILES = {"transaction": ("attachment_url", "attachment_name", "attachment_type")}
@@ -94,8 +96,10 @@ async def dump(ctx: RequestContext) -> dict:
         elif name == "todo":
             rows = [r for r in rows if r["folder_id"] in ids.get("todo_folder", set())]
         elif name == "notification":
-            rows = [{**r, "user_id": None, "to_address": None} for r in rows
-                    if r["kind"] == LENDING_KIND and r["status"] in KEPT_STATUSES and r["subject_id"] in ids.get("lending", set())]
+            rows = [{**r, "user_id": None, "to_address": None,
+                     **({"status": "sent", "sent_at": r["sent_at"] or r["send_at"]} if r["status"] == UNCONFIRMED else {})}
+                    for r in rows if r["kind"] == LENDING_KIND and r["status"] in (*KEPT_STATUSES, UNCONFIRMED)
+                    and r["subject_id"] in ids.get("lending", set())]
         if "id" in t.c:
             ids[name] = {r["id"] for r in rows}
         if name == LINES:
@@ -270,7 +274,7 @@ def _history_from_old_rows(reminders: list[dict]) -> dict[str, dict]:
             "id": uuid.uuid4(), "household_id": r["household_id"], "kind": LENDING_KIND, "subject_id": r["lending_id"],
             "channel": r["channel"], "user_id": None, "to_address": None, "dedupe_key": key, "for_date": r["for_due_on"],
             "stage": r["stage"], "stage_number": r.get("overdue_number"), "send_at": at, "status": r["status"],
-            "attempts": 1, "last_error": r.get("error"), "sent_at": at if r["status"] == "sent" else None,
+            "attempts": 1, "last_error": None,  # old error text could quote an address "sent_at": at if r["status"] == "sent" else None,
             "created_at": at, "updated_at": at,
         }
     return out
