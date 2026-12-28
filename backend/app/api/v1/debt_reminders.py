@@ -227,13 +227,13 @@ async def _read(
         why=debt_accounts.why(debt, today),
         next_on=(
             debt_accounts.next_on(debt, today, levels, heads_up, d, sent)
-            if d.enabled and not stopped
+            if debt is not None and d.enabled and not stopped
             else None
         ),
-        ended=debt.due_on is not None and d.ended_for == debt.due_on,
+        ended=debt is not None and debt.due_on is not None and d.ended_for == debt.due_on,
         stopped=stopped,
-        owed=debt.owed,
-        currency=debt.currency,
+        owed=debt.owed if debt is not None else None,
+        currency=debt.currency if debt is not None else None,
         history=[
             HistoryItem(at=h.at, level=h.level, label=h.label, channel=h.channel, status=h.status)
             for h in history
@@ -262,10 +262,12 @@ async def put_setup(
     else:
         _may_change_loan(ctx, loan)
     d, saved = await _debtor(ctx, account, loan)
-    if (body.email, body.phone) != (d.email, d.phone):
-        # new contacts: WhatsApp needs agreeing again, and every stop link issued so far retires
-        d.whatsapp_consent_at = None
+    if (body.email or None) != (d.email or None):
+        # a new address retires every stop link issued so far (a stop stays tied to its address)
         d.link_version = (d.link_version or 0) + 1
+    if (body.phone or None) != (d.phone or None):
+        # a new number needs the person's WhatsApp agreement again
+        d.whatsapp_consent_at = None
     if body.enabled and not d.enabled:
         d.set_up_by = ctx.user.id
     d.name, d.email, d.phone, d.enabled = body.name, body.email, body.phone, body.enabled
@@ -274,12 +276,17 @@ async def put_setup(
     if not body.hold:
         d.hold_level = None
     elif d.hold_level is None:
-        # held at the level it is at now (0 while nothing is late)
+        # held at the climbed level it is at now (0 while nothing is late); a raise stays on top
         levels, _, _ = await wording.load_settings(ctx.db, ctx.household_id)
         debt = await debt_accounts.account_debt(ctx.db, ctx.household_id, account, d, _today())
-        d.hold_level = (
-            debt_accounts.current_level(debt, _today(), levels, None, d.raised_level) or 0
-        )
+        d.hold_level = debt_accounts.current_level(debt, _today(), levels, None, None) or 0
+    if d.enabled and loan is None:
+        today = _today()
+        if await debt_accounts.account_debt(ctx.db, ctx.household_id, account, d, today) is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="reminders need an account kept in one currency",
+            )
     if not saved:
         ctx.db.add(d)
     await ctx.db.flush()

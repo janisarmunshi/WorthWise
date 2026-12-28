@@ -9,7 +9,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.api.v1 import debt_reminders as api
-from tests.integration.helpers import API, accounts_by_code, auth, book, make_org, signed
+from tests.integration.helpers import API, accounts_by_code, add_rate, auth, book, make_org, signed
 
 
 def _url(account_id: str) -> str:
@@ -194,7 +194,7 @@ async def _debtor(sysdb, acc: str) -> dict:
         return dict(row)
 
 
-async def test_new_email_resets_whatsapp_and_link(env, monkeypatch):
+async def test_new_email_raises_link_new_phone_resets_whatsapp(env, monkeypatch):
     client, sysdb, _ = env
     own, _org = await make_org(client)
     b = await book(client, own)
@@ -219,11 +219,20 @@ async def test_new_email_resets_whatsapp_and_link(env, monkeypatch):
     assert r.json()["whatsapp_agreed"] is True
     assert (await _debtor(sysdb, acc))["link_version"] == before["link_version"]
 
+    # a new email only: stop links issued so far retire; the WhatsApp agreement stays
     r = await client.put(
         _url(acc), headers=own, json=_setup(phone="+233241234567", email="kofi2@example.com")
     )
     assert r.status_code == 200, r.text
-    assert r.json()["whatsapp_agreed"] is False and r.json()["email"] == "kofi2@example.com"
+    assert r.json()["whatsapp_agreed"] is True and r.json()["email"] == "kofi2@example.com"
+    assert (await _debtor(sysdb, acc))["link_version"] == before["link_version"] + 1
+
+    # a new phone only: the agreement is asked again; stop links stay
+    r = await client.put(
+        _url(acc), headers=own, json=_setup(phone="+233241234568", email="kofi2@example.com")
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["whatsapp_agreed"] is False
     assert (await _debtor(sysdb, acc))["link_version"] == before["link_version"] + 1
 
     bad = await client.put(_url(acc), headers=own, json=_setup(phone="0241234567"))
@@ -424,3 +433,88 @@ async def test_loan_account_uses_the_loan(env, monkeypatch):
     assert r.status_code == 200, r.text
     assert (await client.get(_url(acc), headers=mem)).status_code == 200
     assert (await client.put(_url(acc), headers=mem, json=_setup())).status_code == 403
+
+
+async def test_hold_freezes_the_climbed_level_not_the_raise(env, monkeypatch):
+    client, sysdb, _ = env
+    own, _org = await make_org(client)
+    b = await book(client, own)
+    acc = await _rent(client, own, b)
+    _today(monkeypatch, date(2026, 11, 16))  # 10 days late: climbed level 1
+    r = await client.put(_url(acc), headers=own, json=_setup(raised_level=3, hold=True))
+    assert r.status_code == 200, r.text
+    assert r.json()["level"] == 3
+    assert (await _debtor(sysdb, acc))["hold_level"] == 1
+
+    _today(monkeypatch, date(2026, 12, 16))  # 40 days late
+    r = await client.put(_url(acc), headers=own, json=_setup(raised_level=None, hold=True))
+    assert r.status_code == 200, r.text
+    assert r.json()["level"] == 1
+
+
+async def test_mixed_currencies_cannot_be_reminded(env, monkeypatch):
+    client, _, _ = env
+    own, _org = await make_org(client)
+    b = await book(client, own)
+    acc = await _rent(client, own, b, primary=None)
+    await add_rate(client, own, "EUR", "USD", "1.1", "2026-11-15")
+    r = await client.post(
+        f"{API}/transactions",
+        headers=own,
+        json={
+            "project_id": b["project"],
+            "date": "2026-11-15",
+            "currency": "EUR",
+            "status": "posted",
+            "lines": [
+                {"account_id": acc, "direction": "debit", "amount": "40"},
+                {"account_id": b["income"], "direction": "credit", "amount": "40"},
+            ],
+        },
+    )
+    assert r.status_code == 201, r.text
+    _today(monkeypatch, date(2026, 12, 3))
+
+    got = (await client.get(_url(acc), headers=own)).json()
+    assert got["owed"] is None and got["level"] is None
+    assert got["why"] == "entries in more than one currency" and got["next_on"] is None
+
+    r = await client.put(_url(acc), headers=own, json=_setup())
+    assert r.status_code == 422
+    assert "reminders need an account kept in one currency" in r.text
+    # saving the rest while switched off is fine
+    r = await client.put(_url(acc), headers=own, json=_setup(enabled=False, term_days=3))
+    assert r.status_code == 200, r.text
+    assert r.json()["term_days"] == 3 and r.json()["owed"] is None
+
+
+async def test_one_foreign_currency_is_used(env, monkeypatch):
+    client, _, _ = env
+    own, _org = await make_org(client)
+    b = await book(client, own)
+    codes = await accounts_by_code(client, own)
+    r = await client.post(
+        f"{API}/accounts",
+        headers=own,
+        json={"name": "Customer: Ana", "parent_account_id": codes["1300"]["id"]},
+    )
+    acc = r.json()["id"]
+    await add_rate(client, own, "EUR", "USD", "1.1", "2026-11-15")
+    r = await client.post(
+        f"{API}/transactions",
+        headers=own,
+        json={
+            "project_id": b["project"],
+            "date": "2026-11-15",
+            "currency": "EUR",
+            "status": "posted",
+            "lines": [
+                {"account_id": acc, "direction": "debit", "amount": "40"},
+                {"account_id": b["income"], "direction": "credit", "amount": "40"},
+            ],
+        },
+    )
+    assert r.status_code == 201, r.text
+    _today(monkeypatch, date(2026, 12, 3))
+    got = (await client.get(_url(acc), headers=own)).json()
+    assert got["currency"] == "EUR" and Decimal(got["owed"]) == 40

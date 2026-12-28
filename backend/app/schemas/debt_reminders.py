@@ -125,6 +125,6 @@ class DebtorRead(BaseModel):
     next_on: date | None
     ended: bool
     stopped: bool
-    owed: Decimal
-    currency: str
+    owed: Decimal | None  # None: entries in more than one currency
+    currency: str | None
     history: list[HistoryItem]

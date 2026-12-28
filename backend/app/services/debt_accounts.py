@@ -43,6 +43,7 @@ MAX_HISTORY = 50
 # rows that went (or are going, or tried to); queued and cancelled ones never went
 WENT = ("sent", "sending", "failed")
 ZERO = Decimal(0)
+MIXED = "entries in more than one currency"
 
 
 async def is_receivable(session: AsyncSession, account: Account) -> bool:
@@ -84,7 +85,12 @@ async def _currency(session: AsyncSession, household_id: uuid.UUID, account: Acc
 
 async def account_debt(
     session: AsyncSession, household_id: uuid.UUID, account: Account, debtor: Debtor, today: date
-) -> Debt:
+) -> Debt | None:
+    """What the account is owed; None when its counted entries are in more than one currency.
+
+    Nothing is converted: such an account cannot be reminded (the sender skips it, and the setup
+    cannot be switched on) until it is kept in one currency.
+    """
     loan = await loan_for(session, account.id)
     if loan is not None:
         owed = (await owed_for(session, [loan.id]))[loan.id]
@@ -101,6 +107,7 @@ async def account_debt(
                 Transaction.id,
                 Transaction.date,
                 Transaction.is_opening,
+                Transaction.currency,
             )
             .join(Transaction, Transaction.id == TransactionLine.transaction_id)
             .where(
@@ -124,10 +131,12 @@ async def account_debt(
     sign_debit = 1 if account.normal_balance is NormalBalance.debit else -1
     # net per entry, so an entry with lines on both sides of the account counts once
     by_entry: dict[uuid.UUID, tuple[date, Decimal]] = {}
-    for line_id, direction, primary, _, txn_id, on, is_opening in rows:
+    currencies = {account.currency} if account.currency else set()
+    for line_id, direction, primary, _, txn_id, on, is_opening, currency in rows:
         day = opening_on if is_opening else on
         if day > today:
             continue
+        currencies.add(currency)
         amount = Decimal(primary) + hidden.get(line_id, ZERO)
         signed = amount if direction is EntryDirection.debit else -amount
         prev = by_entry.get(txn_id, (day, ZERO))
@@ -135,8 +144,14 @@ async def account_debt(
 
     charges = [Charge(day, net) for day, net in by_entry.values() if net > 0]
     paid = sum((-net for _, net in by_entry.values() if net < 0), ZERO)
+    if len(currencies) > 1:
+        return None
     owed, due = oldest_unpaid(charges, paid, debtor.term_days)
-    return Debt(owed=owed, due_on=due, currency=await _currency(session, household_id, account))
+    if currencies:
+        currency = next(iter(currencies))
+    else:
+        currency = await _currency(session, household_id, account)
+    return Debt(owed=owed, due_on=due, currency=currency)
 
 
 @dataclass(frozen=True)
@@ -216,14 +231,14 @@ async def sent_and_history(
 
 
 def current_level(
-    debt: Debt,
+    debt: Debt | None,
     today: date,
     levels: tuple[Level, ...],
     hold_level: int | None,
     raised_level: int | None,
 ) -> int | None:
     """The level the schedule uses today: None when nothing is owed, 0 while nothing is late."""
-    if debt.owed <= 0 or debt.due_on is None:
+    if debt is None or debt.owed <= 0 or debt.due_on is None:
         return None
     days_late = (today - debt.due_on).days
     if days_late <= 0:
@@ -236,7 +251,9 @@ def current_level(
     return effective if effective is not None else 0
 
 
-def why(debt: Debt, today: date) -> str:
+def why(debt: Debt | None, today: date) -> str:
+    if debt is None:
+        return MIXED
     if debt.owed <= 0:
         return "nothing owed"
     if debt.due_on is None:
