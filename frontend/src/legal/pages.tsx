@@ -16,7 +16,7 @@ export interface LegalPage {
   Page: ComponentType
 }
 
-const UPDATED = '2026-12-27'
+const UPDATED = '2026-12-28'
 const mail = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
 
 function Legal({ heading, children }: { heading: string; children: ReactNode }) {
