@@ -4,7 +4,7 @@ import { wwApi, type NotificationSettingsUpdate } from '@/lib/api'
 import { errorText } from '@/lib/errors'
 import { useSession } from '@/lib/store'
 
-/** To-do alerts the day before a to-do's date, by email and (once agreed) WhatsApp. Your own settings,
+/** To-do and subscription alerts the day before, by email and (once agreed) WhatsApp. Your own settings,
  * the same in every organization. WhatsApp controls appear only while CountPanda can send WhatsApp. */
 export function NotificationSettings() {
   const viewing = useSession((s) => s.viewingAs)
@@ -27,6 +27,7 @@ export function NotificationSettings() {
   const s = q.data
   const input = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white'
   return (
+    <>
     <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="To-do alerts">
       <h2 className="font-semibold">To-do alerts</h2>
       <p className="text-xs text-slate-500">The day before a to-do&apos;s date, its creator and the person it&apos;s for are told.</p>
@@ -60,5 +61,22 @@ export function NotificationSettings() {
       {save.isError && <p className="text-xs text-rose-700" role="alert">{errorText(save.error, 'Could not save. Try again.')}</p>}
       {save.isSuccess && <span className="text-xs text-emerald-700">Saved</span>}
     </section>
+    <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Subscription alerts">
+      <h2 className="font-semibold">Subscription alerts</h2>
+      <p className="text-xs text-slate-500">The day before a subscription is charged, the person who added it and the person it&apos;s assigned to are told.</p>
+      <label className="text-sm flex items-center gap-2">
+        <input type="checkbox" aria-label="Email me about subscriptions" checked={s.subscription_alert_email}
+          onChange={(e) => save.mutate({ subscription_alert_email: e.target.checked })} />
+        Email me
+      </label>
+      {s.whatsapp_available && (
+        <label className="text-sm flex items-center gap-2">
+          <input type="checkbox" aria-label="WhatsApp me about subscriptions" checked={s.subscription_alert_whatsapp && s.whatsapp_opt_in}
+            disabled={!s.whatsapp_opt_in} onChange={(e) => save.mutate({ subscription_alert_whatsapp: e.target.checked })} />
+          WhatsApp me
+        </label>
+      )}
+    </section>
+    </>
   )
 }

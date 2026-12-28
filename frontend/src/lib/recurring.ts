@@ -15,6 +15,8 @@ export interface Schedule {
   count: string
   mode: 'post' | 'draft'
   kind: RecurringKind
+  /** a subscription's "Assigned to" (user id), '' for nobody */
+  assigneeId: string
 }
 
 export const FREQUENCIES: { value: Frequency; one: string; many: string }[] = [
@@ -32,7 +34,7 @@ export function scheduleSummary(frequency: Frequency, interval: number): string 
 }
 
 export const defaultSchedule = (name: string, start: string): Schedule => ({
-  name, frequency: 'monthly', interval: '1', start, endKind: 'never', endDate: '', count: '', mode: 'post', kind: 'general',
+  name, frequency: 'monthly', interval: '1', start, endKind: 'never', endDate: '', count: '', mode: 'post', kind: 'general', assigneeId: '',
 })
 
 /** Why the schedule cannot be saved yet, in the order the panel is filled; null when it can. */
@@ -71,6 +73,7 @@ export function recurringBody(s: Schedule, f: FormState): RecurringPayload {
     lines: s.mode === 'draft' ? lines.map((l) => ({ ...l, amount: l.amount && toUnits(l.amount) > 0n ? l.amount : null })) : lines,
     mode: s.mode,
     kind: s.kind,
+    assignee_id: s.kind === 'subscription' && s.assigneeId ? s.assigneeId : null,
     frequency: s.frequency,
     interval: Number(s.interval),
     start_date: s.start,

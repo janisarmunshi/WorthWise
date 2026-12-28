@@ -42,6 +42,11 @@ export function Subscriptions() {
                 <div>
                   <p className="font-medium">{e.name} {!e.active && <span className="text-xs text-slate-500">(paused)</span>}</p>
                   <p className="text-xs text-slate-500">{scheduleSummary(e.frequency, e.interval)} · next charge {e.next_due ?? 'none'}</p>
+                  {e.assignee_id && (
+                    <p className="text-xs text-slate-500">
+                      Assigned to {e.assignee_name ?? 'someone'}{e.assignee_has_access ? '' : ' (no access)'}
+                    </p>
+                  )}
                 </div>
                 <span className="font-mono">{amount === null ? 'amount varies' : formatMoney(unitsText(amount), e.currency)}</span>
               </li>

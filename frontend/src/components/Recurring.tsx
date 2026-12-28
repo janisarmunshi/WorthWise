@@ -11,6 +11,7 @@ import { BillsCalendar } from '@/components/BillsCalendar'
 import { accountLabel } from '@/lib/accounts'
 import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
 import { InfoButton } from '@/components/InfoButton'
+import { AssigneeSelect } from '@/components/AssigneeSelect'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const link = 'text-xs text-emerald-700 hover:text-emerald-900 disabled:opacity-40'
@@ -182,6 +183,7 @@ function EditPanel({ e, accountName, busy, onSave }: {
   const [count, setCount] = useState(e.max_count ? String(e.max_count) : '')
   const [mode, setMode] = useState(e.mode)
   const [amounts, setAmounts] = useState(e.lines.map((l) => l.amount ?? ''))
+  const [assignee, setAssignee] = useState(e.assignee_id ?? '')
 
   const filled = amounts.every((a) => toUnits(a) > 0n)
   const dr = e.lines.reduce((s, l, i) => s + (l.direction === 'debit' ? toUnits(amounts[i]) : 0n), 0n)
@@ -203,6 +205,8 @@ function EditPanel({ e, accountName, busy, onSave }: {
     body.lines = e.lines.map((l, i) => ({
       ...l, amount: amounts[i].trim() && toUnits(amounts[i]) > 0n ? normalizeAmount(amounts[i]) ?? amounts[i].trim() : null,
     }))
+    // sent only when changed: an assignee who lost access stays until someone picks another
+    if (e.kind === 'subscription' && assignee !== (e.assignee_id ?? '')) body.assignee_id = assignee || null
     onSave(body)
   }
 
@@ -235,6 +239,13 @@ function EditPanel({ e, accountName, busy, onSave }: {
         {endKind === 'on' && <input aria-label="End date" type="date" value={endDate} onChange={(x) => setEndDate(x.target.value)} className={field} />}
         {endKind === 'after' && <input aria-label="Number of entries" inputMode="numeric" value={count} onChange={(x) => setCount(x.target.value)} className={`${field} w-20 text-right`} />}
       </div>
+      {e.kind === 'subscription' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-28 text-xs text-slate-600">Assigned to</span>
+          <AssigneeSelect projectId={e.project_id} value={assignee} onChange={setAssignee}
+            stored={{ name: e.assignee_name, hasAccess: e.assignee_has_access }} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-28 text-xs text-slate-600">Each time</span>
         <label className="flex items-center gap-1.5"><input type="radio" name={`mode-${e.id}`} checked={mode === 'post'} onChange={() => setMode('post')} />Post automatically</label>

@@ -56,6 +56,8 @@ export interface NotificationSettings {
   whatsapp_opt_in: boolean
   todo_alert_email: boolean
   todo_alert_whatsapp: boolean
+  subscription_alert_email: boolean
+  subscription_alert_whatsapp: boolean
   /** WhatsApp sending is switched on for CountPanda */
   whatsapp_available: boolean
 }
@@ -357,8 +359,10 @@ export interface RecurringPayload {
   start_date: string
   end_date?: string | null
   max_count?: number | null
+  /** a subscription's "Assigned to"; left out: unchanged, null: nobody */
+  assignee_id?: string | null
 }
-export interface RecurringEntry extends Omit<RecurringPayload, 'end_date' | 'max_count'> {
+export interface RecurringEntry extends Omit<RecurringPayload, 'end_date' | 'max_count' | 'assignee_id'> {
   id: string
   end_date: string | null
   max_count: number | null
@@ -371,6 +375,10 @@ export interface RecurringEntry extends Omit<RecurringPayload, 'end_date' | 'max
   last_error: string | null
   upcoming: string[]
   status: 'active' | 'paused' | 'finished' | 'attention'
+  assignee_id: string | null
+  assignee_name: string | null
+  /** false once the assignee can no longer see the subscription */
+  assignee_has_access: boolean
 }
 export type RecurringUpdate = Partial<RecurringPayload> & { active?: boolean }
 export interface RunResult {
@@ -1439,6 +1447,8 @@ export const wwApi = {
   reopenReconciliation: (id: string) => api.post<Reconciliation>(`/reconciliations/${id}/reopen`).then((r) => r.data),
   cancelReconciliation: (id: string) => api.delete(`/reconciliations/${id}`).then(() => undefined),
   listRecurring: () => api.get<RecurringEntry[]>('/recurring').then((r) => r.data),
+  recurringPeople: (projectId: string) =>
+    api.get<{ user_id: string; name: string }[]>('/recurring/people', { params: { project_id: projectId } }).then((r) => r.data),
   createRecurring: (body: RecurringPayload) => api.post<RecurringEntry>('/recurring', body).then((r) => r.data),
   updateRecurring: (id: string, body: RecurringUpdate) => api.patch<RecurringEntry>(`/recurring/${id}`, body).then((r) => r.data),
   deleteRecurring: (id: string) => api.delete(`/recurring/${id}`).then(() => undefined),

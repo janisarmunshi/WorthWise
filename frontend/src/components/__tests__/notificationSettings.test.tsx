@@ -16,7 +16,7 @@ const { NotificationSettings } = await import('@/components/NotificationSettings
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const base: Settings = { whatsapp_number: null, whatsapp_opt_in: false, todo_alert_email: true, todo_alert_whatsapp: true, whatsapp_available: false }
+const base: Settings = { whatsapp_number: null, whatsapp_opt_in: false, todo_alert_email: true, todo_alert_whatsapp: true, subscription_alert_email: true, subscription_alert_whatsapp: true, whatsapp_available: false }
 const me = (phone: string | null = null): Me => ({ id: 'u1', email: 'a@example.test', display_name: 'A', default_household_id: null, phone })
 
 let root: Root
@@ -88,5 +88,26 @@ describe('to-do alerts on Profile', () => {
     type(byLabel<HTMLInputElement>('WhatsApp number')!, '12345')
     await click(button('Save number'))
     expect(host.textContent).toContain('enter the mobile number with its country code')
+  })
+
+  it('saves the subscription email switch', async () => {
+    api.me.mockResolvedValue(me())
+    api.myNotifications.mockResolvedValue(base)
+    api.setMyNotifications.mockResolvedValue({ ...base, subscription_alert_email: false })
+    await render()
+    expect(host.textContent).toContain('Subscription alerts')
+    await click(byLabel<HTMLInputElement>('Email me about subscriptions')!)
+    expect(api.setMyNotifications).toHaveBeenCalledWith({ subscription_alert_email: false })
+  })
+
+  it('offers WhatsApp for subscriptions once agreed', async () => {
+    api.me.mockResolvedValue(me())
+    api.myNotifications.mockResolvedValue({ ...base, whatsapp_available: true, whatsapp_number: '+919811111111', whatsapp_opt_in: true })
+    api.setMyNotifications.mockResolvedValue({ ...base, whatsapp_available: true, whatsapp_number: '+919811111111', whatsapp_opt_in: true, subscription_alert_whatsapp: false })
+    await render()
+    const wa = byLabel<HTMLInputElement>('WhatsApp me about subscriptions')!
+    expect(wa.disabled).toBe(false)
+    await click(wa)
+    expect(api.setMyNotifications).toHaveBeenCalledWith({ subscription_alert_whatsapp: false })
   })
 })

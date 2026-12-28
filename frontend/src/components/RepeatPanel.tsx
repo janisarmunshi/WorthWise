@@ -6,6 +6,7 @@ import { localToday } from '@/lib/dates'
 import { errorText } from '@/components/TransactionForm'
 import type { FormState } from '@/lib/txnForm'
 import { KINDS } from '@/lib/bills'
+import { AssigneeSelect } from '@/components/AssigneeSelect'
 import {
   FREQUENCIES, backfillCount, defaultSchedule, recurringBody, scheduleProblem,
   type EndKind, type Frequency, type Schedule,
@@ -57,10 +58,19 @@ export function RepeatPanel({ form, onDone, onClose }: { form: FormState; onDone
       </label>
       <label className="flex flex-wrap items-center gap-2">
         <span className="w-24 text-xs text-slate-600">This is a</span>
-        <select aria-label="Kind of recurring entry" value={s.kind} onChange={(e) => set({ kind: e.target.value as Schedule['kind'] })} className={field}>
+        <select aria-label="Kind of recurring entry" value={s.kind}
+          onChange={(e) => { const kind = e.target.value as Schedule['kind']; set({ kind, ...(kind === 'subscription' ? {} : { assigneeId: '' }) }) }}
+          className={field}>
           {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
         </select>
       </label>
+      {s.kind === 'subscription' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-24 text-xs text-slate-600">Assigned to</span>
+          <AssigneeSelect projectId={form.project_id} value={s.assigneeId} onChange={(assigneeId) => set({ assigneeId })} />
+          <span className="text-xs text-slate-500">You and this person are told the day before each charge.</span>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-24 text-xs text-slate-600">Repeat every</span>
         <input aria-label="Repeat every" inputMode="numeric" value={s.interval} onChange={(e) => set({ interval: e.target.value })} className={`${field} w-16 text-right`} />
