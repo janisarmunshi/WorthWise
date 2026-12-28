@@ -12,6 +12,7 @@ const api = {
   listAccounts: vi.fn<() => Promise<Account[]>>(),
   listLendings: vi.fn<() => Promise<Lending[]>>(),
   getLending: vi.fn<(id: string) => Promise<LendingDetail>>(),
+  addLendingEntry: vi.fn<(id: string, b: object) => Promise<LendingDetail>>(),
   listProjects: vi.fn<() => Promise<Project[]>>(),
 }
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), wwApi: api }))
@@ -188,5 +189,43 @@ describe('MoneyLent', () => {
     expect(byLabel('Mobile')).toBeDefined()
     expect(button('Remind on WhatsApp')).toBeDefined()
     expect(button('Remind by email')).toBeDefined()
+  })
+
+  it('after a repayment the panel shows the new owed figure', async () => {
+    const detail = { ...loan, entries: [], documents: [], reminders: [] } as LendingDetail
+    api.listLendings.mockResolvedValue([loan])
+    api.getLending.mockResolvedValue(detail)
+    api.listProjects.mockResolvedValue([])
+    api.listAccounts.mockResolvedValue([account({ id: 'bank', code: '1110', name: 'Bank', parent_account_id: null })])
+    api.accountReminders.mockResolvedValue(setup({ account_id: 'loanacc', is_loan: true, name: 'Ravi', owed: '25000.00', currency: 'INR' }))
+    api.addLendingEntry.mockResolvedValue(detail)
+    await render(<MoneyLent />, ['transaction.create'])
+    await click([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Ravi'))!)
+    expect(byLabel('Reminders to Ravi')!.textContent).toContain('25,000.00')
+    api.accountReminders.mockResolvedValue(setup({ account_id: 'loanacc', is_loan: true, name: 'Ravi', owed: '24000.00', currency: 'INR' }))
+    type(byLabel<HTMLInputElement>('Amount')!, '1000')
+    type(byLabel<HTMLSelectElement>('Money went into')!, 'bank')
+    await click(button('Record'))
+    expect(api.addLendingEntry).toHaveBeenCalled()
+    expect(byLabel('Reminders to Ravi')!.textContent).toContain('24,000.00')
+  })
+
+  it('switching reminders on hides the manual choice before the loan is read again', async () => {
+    api.listLendings.mockResolvedValue([loan])
+    api.getLending.mockResolvedValueOnce({ ...loan, entries: [], documents: [], reminders: [] })
+    // the loan's refetch never lands in this test
+    api.getLending.mockReturnValue(new Promise(() => {}))
+    api.listProjects.mockResolvedValue([])
+    api.listAccounts.mockResolvedValue([])
+    const off = setup({ account_id: 'loanacc', is_loan: true, name: 'Ravi', email: 'ravi@example.com' })
+    api.accountReminders.mockResolvedValue(off)
+    api.saveAccountReminders.mockResolvedValue({ ...off, enabled: true })
+    await render(<MoneyLent />, ['transaction.create'])
+    await click([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Ravi'))!)
+    expect(host.textContent).toContain('Reminders you send yourself')
+    await click(byLabel<HTMLInputElement>('Send reminders automatically')!)
+    api.accountReminders.mockResolvedValue({ ...off, enabled: true })
+    await click(button('Save reminders'))
+    expect(host.textContent).not.toContain('Reminders you send yourself')
   })
 })

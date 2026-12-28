@@ -42,7 +42,7 @@ export function MoneyLent() {
   const [error, setError] = useState<string | null>(null)
   const [f, setF] = useState({ person: '', projectId: '', currency: '', lentOn: localToday(), amount: '', payAccountId: '', dueOn: '', rate: '', notes: '', phone: '', email: '', mode: 'manual' as ManualMode })
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
-  const refresh = () => { for (const key of ['lendings', 'lending', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
+  const refresh = () => { for (const key of ['lendings', 'lending', 'debtor', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
   const fail = (e: unknown) => setError(errorText(e, 'That did not work.'))
   const pay = (accounts.data ?? []).filter((a) => a.is_active && !a.is_heading && (a.type === 'asset' || a.type === 'liability'))
   const amount = normalizeAmount(f.amount)
@@ -140,6 +140,10 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: () => { setPrincipal(''); setInterest(''); onChanged() }, onError })
   const docs = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged, onError })
   const save = useMutation({ mutationFn: (body: Parameters<typeof wwApi.updateLending>[1]) => wwApi.updateLending(id, body), onSuccess: onChanged, onError })
+  // the panel's own reading of the setup (the same cache): its switch hides the manual choice at once,
+  // without waiting for the loan to be read again
+  const accountId = detail.data?.account_id
+  const setup = useQuery({ queryKey: k('debtor', accountId), queryFn: () => wwApi.accountReminders(accountId!), enabled: !!accountId })
   const d = detail.data
   if (!d) return <p className="text-sm text-slate-500 mt-2">Loading…</p>
   const p = normalizeAmount(principal) ?? '0'
@@ -164,8 +168,9 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
       </div>}
       {canRecord && kind === 'write_off' && <p className="text-xs text-slate-500">Writing off moves what will not be repaid to an expense, so your books stop counting it as owed.</p>}
       {(d.interest_rate || d.notes) && <p className="text-xs text-slate-500">{d.interest_rate && <>Agreed interest {Number(d.interest_rate)}% a year. </>}{d.notes}</p>}
-      {/* reading 'auto' means CountPanda sends them (the panel's switch); the remind buttons then show anyway */}
-      {d.reminder_mode !== 'auto' && (canRecord
+      {/* while CountPanda sends them (the panel's switch) the remind buttons show anyway, and writing
+          manual/off would switch the setup off */}
+      {d.reminder_mode !== 'auto' && !setup.data?.enabled && (canRecord
         ? <MethodChoice name={`method-${id}`} value={d.reminder_mode} disabled={save.isPending} onChange={(mode) => save.mutate({ reminder_mode: mode })} />
         : <p className="text-xs text-slate-600">Reminders: {METHOD_LABEL[d.reminder_mode]}</p>)}
       <DebtorPanel accountId={d.account_id} whatsappAvailable={d.whatsapp_available} readOnly={!canRecord} showHistory={false} onSaved={onChanged} />
