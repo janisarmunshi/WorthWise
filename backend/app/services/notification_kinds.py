@@ -5,6 +5,7 @@ The rank decides who goes first when more is due than one round sends: money len
 from app.services import lending_reminders, subscription_alerts, todo_alerts
 from app.services.notifications import Kind, register
 
-register(Kind(lending_reminders.KIND, lending_reminders.produce, lending_reminders.prepare, rank=1))
+register(Kind(lending_reminders.KIND, lending_reminders.produce, lending_reminders.prepare, rank=1,
+              purge=lending_reminders.purge_old_records))
 register(Kind(subscription_alerts.KIND, subscription_alerts.produce, subscription_alerts.prepare, rank=2))
 register(Kind(todo_alerts.KIND, todo_alerts.produce, todo_alerts.prepare, rank=3))

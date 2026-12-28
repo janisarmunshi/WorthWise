@@ -66,6 +66,8 @@ class Kind:
     produce: Callable[[datetime], Awaitable[int]]
     prepare: Callable[[AsyncSession, Notification, datetime], Awaitable[Outgoing | None]]
     rank: int = UNRANKED  # lower goes first when more is due than one round sends
+    # removes the kind's own records older than RETENTION_DAYS kept outside the queue, if any
+    purge: Callable[[datetime], Awaitable[int]] | None = None
 
 
 KINDS: dict[str, Kind] = {}
@@ -313,4 +315,11 @@ async def run_notifications(now: datetime | None = None) -> int:
         await purge_old(now)
     except Exception:  # noqa: BLE001
         log.exception("old notifications could not be removed")
+    for kind in list(KINDS.values()):
+        if kind.purge is None:
+            continue
+        try:
+            await kind.purge(now)
+        except Exception:  # noqa: BLE001 - one kind must not stop the others
+            log.exception("old %s records could not be removed", kind.name)
     return sent

@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 
 from app.core import db as core_db
 from app.core.config import settings
@@ -432,3 +432,28 @@ async def prepare(session, row, now: datetime):
         return None
     msg = render(person, owed, ln.currency, ln.due_on, today, name, ln.interest_rate, footer=auto_footer(ln, name))
     return Outgoing(EMAIL, ln.contact_email, msg.subject, msg.text, reply_to=lender.email, from_name=f"{name} via CountPanda")
+
+
+async def purge_old_records(now: datetime) -> int:
+    """Automatic reminder records the old sender left in lending_reminder (copied into the queue by
+    the upgrade) go after RETENTION_DAYS, like the queue's own; a lender's manual records stay."""
+    from app.services.notifications import RETENTION_DAYS, _scoped
+
+    cutoff = now - timedelta(days=RETENTION_DAYS)
+    old = (LendingReminder.how == "auto", LendingReminder.created_at < cutoff)
+    async with core_db.system_session() as s:
+        households = (await s.execute(
+            select(LendingReminder.household_id, Household.owner_user_id)
+            .join(Household, Household.id == LendingReminder.household_id).where(*old).distinct()
+        )).all()
+    gone = 0
+    for household_id, owner_id in households:
+        session = await _scoped(household_id, owner_id)
+        try:
+            result = await session.execute(
+                delete(LendingReminder).where(LendingReminder.household_id == household_id, *old))
+            gone += result.rowcount or 0
+            await session.commit()
+        finally:
+            await session.close()
+    return gone

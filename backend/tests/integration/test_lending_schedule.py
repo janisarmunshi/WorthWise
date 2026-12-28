@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.api.v1 import lendings as lendings_api
-from app.models.lending import Lending
+from app.models.lending import Lending, LendingReminder
 from app.models.notification import Notification
 from app.models.user import AppUser
 from app.services import lending_reminders as lr
@@ -696,3 +696,29 @@ async def test_a_cancelled_stage_is_not_shown_as_next(env, mails, monkeypatch):
     assert await run(at(DUE, 18)) == 0  # really not sent again
     monkeypatch.setattr(lendings_api, "_today", lambda: DUE)
     assert await _next_on(client, own, ln["id"]) != DUE.isoformat()
+
+
+async def test_old_automatic_reminder_records_go_after_13_months(env, mails):
+    """The privacy notice keeps automatic money-lent reminder records 13 months: the copies left in the old
+    table by the upgrade go then too. A lender's own manual records stay."""
+    from sqlalchemy import update
+
+    client, sys_sessions, _ = env
+    _, _, ln, _ = await _auto_loan(client, sys_sessions)
+    lid = uuid.UUID(ln["id"])
+    now = at(DUE, 9, 30)
+    async with sys_sessions() as s:
+        hh = (await s.execute(select(Lending.household_id).where(Lending.id == lid))).scalar_one()
+        for how, stage, days in (("auto", "before", 400), ("auto", "due", 300), ("manual", "overdue", 400)):
+            s.add(LendingReminder(household_id=hh, lending_id=lid, channel="email", how=how, stage=stage,
+                                  overdue_number=1 if stage == "overdue" else None, status="sent", for_due_on=DUE))
+        await s.flush()
+        for stage, days in (("before", 400), ("due", 300), ("overdue", 400)):
+            await s.execute(update(LendingReminder).where(LendingReminder.lending_id == lid, LendingReminder.stage == stage)
+                            .values(created_at=now - timedelta(days=days)))
+        await s.commit()
+    await run(now)
+    async with sys_sessions() as s:
+        left = (await s.execute(select(LendingReminder.how, LendingReminder.stage)
+                                .where(LendingReminder.lending_id == lid).order_by(LendingReminder.stage))).all()
+    assert [tuple(r) for r in left] == [("auto", "due"), ("manual", "overdue")]
