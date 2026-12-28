@@ -19,7 +19,9 @@ def debt(due, owed="100"):
     return Debt(owed=D(owed), due_on=due, currency="INR")
 
 
-def step(today, due, sent=(), heads_up=True, hold=None, raised=None, paused=None, ended=None, d=None):
+def step(
+    today, due, sent=(), heads_up=True, hold=None, raised=None, paused=None, ended=None, d=None
+):
     return next_step(
         d if d is not None else debt(due), today, DEFAULT_LEVELS, heads_up, hold,
         raised, paused, ended, list(sent),
