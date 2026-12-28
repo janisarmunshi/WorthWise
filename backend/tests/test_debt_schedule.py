@@ -156,7 +156,7 @@ def test_climbed_level():
 def test_final_limit_holds_even_if_level_drops():
     due = date(2026, 12, 1)
     sent = [(due + timedelta(days=31 + 3 * i), 3, due) for i in range(4)]
-    today = date(2027, 1, 1)
+    today = date(2027, 1, 20)
     assert step(today, due, sent, hold=1) is None
 
 
