@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus } from 'lucide-react'
+import { Bell, Pencil, Plus } from 'lucide-react'
 import { useOrgKey, useSession, useTxnNav } from '@/lib/store'
 import { accountAccess } from '@/lib/permissions'
 import { formatMoney, plainDecimal } from '@/lib/money'
@@ -15,6 +15,9 @@ import { Ledger } from '@/components/Ledger'
 import { TransactionDetail } from '@/components/TransactionDetail'
 import { wwApi, type Account, type AccountCreatePayload, type AccountUpdatePayload } from '@/lib/api'
 import { InfoButton } from '@/components/InfoButton'
+import { DebtorPanel } from '@/components/DebtorPanel'
+import { DebtReminderLevels } from '@/components/DebtReminderLevels'
+import { isReceivable } from '@/lib/debt'
 
 const TYPE_COLOR: Record<string, string> = {
   asset: 'text-emerald-700 bg-emerald-50',
@@ -438,6 +441,12 @@ export function Accounts() {
   const [openTxn, setOpenTxn] = useState<string | null>(null)
   const ask = useTxnNav((s) => s.ask)
   const canManage = accountAccess(useSession((s) => s.permissions)).canManage
+  const [remindersId, setRemindersId] = useState<string | null>(null)
+  const [levelsOpen, setLevelsOpen] = useState(false)
+  // the reminders panel shows WhatsApp controls only while CountPanda can send WhatsApp
+  const viewing = useSession((s) => s.viewingAs)
+  const sub = useSession((s) => s.claims?.sub)
+  const notifications = useQuery({ queryKey: ['my-notifications', sub], queryFn: wwApi.myNotifications, enabled: canManage && !viewing && remindersId !== null })
 
   if (ledgerId) {
     return (
@@ -495,6 +504,16 @@ export function Accounts() {
               <span className={`ml-auto text-sm font-mono text-slate-700 ${a.is_heading ? 'font-bold' : ''}`}>
                 {balanceText(a)}
               </span>
+              {canManage && isReceivable(a, rows) && (
+                <button
+                  onClick={() => setRemindersId(remindersId === a.id ? null : a.id)}
+                  title="Reminders to the person who owes on this account"
+                  aria-expanded={remindersId === a.id}
+                  className="shrink-0 flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 rounded-md px-1.5 py-0.5"
+                >
+                  <Bell className="h-3 w-3" />Reminders
+                </button>
+              )}
               {canManage && (
                 <button
                   onClick={() => setEditingId(a.id)}
@@ -505,6 +524,11 @@ export function Accounts() {
                 </button>
               )}
             </div>
+            {remindersId === a.id && (
+              <div className="py-2" style={{ paddingLeft: depth * 20 }}>
+                <DebtorPanel accountId={a.id} whatsappAvailable={notifications.data?.whatsapp_available ?? false} />
+              </div>
+            )}
             {render(a.id, depth + 1)}
           </div>
         ),
@@ -512,14 +536,22 @@ export function Accounts() {
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4">
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h2 className="font-semibold">Chart of Accounts <span className="text-slate-400 font-normal">({rows.length})</span></h2>
-        {!creating && canManage && (
-          <button onClick={() => setCreating(true)} className="text-sm text-emerald-700 flex items-center gap-1">
-            <Plus className="h-4 w-4" />New Account
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {canManage && (
+            <button onClick={() => setLevelsOpen(!levelsOpen)} aria-expanded={levelsOpen} className="text-sm text-emerald-700 flex items-center gap-1">
+              <Bell className="h-4 w-4" />Reminder levels
+            </button>
+          )}
+          {!creating && canManage && (
+            <button onClick={() => setCreating(true)} className="text-sm text-emerald-700 flex items-center gap-1">
+              <Plus className="h-4 w-4" />New Account
+            </button>
+          )}
+        </div>
       </div>
+      {canManage && levelsOpen && <DebtReminderLevels />}
       {creating && <NewAccountForm accounts={rows} onDone={() => setCreating(false)} />}
       {render(null, 0)}
     </div>

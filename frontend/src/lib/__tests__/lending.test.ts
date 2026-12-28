@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { METHOD_HELP, dayMonth, mailtoLink, reminderLabel, statusLines, waLink } from '@/lib/lending'
-import type { Lending } from '@/lib/api'
-
-const loan: Lending = {
-  id: 'l1', person: 'Ravi', project_id: 'p', account_id: 'a', currency: 'INR', lent_on: '2026-11-01', due_on: '2026-12-20',
-  interest_rate: null, notes: null, lent: '25000', repaid: '0', written_off: '0', interest_received: '0', outstanding: '25000',
-  closed: false, overdue: false, last_activity: '2026-11-01', contact_phone: null, contact_email: null, reminder_mode: 'manual',
-  stopped: false, stopped_on: null, whatsapp_agreed: false, whatsapp_available: false, next_reminder_on: null,
-}
+import { METHOD_HELP, dayMonth, mailtoLink, reminderLabel, waLink } from '@/lib/lending'
 
 describe('waLink', () => {
   it('keeps only the digits of the number and encodes the whole message', () => {
@@ -31,32 +23,9 @@ describe('dayMonth', () => {
 })
 
 describe('METHOD_HELP', () => {
-  it('explains each of the three methods', () => {
-    expect(Object.keys(METHOD_HELP).sort()).toEqual(['auto', 'manual', 'off'])
+  it('explains both choices the loan keeps (automatic sending is the reminders panel)', () => {
+    expect(Object.keys(METHOD_HELP).sort()).toEqual(['manual', 'off'])
     for (const v of Object.values(METHOD_HELP)) expect(v.length).toBeGreaterThan(10)
-  })
-})
-
-describe('statusLines', () => {
-  it('is empty for an ordinary loan the owner reminds by hand', () => {
-    expect(statusLines(loan)).toEqual([])
-  })
-  it('says when the borrower asked to stop', () => {
-    expect(statusLines({ ...loan, stopped: true, stopped_on: '2026-12-12' })).toEqual(['Borrower asked to stop reminders on 12 Dec'])
-  })
-  it('says automatic reminders need a due date and an email', () => {
-    expect(statusLines({ ...loan, reminder_mode: 'auto', whatsapp_available: true, contact_email: null })).toEqual(['Automatic reminders need a due date and an email'])
-    expect(statusLines({ ...loan, reminder_mode: 'auto', whatsapp_available: true, contact_email: 'r@x.com', due_on: null })).toEqual(['Automatic reminders need a due date and an email'])
-  })
-  it('gives the next automatic reminder', () => {
-    expect(statusLines({ ...loan, reminder_mode: 'auto', whatsapp_available: true, contact_email: 'r@x.com', next_reminder_on: '2026-12-17' })).toEqual(['Next automatic reminder: 17 Dec'])
-  })
-  it('says automatic WhatsApp is not available yet when automatic reminders are on', () => {
-    expect(statusLines({ ...loan, reminder_mode: 'auto', contact_email: 'r@x.com', next_reminder_on: '2026-12-17' })).toEqual([
-      'Next automatic reminder: 17 Dec',
-      'Automatic WhatsApp is not available yet; automatic reminders go by email',
-    ])
-    expect(statusLines({ ...loan, reminder_mode: 'manual' })).toEqual([])
   })
 })
 

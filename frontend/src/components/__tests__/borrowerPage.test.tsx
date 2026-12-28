@@ -26,14 +26,20 @@ describe('BorrowerPage', () => {
   it('names the amount still owed', async () => {
     await mount({ ...base, currency: 'USD', owed: '100.00' })
     expect(host.textContent).toContain('is still owed')
-    expect(host.textContent).toContain('Money from Asha')
+    expect(host.textContent).toContain('Money owed to Asha')
   })
 
   it('shows no amount when none can be given (entries in more than one currency)', async () => {
     await mount({ ...base, currency: null, owed: null })
-    expect(host.textContent).toContain('Money from Asha')
+    expect(host.textContent).toContain('Money owed to Asha')
     expect(host.textContent).not.toContain('is still owed')
     expect(host.textContent).not.toContain('0.00')
     expect(host.textContent).toContain('Stop these reminders')
+  })
+
+  it('reads naturally for anyone who owes (rent or a customer), with the CountPanda line', async () => {
+    await mount({ ...base, person: 'Kofi', currency: 'GHS', owed: '1200.00' })
+    expect(host.textContent).not.toMatch(/lent|loan|borrow/i)
+    expect(host.textContent).toContain('These reminders were sent by CountPanda for Asha.')
   })
 })

@@ -1,18 +1,17 @@
-import type { Lending } from '@/lib/api'
-
-/** How a loan's borrower is reminded: not at all, by the owner tapping a button, or by CountPanda on a schedule. */
+/** How a loan reads its reminders: 'auto' while CountPanda sends them (the switch on the loan's
+ * reminders panel), otherwise whether the owner sends their own with the remind buttons. */
 export type ReminderMode = 'off' | 'manual' | 'auto'
+/** What the loan itself keeps: the remind buttons shown or not. */
+export type ManualMode = Exclude<ReminderMode, 'auto'>
 
-export const METHOD_LABEL: Record<ReminderMode, string> = {
-  off: 'No reminders',
+export const METHOD_LABEL: Record<ManualMode, string> = {
   manual: 'I send them',
-  auto: 'CountPanda sends them',
+  off: 'No remind buttons',
 }
 
-export const METHOD_HELP: Record<ReminderMode, string> = {
-  off: 'Nothing is sent and no remind buttons show.',
+export const METHOD_HELP: Record<ManualMode, string> = {
   manual: 'A button opens WhatsApp or your mail app with a polite message you can edit and send.',
-  auto: 'CountPanda emails 3 days before the due date, on the day, then weekly for six weeks while it is owed.',
+  off: 'The remind buttons stay hidden.',
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -31,17 +30,6 @@ export function waLink(phone: string, text: string): string {
 /** A mail-app link; encodeURIComponent keeps spaces as %20, which mail apps read, not +. */
 export function mailtoLink(email: string, subject: string, body: string): string {
   return `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-}
-
-/** What the owner should know about the reminders on this loan. */
-export function statusLines(d: Lending): string[] {
-  const out: string[] = []
-  if (d.stopped) out.push(d.stopped_on ? `Borrower asked to stop reminders on ${dayMonth(d.stopped_on)}` : 'Borrower asked to stop reminders')
-  const auto = d.reminder_mode === 'auto'
-  if (auto && (!d.due_on || !d.contact_email)) out.push('Automatic reminders need a due date and an email')
-  if (d.next_reminder_on) out.push(`Next automatic reminder: ${dayMonth(d.next_reminder_on)}`)
-  if (auto && !d.whatsapp_available) out.push('Automatic WhatsApp is not available yet; automatic reminders go by email')
-  return out
 }
 
 /** How one reminder in the history went. */

@@ -647,6 +647,58 @@ export interface LendingDetail extends Lending {
   reminders: LendingReminder[]
 }
 type LendingContacts = { contact_phone?: string | null; contact_email?: string | null; reminder_mode?: ReminderMode }
+/** One reminder level as the organisation set it (level 0 is the heads-up, which never repeats). */
+export interface DebtLevel {
+  number: number
+  /** level 0: days before the due date; levels 1 to 3: days late */
+  start_days: number
+  every_days: number | null
+  max_count: number | null
+  subject: string
+  body: string
+  is_default_wording: boolean
+}
+export interface DebtSettings { heads_up: boolean; saved: boolean; levels: DebtLevel[] }
+/** a null subject or body means CountPanda's own wording */
+export interface DebtLevelIn { start_days: number; every_days: number | null; max_count: number | null; subject: string | null; body: string | null }
+export interface DebtSettingsIn { heads_up: boolean; levels: DebtLevelIn[] }
+export interface DebtPreview { subject: string; body: string; your_name: string }
+export interface DebtHistoryItem { at: string; level: number | null; label: string; channel: string; status: string }
+/** The reminder setup of one receivable account (a loan's account included). */
+export interface DebtorSetup {
+  account_id: string
+  is_loan: boolean
+  name: string
+  email: string | null
+  phone: string | null
+  whatsapp_agreed: boolean
+  enabled: boolean
+  term_days: number
+  owed_since: string | null
+  hold: boolean
+  raised_level: number | null
+  paused_until: string | null
+  /** null with `owed` when the account's entries are in more than one currency (then `why` says so) */
+  level: number | null
+  why: string
+  next_on: string | null
+  ended: boolean
+  stopped: boolean
+  owed: string | null
+  currency: string | null
+  history: DebtHistoryItem[]
+}
+export interface DebtorSetupIn {
+  name: string
+  email: string | null
+  phone: string | null
+  enabled: boolean
+  term_days: number
+  owed_since: string | null
+  hold: boolean
+  raised_level: number | null
+  paused_until: string | null
+}
 export interface HoldingTrade {
   id: string
   on: string
@@ -1416,6 +1468,14 @@ export const wwApi = {
   /** records a "prepared by you" reminder and returns the message for the WhatsApp or mail link */
   prepareReminder: (id: string, channel: 'email' | 'whatsapp') =>
     api.post<{ subject: string; text: string }>(`/lendings/${id}/reminders/prepared`, { channel }).then((r) => r.data),
+  debtSettings: () => api.get<DebtSettings>('/debt-reminders/settings').then((r) => r.data),
+  saveDebtSettings: (body: DebtSettingsIn) => api.put<DebtSettings>('/debt-reminders/settings', body).then((r) => r.data),
+  /** one level's email filled with sample values, with the stop line and footer the server adds */
+  previewDebtEmail: (body: { level: number; subject: string | null; body: string | null }) =>
+    api.post<DebtPreview>('/debt-reminders/preview', body).then((r) => r.data),
+  accountReminders: (accountId: string) => api.get<DebtorSetup>(`/accounts/${accountId}/reminders`).then((r) => r.data),
+  saveAccountReminders: (accountId: string, body: DebtorSetupIn) =>
+    api.put<DebtorSetup>(`/accounts/${accountId}/reminders`, body).then((r) => r.data),
   addLendingEntry: (id: string, body: { kind: LendingEntryKind; on: string; principal: string; interest?: string; pay_account_id?: string | null; note?: string | null }) =>
     api.post<LendingDetail>(`/lendings/${id}/entries`, body).then((r) => r.data),
   portfolio: () => api.get<Portfolio>('/portfolio').then((r) => r.data),

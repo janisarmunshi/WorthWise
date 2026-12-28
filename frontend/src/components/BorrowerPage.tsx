@@ -5,7 +5,8 @@ import { formatMoney } from '@/lib/money'
 
 const button = 'w-full py-2.5 rounded-lg text-sm font-medium disabled:opacity-50'
 
-/** What a borrower sees from the link in a reminder email. Signed out, no app navigation. */
+/** What a person who owes money sees from the link in a reminder email (a borrower, a tenant or a
+ * customer alike). Signed out, no app navigation. */
 export function BorrowerPage() {
   const token = tokenFrom(window.location.search)
   const [view, setView] = useState<BorrowerView | null>(null)
@@ -43,7 +44,7 @@ export function BorrowerPage() {
           <p className="text-sm text-slate-500">Loading…</p>
         ) : (
           <div className="space-y-4">
-            <h1 className="text-xl font-bold break-words">Money from {view.lender}</h1>
+            <h1 className="text-xl font-bold break-words">Money owed to {view.lender}</h1>
             {view.owed !== null && view.currency !== null ? (
               <p className="text-sm text-slate-700">
                 <span className="font-semibold text-slate-900">{view.currency} {formatMoney(view.owed, view.currency)}</span> is still owed

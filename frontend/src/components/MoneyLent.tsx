@@ -9,15 +9,16 @@ import { CurrencySelect } from '@/components/CurrencySelect'
 import { DocumentList, openDocument } from '@/components/DocumentList'
 import { errorText } from '@/components/TransactionForm'
 import { normalizeAmount } from '@/lib/txnForm'
-import { METHOD_HELP, METHOD_LABEL, dayMonth, mailtoLink, reminderLabel, statusLines, waLink, type ReminderMode } from '@/lib/lending'
+import { METHOD_HELP, METHOD_LABEL, dayMonth, mailtoLink, reminderLabel, waLink, type ManualMode } from '@/lib/lending'
 import { accountLabel } from '@/lib/accounts'
 import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
+import { DebtorPanel } from '@/components/DebtorPanel'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
 const card = 'bg-white rounded-xl border border-slate-200 p-4'
 const ENTRY_LABELS: Record<LendingEntryKind, string> = { lend: 'Lent more', repay: 'Repaid', write_off: 'Written off' }
-const MODES: ReminderMode[] = ['manual', 'auto', 'off']
+const MODES: ManualMode[] = ['manual', 'off']
 const PROOF_HINT = 'Proof: promissory note, transfer receipt, messages (PDF, JPEG or PNG)'
 
 /** Money you lent to people: what is still owed, what is overdue, and the entries behind it. */
@@ -39,7 +40,7 @@ export function MoneyLent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest])
   const [error, setError] = useState<string | null>(null)
-  const [f, setF] = useState({ person: '', projectId: '', currency: '', lentOn: localToday(), amount: '', payAccountId: '', dueOn: '', rate: '', notes: '', phone: '', email: '', mode: 'manual' as ReminderMode })
+  const [f, setF] = useState({ person: '', projectId: '', currency: '', lentOn: localToday(), amount: '', payAccountId: '', dueOn: '', rate: '', notes: '', phone: '', email: '', mode: 'manual' as ManualMode })
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
   const refresh = () => { for (const key of ['lendings', 'lending', 'accounts', 'transactions']) void qc.invalidateQueries({ queryKey: k(key) }) }
   const fail = (e: unknown) => setError(errorText(e, 'That did not work.'))
@@ -95,6 +96,7 @@ export function MoneyLent() {
             <input aria-label="Mobile" type="tel" inputMode="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="+91 98765 43210" className={field} />
             <input aria-label="Email" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} placeholder="Their email (optional)" className={field} />
             <MethodChoice name="new-lending-method" value={f.mode} onChange={(mode) => set({ mode })} className="sm:col-span-2" />
+            <p className="text-xs text-slate-500 sm:col-span-2">CountPanda can also send reminders for you: switch them on under the loan once it is saved.</p>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={() => setAdding(false)}>Cancel</button>
@@ -162,13 +164,11 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
       </div>}
       {canRecord && kind === 'write_off' && <p className="text-xs text-slate-500">Writing off moves what will not be repaid to an expense, so your books stop counting it as owed.</p>}
       {(d.interest_rate || d.notes) && <p className="text-xs text-slate-500">{d.interest_rate && <>Agreed interest {Number(d.interest_rate)}% a year. </>}{d.notes}</p>}
-      {canRecord
-        ? <ContactForm key={`${d.contact_phone ?? ''}|${d.contact_email ?? ''}`} d={d} saving={save.isPending} onSave={(body) => save.mutate(body)} />
-        : <p className="text-xs text-slate-600">{d.contact_phone || d.contact_email ? [d.contact_phone && `Mobile ${d.contact_phone}`, d.contact_email && `Email ${d.contact_email}`].filter(Boolean).join(' · ') : 'No contact details.'}</p>}
-      {canRecord
+      {/* reading 'auto' means CountPanda sends them (the panel's switch); the remind buttons then show anyway */}
+      {d.reminder_mode !== 'auto' && (canRecord
         ? <MethodChoice name={`method-${id}`} value={d.reminder_mode} disabled={save.isPending} onChange={(mode) => save.mutate({ reminder_mode: mode })} />
-        : <p className="text-xs text-slate-600">Reminders: {METHOD_LABEL[d.reminder_mode]}</p>}
-      {statusLines(d).map((line) => <p key={line} className="text-xs text-slate-600">{line}</p>)}
+        : <p className="text-xs text-slate-600">Reminders: {METHOD_LABEL[d.reminder_mode]}</p>)}
+      <DebtorPanel accountId={d.account_id} whatsappAvailable={d.whatsapp_available} readOnly={!canRecord} showHistory={false} onSaved={onChanged} />
       <DocumentList docs={d.documents} canRecord={canRecord} hint={PROOF_HINT}
         onOpen={(docId) => void openDocument(() => wwApi.lendingDocumentUrl(id, docId), onError)}
         onAdd={(file) => docs.mutate(() => wwApi.addLendingDocument(id, file))}
@@ -184,11 +184,11 @@ function LendingPanel({ id, pay, canRecord, onChanged, onError }: { id: string; 
   )
 }
 
-/** The three ways a loan's borrower can be reminded, each with what it means. */
-function MethodChoice({ name, value, onChange, disabled, className = '' }: { name: string; value: ReminderMode; onChange: (m: ReminderMode) => void; disabled?: boolean; className?: string }) {
+/** Whether the owner sends reminders themselves (the remind buttons), each with what it means. */
+function MethodChoice({ name, value, onChange, disabled, className = '' }: { name: string; value: ManualMode; onChange: (m: ManualMode) => void; disabled?: boolean; className?: string }) {
   return (
     <fieldset className={`space-y-1 ${className}`} disabled={disabled}>
-      <legend className="text-xs text-slate-600 mb-1">Reminders</legend>
+      <legend className="text-xs text-slate-600 mb-1">Reminders you send yourself</legend>
       {MODES.map((m) => (
         <label key={m} className="flex items-start gap-2 text-sm cursor-pointer">
           <input type="radio" name={name} value={m} checked={value === m} onChange={() => onChange(m)} className="mt-1" />
@@ -196,22 +196,6 @@ function MethodChoice({ name, value, onChange, disabled, className = '' }: { nam
         </label>
       ))}
     </fieldset>
-  )
-}
-
-/** The borrower's mobile and email; only what changed is sent, so an untouched email keeps its stop choice and links. */
-function ContactForm({ d, saving, onSave }: { d: LendingDetail; saving: boolean; onSave: (body: { contact_phone?: string | null; contact_email?: string | null }) => void }) {
-  const [phone, setPhone] = useState(d.contact_phone ?? '')
-  const [email, setEmail] = useState(d.contact_email ?? '')
-  const body: { contact_phone?: string | null; contact_email?: string | null } = {}
-  if (phone.trim() !== (d.contact_phone ?? '')) body.contact_phone = phone.trim() || null
-  if (email.trim() !== (d.contact_email ?? '')) body.contact_email = email.trim() || null
-  return (
-    <div className="flex flex-wrap items-center gap-2" aria-label="Borrower contacts">
-      <input aria-label="Mobile" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className={`${field} min-w-0 flex-1 basis-40`} />
-      <input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Their email" className={`${field} min-w-0 flex-1 basis-40`} />
-      <button type="button" className={primary} disabled={saving || Object.keys(body).length === 0} onClick={() => onSave(body)}>Save</button>
-    </div>
   )
 }
 
