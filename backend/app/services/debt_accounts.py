@@ -48,7 +48,7 @@ MIXED = "entries in more than one currency"
 
 
 async def is_receivable(session: AsyncSession, account: Account) -> bool:
-    """Active and somewhere below the account coded 1300 (not 1300 itself)."""
+    """Active, not a heading, and somewhere below the account coded 1300 (not 1300 itself)."""
     if not account.is_active:
         return False
     rows = (
@@ -59,6 +59,8 @@ async def is_receivable(session: AsyncSession, account: Account) -> bool:
         )
     ).all()
     parent_of = {i: p for i, p, _ in rows}
+    if account.id in parent_of.values():  # a heading: its sub-accounts are the receivables
+        return False
     code_of = {i: c for i, _, c in rows}
     above, seen = account.parent_account_id, set()
     while above is not None and above not in seen:

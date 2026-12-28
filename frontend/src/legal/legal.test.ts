@@ -50,7 +50,7 @@ describe('privacy notice and terms', () => {
 
   it('the privacy notice covers reminders to people who owe you as they work today', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
-    expect(privacy).toContain("People who owe you. For an account you choose to send reminders from: the person's name, email and WhatsApp number, whether they agreed to WhatsApp, and when they asked to stop.")
+    expect(privacy).toContain("People who owe you. For an account you choose to send reminders from: the person's name, email and WhatsApp number, whether they agreed to WhatsApp, and when they asked to stop. Every reminder carries a link the person can use to stop them.")
     expect(privacy).toContain('automatic reminder to someone who owes you:')
     expect(privacy).toContain('reminders to people who owe you (rent, customers, loans), only for accounts you switch on, which go out in your name')
     expect(privacy).not.toContain('money-lent reminder')

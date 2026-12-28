@@ -408,6 +408,9 @@ async def restore(ctx: RequestContext, data: dict) -> dict[str, int]:
     own_accounts = select(acc.c.id).where(acc.c.household_id == ctx.household_id)
     await ctx.db.execute(delete(vis).where(vis.c.account_id.in_(own_accounts)))
     await ctx.db.execute(delete(acc).where(acc.c.household_id == ctx.household_id))
+    # reminder levels saved before restoring (they don't make it non-empty) give way to the file's
+    drs = _table("debt_reminder_settings")
+    await ctx.db.execute(delete(drs).where(drs.c.household_id == ctx.household_id))
 
     idmap: dict[str, str] = {}  # old id (text) -> new id (text), across all tables
     tables_of: dict[str, set[str]] = {}

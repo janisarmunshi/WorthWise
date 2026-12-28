@@ -177,7 +177,7 @@ async def _debtor(
     return Debtor(
         household_id=ctx.household_id,
         account_id=account.id,
-        name=loan.person if loan else account.name,
+        name=loan.person if loan else "",  # never the account's name: the person names it
         email=None,
         phone=None,
         whatsapp_consent_at=None,
@@ -261,6 +261,11 @@ async def put_setup(
         await _may_manage(ctx, account)
     else:
         _may_change_loan(ctx, loan)
+    if body.enabled and not body.name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="add the person's name before switching reminders on",
+        )
     d, saved = await _debtor(ctx, account, loan)
     debt_accounts.set_contacts(d, body.email, body.phone)
     if body.enabled and not d.enabled:

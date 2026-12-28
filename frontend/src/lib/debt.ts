@@ -75,7 +75,7 @@ const wholeIn = (v: string, lo: number, hi: number) => /^\d+$/.test(v.trim()) &&
 
 /** What stops the setup being saved, in the server's words where it has them. */
 export function debtorProblem(f: DebtorForm): string | null {
-  if (!f.name.trim()) return 'Enter the name the reminders greet'
+  if (f.enabled && !f.name.trim()) return "Add the person's name before switching reminders on"
   if (!wholeIn(f.term, 0, 365)) return 'The payment term is a number of days from 0 to 365'
   if (f.enabled && !f.email.trim()) return "Switching reminders on needs the person's email"
   return null

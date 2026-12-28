@@ -64,7 +64,7 @@ class PreviewOut(BaseModel):
 class DebtorIn(BaseModel):
     """The reminder setup of one receivable account."""
 
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(default="", max_length=200)  # needed only to switch on
     email: str | None = Field(default=None, max_length=320)
     phone: str | None = Field(default=None, max_length=40)
     enabled: bool = False
@@ -77,10 +77,7 @@ class DebtorIn(BaseModel):
     @field_validator("name")
     @classmethod
     def _name(cls, v: str) -> str:
-        v = " ".join(v.split())
-        if not v:
-            raise ValueError("enter the name the reminders greet")
-        return v
+        return " ".join(v.split())
 
     @field_validator("email")
     @classmethod

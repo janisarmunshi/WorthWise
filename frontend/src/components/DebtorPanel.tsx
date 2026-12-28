@@ -52,7 +52,7 @@ function Setup({ d, whatsappAvailable, readOnly, showHistory, onSaved }: { d: De
   const status = statusLine(d)
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm space-y-2" role="group" aria-label={`Reminders to ${d.name}`}>
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm space-y-2" role="group" aria-label={d.name ? `Reminders to ${d.name}` : 'Reminders'}>
       <p className="font-medium">Reminders</p>
       <div className="text-xs text-slate-600 space-y-0.5">
         {d.owed !== null && d.currency !== null && <p>Owed: <span className="font-mono">{d.currency} {formatMoney(d.owed, d.currency)}</span></p>}

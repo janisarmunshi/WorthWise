@@ -73,7 +73,7 @@ async def test_setup_on_a_rent_account_shows_level_and_next_date(env, monkeypatc
     r = await client.get(_url(acc), headers=own)
     assert r.status_code == 200, r.text
     got = r.json()
-    assert got["enabled"] is False and got["name"] == "Rent: Kofi" and got["history"] == []
+    assert got["enabled"] is False and got["name"] == "" and got["history"] == []  # never the account's name
 
     r = await client.put(_url(acc), headers=own, json=_setup())
     assert r.status_code == 200, r.text
@@ -103,6 +103,44 @@ async def test_not_a_receivable_is_404(env):
     # the Receivables heading itself is not an account under it
     codes = await accounts_by_code(client, own)
     assert (await client.get(_url(codes["1300"]["id"]), headers=own)).status_code == 404
+
+
+async def test_a_heading_under_receivables_is_404(env):
+    client, _, _ = env
+    own, _org = await make_org(client)
+    codes = await accounts_by_code(client, own)
+    r = await client.post(
+        f"{API}/accounts",
+        headers=own,
+        json={"name": "Tenants", "parent_account_id": codes["1300"]["id"]},
+    )
+    assert r.status_code == 201, r.text
+    heading = r.json()["id"]
+    r = await client.post(
+        f"{API}/accounts", headers=own, json={"name": "Tenant: Esi", "parent_account_id": heading}
+    )
+    assert r.status_code == 201, r.text
+    assert (await client.get(_url(heading), headers=own)).status_code == 404
+    r2 = await client.put(_url(heading), headers=own, json=_setup(name="Esi"))
+    assert r2.status_code == 404
+    assert (await client.get(_url(r.json()["id"]), headers=own)).status_code == 200
+
+
+async def test_switching_on_needs_a_name(env, monkeypatch):
+    client, _, _ = env
+    own, _org = await make_org(client)
+    b = await book(client, own)
+    acc = await _rent(client, own, b)
+    _today(monkeypatch, date(2026, 12, 3))
+
+    for blank in ("", "   "):
+        r = await client.put(_url(acc), headers=own, json=_setup(name=blank))
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"] == "add the person's name before switching reminders on"
+    # switched off, the contacts can be kept without a name yet
+    r = await client.put(_url(acc), headers=own, json=_setup(name="", enabled=False))
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "" and r.json()["email"] == "kofi@example.com"
 
 
 async def test_needs_account_manage_and_full_amounts(env, monkeypatch):

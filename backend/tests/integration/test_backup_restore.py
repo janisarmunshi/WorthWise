@@ -634,6 +634,28 @@ async def test_backup_keeps_setups_switched_off_on_restore(env, monkeypatch):
     assert r.status_code == 400, r.text
 
 
+async def test_restore_replaces_levels_saved_in_the_new_organisation(env, monkeypatch):
+    from tests.integration.helpers import make_org
+    from tests.integration.test_debt_settings import _levels
+
+    client, sys_sessions, _ = env
+    own, _acc = await _rent_setup(client, sys_sessions, monkeypatch, f"Rent: Kofi {uuid.uuid4().hex[:6]}")
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+
+    # the new organisation saved its own levels before restoring: it is still empty
+    o2, _ = await make_org(client, currency=None)
+    body = {"heads_up": True, "levels": _levels(l2={"start_days": 25, "subject": "Mine", "body": "Hello {name}"})}
+    r = await client.put(f"{API}/debt-reminders/settings", headers=o2, json=body)
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{API}/restore/possible", headers=o2)).json() == {"possible": True}
+
+    r = await client.post(f"{API}/restore", headers=o2, files={"file": ("b.json", json.dumps(data).encode(), "application/json")})
+    assert r.status_code == 200, r.text
+    got = (await client.get(f"{API}/debt-reminders/settings", headers=o2)).json()
+    assert got["heads_up"] is False
+    assert got["levels"][2]["subject"] == "Rent is late" and got["levels"][2]["start_days"] == 20
+
+
 async def test_backup_keeps_debt_reminder_history_without_addresses(env, monkeypatch):
     from datetime import UTC, datetime
 

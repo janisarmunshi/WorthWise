@@ -68,6 +68,34 @@ describe('DebtorPanel', () => {
     expect(host.textContent).toContain('Next reminder 4 Jan 2027')
   })
 
+  it('a new setup on a rent account starts with an empty name, needed only to switch on', async () => {
+    api.accountReminders.mockResolvedValue(setup({ name: '', email: null }))
+    api.listAccounts.mockResolvedValue([account({ name: 'Rent: Flat 4B Esi' })])
+    api.saveAccountReminders.mockImplementation(async (_id, b) => setup({ name: b.name, email: b.email }))
+    await render(<DebtorPanel accountId="acc1" whatsappAvailable={false} />)
+    const name = byLabel<HTMLInputElement>('Name the reminders greet')!
+    expect(name.value).toBe('')
+    expect(host.textContent).not.toContain('Flat 4B')
+    // off, the email can be kept without a name yet
+    type(byLabel<HTMLInputElement>('Email')!, 'esi@example.com')
+    expect(button('Save reminders').disabled).toBe(false)
+    // on, the name is needed
+    await click(byLabel<HTMLInputElement>('Send reminders automatically')!)
+    expect(host.textContent).toContain("Add the person's name before switching reminders on")
+    expect(button('Save reminders').disabled).toBe(true)
+    type(name, 'Esi')
+    expect(button('Save reminders').disabled).toBe(false)
+  })
+
+  it('shows the server refusing to switch on without a name', async () => {
+    api.accountReminders.mockResolvedValue(setup({ name: 'Esi' }))
+    api.listAccounts.mockResolvedValue([account()])
+    api.saveAccountReminders.mockRejectedValue({ response: { status: 422, data: { detail: "add the person's name before switching reminders on" } } })
+    await render(<DebtorPanel accountId="acc1" whatsappAvailable={false} />)
+    await click(button('Save reminders'))
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("add the person's name before switching reminders on")
+  })
+
   it('says when reminders have ended or were stopped', async () => {
     api.accountReminders.mockResolvedValue(setup({ enabled: true, ended: true, next_on: null }))
     api.listAccounts.mockResolvedValue([account()])
