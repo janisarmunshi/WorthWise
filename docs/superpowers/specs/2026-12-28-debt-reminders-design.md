@@ -1,6 +1,6 @@
 # Reminders to people who owe you (rent, customers, loans): design
 
-Date: 2026-12-28. Status: draft for the owner's approval.
+Date: 2026-12-28. Status: owner answered the open questions; awaiting approval.
 
 ## Why
 
@@ -192,3 +192,13 @@ Marked *(my call)* where the owner has not decided; the owner can overturn any o
   *(my call: the level change is the escalation the owner set)*
 - **Heads-up only when nothing is late.** If an earlier charge is already late, an upcoming charge gets no
   heads-up; the late reminder already names the whole amount owed. *(my call: one message a day, one kind)*
+
+## Owner's answers after the builder check
+
+- **The level follows the oldest unpaid charge, and can go down.** When a part payment clears the oldest
+  charge, the level is worked out again from the next unpaid charge's age (hold and raise still apply), and
+  Final's limit counts afresh for that charge.
+- **One set of wording for every debtor**, with two more optional placeholders: {due date} and
+  {interest rate}. Both come out blank where they don't apply (rent and customer accounts have no interest
+  rate; {due date} is the oldest unpaid charge's due date, or the loan's due date). The defaults are written
+  so they read naturally for rent, customers and loans alike.
