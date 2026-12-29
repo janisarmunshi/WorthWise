@@ -58,6 +58,18 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # Order, innermost first: errors become a plain 500, then CORS, then the security headers, so
+    # a 500 and a preflight both carry every header.
+    @app.middleware("http")
+    async def plain_errors(request, call_next):
+        try:
+            return await call_next(request)
+        except Exception:
+            # an unexpected error: answered here (not by the outer error handler) so it carries the
+            # headers too, with nothing about the cause
+            logger.exception("unhandled error on %s %s", request.method, request.url.path)
+            return PlainTextResponse("Internal Server Error", status_code=500)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -68,13 +80,7 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def security_headers(request, call_next):
-        try:
-            response = await call_next(request)
-        except Exception:
-            # an unexpected error: answered here (not by the outer error handler) so it carries the
-            # headers too, with nothing about the cause
-            logger.exception("unhandled error on %s %s", request.method, request.url.path)
-            response = PlainTextResponse("Internal Server Error", status_code=500)
+        response = await call_next(request)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         return response
