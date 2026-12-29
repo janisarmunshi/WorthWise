@@ -42,6 +42,7 @@ async def test_export_holds_the_books_and_never_the_secrets(env):
     await client.post(f"{API}/vaults", json={"name": "Bank", "value": "hunter2"}, headers=own)
     r = await client.get(f"{API}/export/data", headers=own)
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    assert 'filename="countpanda-backup-' in r.headers["content-disposition"]
     data = json.loads(r.text)
     assert data["format"] == "worthwise-backup-2" and data["household"]["base_currency"] == "USD"
     assert len(data["tables"]["transaction"]) == 1 and len(data["tables"]["transaction_line"]) == 2
@@ -56,6 +57,7 @@ async def test_csv_has_a_row_per_line_and_defuses_formulas(env):
     await _entry(client, own, b, "25")
     r = await client.get(f"{API}/export/transactions.csv", headers=own)
     assert r.status_code == 200
+    assert 'filename="countpanda-transactions-' in r.headers["content-disposition"]
     lines = r.text.lstrip("﻿").strip().splitlines()
     assert lines[0].startswith("date,project,status") and len(lines) == 3
     assert "'Pay" not in r.text and "Pay, =cmd" in r.text  # a comma-quoted text is not a formula

@@ -72,8 +72,8 @@ export function Activity() {
           <h2 className="font-semibold">Your data</h2>
           <p className="text-xs text-slate-500">A full backup of your books, to keep safe or to restore into a new organization. Vault secrets are never included.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm hover:bg-slate-50" onClick={() => void download('data', `worthwise-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Download full backup</button>
-            <button type="button" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm hover:bg-slate-50" onClick={() => void download('transactions.csv', 'worthwise-transactions.csv')}>Download transactions (CSV)</button>
+            <button type="button" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm hover:bg-slate-50" onClick={() => void download('data', `countpanda-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Download full backup</button>
+            <button type="button" className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm hover:bg-slate-50" onClick={() => void download('transactions.csv', 'countpanda-transactions.csv')}>Download transactions (CSV)</button>
           </div>
           {error && <p className="text-xs text-rose-600" role="alert">{error}</p>}
         </section>

@@ -70,7 +70,7 @@ async def export_json(ctx: RequestContext = Depends(require_household)) -> Respo
 
     _gate(ctx)
     body = await dump(ctx)
-    name = f"worthwise-backup-{datetime.now(UTC):%Y%m%d}.json"
+    name = f"countpanda-backup-{datetime.now(UTC):%Y%m%d}.json"
     return Response(json.dumps(body, indent=1), media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
@@ -134,5 +134,5 @@ async def export_transactions_csv(ctx: RequestContext = Depends(require_househol
                 safe_text(t.description or ""), safe_text(t.reference_no or ""), a.code if a else "", safe_text(a.name if a else ""),
                 ln.amount if ln.direction.value == "debit" else "", ln.amount if ln.direction.value == "credit" else "", safe_text(ln.memo or ""),
             ])
-    name = f"worthwise-transactions-{datetime.now(UTC):%Y%m%d}.csv"
+    name = f"countpanda-transactions-{datetime.now(UTC):%Y%m%d}.csv"
     return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
