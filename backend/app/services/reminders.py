@@ -5,7 +5,7 @@ morning, covering what falls due within the number of days they chose (owners an
 everyone else to off), and only for projects they can see.
 
 It also carries, once, the note that reminders to someone who owes money have ended (Final's limit
-reached, ``Debtor.ended_for``): to the person who switched the setup on while they are an active
+reached, ``Debtor.ended_for``, even if switched off since): to the person who switched the setup on while they are an active
 member, still pass the check switching it on needs and have the morning email on, else to the
 first active owner who does (``_told``). The note is marked done only once that email has gone;
 before that person's morning, or while nobody qualifies, it waits. A note alone is enough for
@@ -362,7 +362,7 @@ async def _ended_notes(
                 .join(Account, Account.id == Debtor.account_id)
                 .where(
                     Debtor.household_id == household_id,
-                    Debtor.enabled.is_(True),
+                    # a setup switched off after it ended is still told
                     Debtor.ended_for.is_not(None),
                     Debtor.ended_noted.is_(False),
                 )
@@ -464,7 +464,6 @@ async def run_reminders(now: datetime | None = None) -> int:
             (
                 await s.execute(
                     select(Debtor.household_id).where(
-                        Debtor.enabled.is_(True),
                         Debtor.ended_for.is_not(None),
                         Debtor.ended_noted.is_(False),
                     ).distinct()

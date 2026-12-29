@@ -219,6 +219,20 @@ describe('MoneyLent', () => {
     expect(button('Remind by email')).toBeDefined()
   })
 
+  it('warns when the person asked to stop, and still lets the owner send one', async () => {
+    const stopped = { ...loan, stopped: true, stopped_on: '2026-12-22' } as Lending
+    api.listLendings.mockResolvedValue([stopped])
+    api.getLending.mockResolvedValue({ ...stopped, entries: [], documents: [], reminders: [] })
+    api.listProjects.mockResolvedValue([])
+    api.listAccounts.mockResolvedValue([])
+    api.accountReminders.mockResolvedValue(setup({ account_id: 'loanacc', is_loan: true, name: 'Ravi', email: 'ravi@example.com', stopped: true }))
+    await render(<MoneyLent />, ['transaction.create'])
+    await click([...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Ravi'))!)
+    expect(byLabel('Asked to stop')!.textContent).toBe('Ravi asked to stop reminders on 22 Dec. You can still send one yourself.')
+    expect(button('Remind on WhatsApp').disabled).toBe(false)
+    expect(button('Remind by email').disabled).toBe(false)
+  })
+
   it('after a repayment the panel shows the new owed figure', async () => {
     const detail = { ...loan, entries: [], documents: [], reminders: [] } as LendingDetail
     api.listLendings.mockResolvedValue([loan])

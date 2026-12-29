@@ -232,6 +232,12 @@ function Reminders({ d, canRecord, onChanged, onError }: { d: LendingDetail; can
   }
   return (
     <>
+      {show && d.stopped && (d.contact_phone || d.contact_email) && (
+        // a warning only: the owner may still send one themselves
+        <p className="text-xs text-amber-700" role="note" aria-label="Asked to stop">
+          {d.person} asked to stop reminders{d.stopped_on ? ` on ${dayMonth(d.stopped_on)}` : ''}. You can still send one yourself.
+        </p>
+      )}
       {show && (d.contact_phone || d.contact_email) && (
         <div className="flex flex-wrap gap-2">
           {d.contact_phone && <button type="button" className={primary} disabled={busy} onClick={() => void whatsapp(d.contact_phone!)}>Remind on WhatsApp</button>}

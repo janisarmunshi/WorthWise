@@ -785,19 +785,12 @@ async def test_ended_note_waits_while_the_morning_email_is_off(env, mails, monke
     day = date(2026, 12, 20)
     await run_reminders(at(day, 8))
     assert [m for m in mails if m[0] == email] == [] and await _noted(sys_sessions, d.id) is False
-    # a switched-off setup is never noted, even once the email is back on
+    # switched off after it ended: the owner still hears once the email is back on
     async with sys_sessions() as s:
         await s.execute(update(Debtor).where(Debtor.id == d.id).values(enabled=False))
         await s.commit()
     assert (await client.put(f"{API}/me/reminders", json={"days_before": 3}, headers=own)).status_code == 200
     await run_reminders(at(day + timedelta(days=1), 8))
-    assert not any("have ended" in m[2] for m in mails if m[0] == email)
-    assert await _noted(sys_sessions, d.id) is False
-    # switched on again: the next morning email carries it
-    async with sys_sessions() as s:
-        await s.execute(update(Debtor).where(Debtor.id == d.id).values(enabled=True))
-        await s.commit()
-    await run_reminders(at(day + timedelta(days=2), 8))
     assert any(ENDED in m[2].splitlines() for m in mails if m[0] == email)
     assert await _noted(sys_sessions, d.id) is True
 
