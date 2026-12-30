@@ -131,3 +131,16 @@ async def test_a_holding_with_trades_cannot_be_removed(env, monkeypatch):
     assert (await client.delete(f"{API}/holdings/{spare['id']}", headers=own)).status_code == 204
     await _trade(client, own, h["id"], kind="buy", on="2026-01-10", units="1", amount="10", pay_account_id=b["cash"])
     assert (await client.delete(f"{API}/holdings/{h['id']}", headers=own)).status_code == 409
+
+
+async def test_a_trade_refuses_a_pay_account_that_is_not_a_bank_or_card(env, monkeypatch):
+    client, _, _ = env
+    own, b, h = await _setup(client, monkeypatch)
+    for body in (
+        {"kind": "buy", "on": "2026-01-10", "units": "10", "amount": "1000", "pay_account_id": b["expense"]},
+        {"kind": "dividend", "on": "2026-01-10", "amount": "50", "pay_account_id": b["expense"]},
+    ):
+        r = await client.post(f"{API}/holdings/{h['id']}/trades", json=body, headers=own)
+        assert r.status_code == 422, r.text
+    detail = (await client.get(f"{API}/holdings/{h['id']}", headers=own)).json()
+    assert detail["trades"] == []

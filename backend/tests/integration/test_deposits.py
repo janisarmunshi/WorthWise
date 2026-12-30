@@ -963,3 +963,17 @@ async def test_the_balance_the_bank_shows_is_checked(env, monkeypatch):
     # only when the details are first added: afterwards interest is confirmed date by date
     r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"balance_today": "52000"}}, headers=own)
     assert r.status_code == 422, r.text
+
+
+async def test_confirming_or_closing_refuses_a_pay_account_that_is_not_a_bank_or_card(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b, deposit={"interest_mode": "paid_quarterly"})
+    txns_before = len(await _txns(client, own))
+    q1 = (await _events(client, own, h, "interest"))[0]
+    r = await _confirm(client, own, h, q1, amount="1800", pay_account_id=b["expense"])
+    assert r.status_code == 422, r.text
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-04-02", "amount": "100500", "pay_account_id": b["expense"]}, headers=own)
+    assert r.status_code == 422, r.text
+    assert len(await _txns(client, own)) == txns_before
+    assert (await _events(client, own, h, "interest"))[0]["id"] == q1["id"]  # still waiting

@@ -275,6 +275,8 @@ async def add_trade(holding_id: uuid.UUID, payload: TradeIn, ctx: RequestContext
     kind = payload.kind
     if kind in ("buy", "sell", "dividend") and payload.pay_account_id is None:
         raise _422("choose the account the money leaves or arrives in")
+    if payload.pay_account_id is not None:
+        await check_pay_account(ctx, payload.pay_account_id)
     try:
         realised = apply(state, Trade(payload.on, kind, payload.units, payload.amount))
     except TradeError as exc:

@@ -254,6 +254,8 @@ async def _settle(ctx: RequestContext, h: Holding, on: date, body: ConfirmIn, ve
 
 
 async def confirm_event(ctx: RequestContext, h: Holding, event_id: uuid.UUID, body: ConfirmIn, today: date) -> None:
+    if body.pay_account_id is not None:
+        await check_pay_account(ctx, body.pay_account_id)
     h = await _lock(ctx, h)
     ev = await _locked_event(ctx, h, event_id)
     if ev.kind == "instalment":
@@ -294,6 +296,8 @@ async def skip_event(ctx: RequestContext, h: Holding, event_id: uuid.UUID, today
 
 
 async def close_deposit(ctx: RequestContext, h: Holding, body: ConfirmIn, today: date) -> None:
+    if body.pay_account_id is not None:
+        await check_pay_account(ctx, body.pay_account_id)
     h = await _lock(ctx, h)
     assert body.on is not None
     await _settle(ctx, h, body.on, body, "Closed early")
