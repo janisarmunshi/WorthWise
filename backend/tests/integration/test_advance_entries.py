@@ -13,7 +13,7 @@ from app.models.transaction import Transaction
 from app.services import system_accounts
 from app.services.plan import period_of, shift_period
 from tests.integration.helpers import (
-    API, TEST_DB_URL, add_rate, auth, book, dev, make_org, post_lines, set_org_currency, signed,
+    API, TEST_DB_URL, add_rate, auth, book, dev, make_org, post_lines, set_org_currency, signed, without_ids,
 )
 
 pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests")
@@ -194,7 +194,7 @@ async def test_hidden_parts_follow_the_advance(env):
     assert {float(ln["amount"]) for ln in (await _get(client, own, clearing_id))["lines"]} == {1000.0}
     seen = await _get(client, ed, clearing_id)
     assert {float(ln["amount"]) for ln in seen["lines"]} == {100.0}
-    assert "1000" not in str(seen) and "900" not in str(seen)
+    assert "1000" not in without_ids(seen) and "900" not in without_ids(seen)
 
 
 async def test_advance_month_must_be_one_of_the_next_12(env):

@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 from app.services.plan import period_of, shift_period
-from tests.integration.helpers import API, TEST_DB_URL, auth, book, dev, make_org, post_txn, set_org_currency, signed
+from tests.integration.helpers import API, TEST_DB_URL, auth, book, dev, make_org, post_txn, set_org_currency, signed, without_ids
 
 pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests")
 
@@ -156,7 +156,7 @@ async def test_hidden_amounts_not_in_projection_or_restricted_actual(env):
     ed_plan = await _plan(client, ed, b["project"])
     assert float(_row(ed_plan, b["expense"])["actual"]) == 200
     assert float(ed_plan["totals"]["spending"]["actual"]) == 200
-    assert "500" not in str(ed_plan)
+    assert "500" not in without_ids(ed_plan)
 
 
 async def test_budget_patch_delete_and_carry(env):

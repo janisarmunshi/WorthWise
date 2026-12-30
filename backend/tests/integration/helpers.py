@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 import uuid
 
@@ -237,3 +238,11 @@ async def post_txn(
     """An expense paid from cash, unless other accounts are given."""
     lines = [(debit or b["expense"], "debit", amount), (credit or b["cash"], "credit", amount)]
     return await post_lines(client, headers, b["project"], lines, **kwargs)
+
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def without_ids(value) -> str:
+    """The text of a reply with every id masked, so a hidden figure can be looked for without a random id matching it."""
+    return _UUID.sub("<id>", str(value))

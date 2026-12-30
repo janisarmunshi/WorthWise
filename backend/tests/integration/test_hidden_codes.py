@@ -14,7 +14,15 @@ import uuid
 import pytest
 from sqlalchemy import text
 
-from tests.integration.helpers import API, EDITOR_PERMS, TEST_DB_URL, auth, make_account, signed
+from tests.integration.helpers import (
+    API,
+    EDITOR_PERMS,
+    TEST_DB_URL,
+    auth,
+    make_account,
+    signed,
+    without_ids,
+)
 from tests.integration.test_currency_transfer import send, world
 
 pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests")
@@ -138,7 +146,7 @@ async def test_posting_to_a_heading_names_it_without_its_code(env):
         "lines": [{"account_id": heading["id"], "direction": "debit", "amount": "1"},
                   {"account_id": w["accra"], "direction": "credit", "amount": "1"}]})
     assert r.status_code in (400, 422), r.text
-    assert "1000" not in r.text
+    assert "1000" not in without_ids(r.text)
 
 
 @pytest.mark.parametrize(("under", "heading"), [("loans", "2200"), ("loan_interest", "5700")])

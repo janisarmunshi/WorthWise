@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.config import settings
-from tests.integration.helpers import API, TEST_DB_URL
+from tests.integration.helpers import API, TEST_DB_URL, without_ids
 from tests.integration.test_hidden_at_rest_figures import _line, _world
 
 pytestmark = pytest.mark.skipif(
@@ -40,7 +40,7 @@ async def test_export_needs_full_amounts_everywhere(env):
     for path in ("/export/transactions.csv", "/export/data"):
         r = await client.get(f"{API}{path}", headers=w["rm"])
         assert r.status_code == 403, (path, r.text)
-        assert "100" not in r.text
+        assert "100" not in without_ids(r.text)
         assert (await client.get(f"{API}{path}", headers=w["own"])).status_code == 200
 
 
