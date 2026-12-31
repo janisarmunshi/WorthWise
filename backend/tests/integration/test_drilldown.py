@@ -166,3 +166,33 @@ async def test_entered_view_single_currency_total_uses_its_places(env):
     sub = found["subtotals"][0]
     assert D(found["total_primary"]) == D(sub["primary"]) == D("1.235")
     assert D(found["total"]) == D(sub["amount"]) == D("1.235")
+
+
+async def test_project_view_over_projects_in_different_currencies_has_no_grand_total(env):
+    """Each project in its own currency: GHS and AED figures are never added into one total."""
+    client, _, _ = env
+    own, _, a, b = await three_currency_books(client)
+    r = await client.get(f"{API}/reports/entries", headers=own, params={
+        "date_to": "2026-12-31", "account_type": "expense", "currency_view": "project"})
+    assert r.status_code == 200, r.text
+    found = r.json()
+    assert found["total_entries"] == 3
+    assert found["total"] is None and found["total_primary"] is None and found["total_secondary"] is None
+    shown = {(e["project_id"], e["currency"]): D(e["converted"]) for e in found["entries"]}
+    assert shown[(a["project"], "USD")] == 30  # 3 USD at 10, in the project's GHS
+    assert shown[(b["project"], "AED")] == 40
+
+
+async def test_project_view_over_projects_sharing_a_currency_totals_in_its_places(env):
+    """Two projects both in KWD: the grand total is there, to KWD's 3 places."""
+    client, _, _ = env
+    own, _ = await make_org(client, currency="KWD")
+    one = await book(client, own, "Kuwait", "KWD")
+    two = await book(client, own, "Salmiya", "KWD")
+    await post_txn(client, own, one, "1.2345", currency="KWD", date="2026-03-05")
+    await post_txn(client, own, two, "2.0004", currency="KWD", date="2026-03-06")
+    r = await client.get(f"{API}/reports/entries", headers=own, params={
+        "date_to": "2026-12-31", "account_type": "expense", "currency_view": "project"})
+    assert r.status_code == 200, r.text
+    found = r.json()
+    assert D(found["total"]) == D("3.235") and D(found["total_primary"]) == D("3.235")

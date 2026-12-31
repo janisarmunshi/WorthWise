@@ -201,8 +201,8 @@ async def entries(rc: ReportContext, f: EntryFilter) -> EntriesReport:
         found_names = list(dict.fromkeys(n for a, n in others.get(txn_id, []) if a != account_id))
         return "Split" if len(found_names) > 1 else "".join(found_names)
 
-    # figures of several currencies have no total
-    several = rc.converter.mode == "entered" and len(sub_p) > 1
+    # figures shown in several currencies have no total (as entered, or projects in their own differing currencies)
+    several = len({target for *_, target in found}) > 1
     out = []
     for t, d, p, desc, payee, a, c, v, conv, target in page:
         amount = two(v["primary"], v["secondary"], c)
