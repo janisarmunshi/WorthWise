@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type DepositEvent, type DepositInterestMode, type HoldingDetail, type HoldingKind } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
 import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, payoutProblem, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, termsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
 import { accountLabel } from '@/lib/accounts'
+import { useOrgKey } from '@/lib/store'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
 const primary = 'px-4 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -318,4 +319,16 @@ export function DepositPanel({ d, accounts, canRecord, onChanged, onError }: { d
       {closing && <CloseEarlyDialog holding={d} accounts={accounts} onClose={() => setClosing(false)} onDone={onChanged} onError={onError} />}
     </div>
   )
+}
+
+/** Confirm a deposit's interest or maturity from outside its page (the dashboard): loads it, then the usual dialog. */
+export function ConfirmFromList({ holdingId, eventId, onClose, onDone, onError }: { holdingId: string; eventId: string; onClose: () => void; onDone: () => void; onError: (e: unknown) => void }) {
+  const k = useOrgKey()
+  const holding = useQuery({ queryKey: k('holding', holdingId), queryFn: () => wwApi.getHolding(holdingId) })
+  const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
+  const event = holding.data?.events.find((e) => e.id === eventId)
+  if (holding.isError) return <Dialog title="Confirm" onClose={onClose}><p className="text-sm text-rose-600">Could not load this deposit.</p></Dialog>
+  if (!holding.data || !accounts.data) return <Dialog title="Confirm" onClose={onClose}><p className="text-sm text-slate-500">Loading…</p></Dialog>
+  if (!event || event.status !== 'waiting') return <Dialog title="Confirm" onClose={onClose}><p className="text-sm text-slate-600">This is already done.</p></Dialog>
+  return <ConfirmEventDialog holding={holding.data} event={event} accounts={accounts.data} onClose={onClose} onDone={onDone} onError={onError} />
 }

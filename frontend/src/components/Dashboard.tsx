@@ -2,6 +2,8 @@ import { lazy, Suspense, useState } from 'react'
 import { InviteCard } from '@/components/InviteCard'
 // the two chart cards bring in the charting library, so they load after the page itself
 const NetWorthHero = lazy(() => import('@/components/dashboard/NetWorthHero').then((m) => ({ default: m.NetWorthHero })))
+// loaded only when someone confirms a deposit's interest or maturity from the list
+const ConfirmFromList = lazy(() => import('@/components/Deposits').then((m) => ({ default: m.ConfirmFromList })))
 const MonthCard = lazy(() => import('@/components/dashboard/MonthCard').then((m) => ({ default: m.MonthCard })))
 const ChartLoading = ({ label }: { label: string }) => (
   <section className="bg-white rounded-xl border border-slate-200 p-4" aria-label={label}><p className="text-sm text-slate-400">Loading…</p></section>
@@ -9,7 +11,9 @@ const ChartLoading = ({ label }: { label: string }) => (
 import { BudgetRing } from '@/components/dashboard/BudgetRing'
 import { DueSoonCard } from '@/components/dashboard/DueSoonCard'
 import { DebtsCard, GoalsCard, ProjectsCard, RecentCard } from '@/components/dashboard/SmallCards'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { recordAccess } from '@/lib/permissions'
+import { errorText } from '@/lib/errors'
 import { useOrgKey, useSession } from '@/lib/store'
 import { useOnboarding } from '@/lib/onboarding'
 import { wwApi, type ReportData } from '@/lib/api'
@@ -44,6 +48,10 @@ function sixMonthsBack(today: string): string {
 export function Dashboard() {
   const k = useOrgKey()
   const today = localToday()
+  const qc = useQueryClient()
+  const { canRecord } = recordAccess(useSession((s) => s.permissions))
+  const [confirming, setConfirming] = useState<{ holdingId: string; eventId: string } | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
   const monthStart = `${today.slice(0, 8)}01`
   const period = today.slice(0, 7)
   const range = { date_from: monthStart, date_to: today, currency_view: 'mine', columns: 'total' }
@@ -175,12 +183,25 @@ export function Dashboard() {
                     {u.mode === 'draft' && <span className="ml-1 text-xs text-slate-500">(you check it)</span>}
                     {u.error && <span className="block text-xs text-rose-600 whitespace-normal" role="alert">{u.error}</span>}
                   </span>
-                  <span className="font-mono shrink-0 whitespace-nowrap">{u.amount ? `${u.estimate ? '≈ ' : ''}${formatMoney(u.amount, u.currency)}` : '—'}</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono whitespace-nowrap">{u.amount ? `${u.estimate ? '≈ ' : ''}${formatMoney(u.amount, u.currency)}` : '—'}</span>
+                    {u.confirm && canRecord && !viewing && u.date <= today && (
+                      <button type="button" className="text-xs text-emerald-700 hover:text-emerald-900 min-h-[32px] px-1" onClick={() => { setConfirmError(null); setConfirming(u.confirm!) }}>Confirm</button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
           )}
           {draftsDue > 0 && <p className="text-xs text-slate-500 mt-1">{draftsDue} of these will wait as drafts for you to enter the amount.</p>}
+          {confirmError && <p className="text-xs text-rose-600 mt-1" role="alert">{confirmError}</p>}
+          {confirming && (
+            <Suspense fallback={null}>
+              <ConfirmFromList {...confirming} onClose={() => setConfirming(null)}
+                onDone={() => { for (const key of ['deposits', 'holding', 'holdings', 'accounts', 'transactions', 'portfolio']) void qc.invalidateQueries({ queryKey: k(key) }) }}
+                onError={(e) => setConfirmError(errorText(e, 'That did not work.'))} />
+            </Suspense>
+          )}
         </section>
       </div>
 

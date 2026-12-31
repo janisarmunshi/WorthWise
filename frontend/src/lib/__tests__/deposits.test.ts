@@ -35,8 +35,12 @@ describe('eventTitle', () => {
 describe('depositUpcoming', () => {
   it('maps an interest event to a draft item', () => {
     expect(depositUpcoming([item()])).toEqual([
-      { id: 'e1', name: 'HDFC FD: Interest to confirm', date: '2026-12-31', amount: '1250.00', currency: 'INR', mode: 'draft', overdue: false, estimate: true },
+      { id: 'e1', name: 'HDFC FD: Interest to confirm', date: '2026-12-31', amount: '1250.00', currency: 'INR', mode: 'draft', overdue: false, estimate: true, confirm: { holdingId: 'h1', eventId: 'e1' } },
     ])
+  })
+  it('lets a maturity be confirmed from the list, but not an instalment', () => {
+    expect(depositUpcoming([item({ kind: 'maturity' })])[0].confirm).toEqual({ holdingId: 'h1', eventId: 'e1' })
+    expect(depositUpcoming([item({ kind: 'instalment' })])[0].confirm).toBeUndefined()
   })
   it('maps an instalment to a post item and keeps overdue', () => {
     const [u] = depositUpcoming([item({ kind: 'instalment', holding_name: 'Post RD', overdue: true })])

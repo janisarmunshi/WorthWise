@@ -24,7 +24,7 @@ export function depositUpcoming(items: DepositUpcoming[]): Upcoming[] {
     currency: i.currency,
     mode: i.kind === 'instalment' ? 'post' as const : 'draft' as const,
     overdue: i.overdue,
-    ...(i.kind === 'interest' || i.kind === 'maturity' ? { estimate: true } : {}),
+    ...(i.kind === 'interest' || i.kind === 'maturity' ? { estimate: true, confirm: { holdingId: i.holding_id, eventId: i.event_id } } : {}),
     ...(i.last_error ? { error: i.kind === 'instalment' ? `RD instalment failed: ${i.last_error}` : i.last_error } : {}),
   }))
 }

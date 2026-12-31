@@ -38,6 +38,8 @@ export interface Upcoming {
   error?: string
   /** The amount is an estimate, shown with ≈. */
   estimate?: boolean
+  /** A deposit's interest or maturity: confirmed from the list once it is due. */
+  confirm?: { holdingId: string; eventId: string }
 }
 
 const addDays = (day: string, n: number): string => {
