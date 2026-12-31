@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { columnHeading, currencyColumns, headerGroupClass, headerGroups, partLabel } from '@/components/reports/format'
+import { chartColumn, columnHeading, currencyColumns, drillTitle, headerGroupClass, headerGroups, partLabel } from '@/components/reports/format'
 import type { ReportColumn, ReportData } from '@/lib/api'
 
 const col = (key: string, label: string, kind: string, currency: string | null): ReportColumn => ({
@@ -82,5 +82,32 @@ describe('surplus drill in the as-entered view', () => {
     const r = currencyColumns(entered, 'EUR')
     expect(r.columns).toEqual([])
     expect(r.rows).toEqual([])
+  })
+})
+
+describe('chartColumn', () => {
+  const months = report(null, [part('m1', 'Jan 2026', 'primary'), part('m1', 'Jan 2026', 'secondary'), part('m1', 'Jan 2026', 'total')])
+  it('takes the chosen column', () => {
+    expect(chartColumn(months, 'm1~secondary')).toBe(1)
+  })
+  it('falls back to a total, never a Primary-only part', () => {
+    expect(chartColumn(months, 'total')).toBe(2)
+    const plain = report('INR', [col('a', 'A', 'project', 'INR'), col('total', 'Total', 'total', 'INR')])
+    expect(chartColumn(plain, 'missing')).toBe(1)
+    expect(chartColumn(report('INR', [col('a', 'A', 'project', 'INR')]), 'missing')).toBe(0)
+  })
+})
+
+describe('drillTitle', () => {
+  it('names the part that was clicked', () => {
+    expect(drillTitle('Groceries', part('m1', 'Jan 2026', 'secondary'))).toBe('Groceries — Jan 2026, Secondary')
+    expect(drillTitle('Groceries', part('m1', 'Jan 2026', 'total'))).toBe('Groceries — Jan 2026, Total')
+    expect(drillTitle('Groceries', col('total', 'Total', 'total', 'INR'))).toBe('Groceries — Total')
+  })
+})
+
+describe('headerGroupClass padding', () => {
+  it('leaves vertical padding to the cell, so the two never clash', () => {
+    expect(headerGroupClass({ split: true }).split(/\s+/).filter((c) => c.startsWith('py-'))).toEqual([])
   })
 })

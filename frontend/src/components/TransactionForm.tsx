@@ -419,6 +419,8 @@ export function TransactionForm({ mode, initial, txnId, projects, accounts, onSa
             />
             <span className="w-[4.5rem] sm:w-24 text-right text-xs font-mono text-slate-600 truncate" title="Line total: primary + secondary">
               <span className="sr-only">Total, line {i + 1}: </span>
+              {/* on a phone there are no column names: the = marks the line total */}
+              <span aria-hidden="true" className="sm:hidden text-slate-400">= </span>
               {formatMoney(secondaryOn || secondaryLost ? rowTotal(r) : unitsToString(toUnits(r.primary)), f.currency)}
             </span>
             <input aria-label={`Memo, line ${i + 1}`} value={r.memo} onKeyDown={enterAsTab} onChange={(e) => setRow(i, { memo: e.target.value })} placeholder="memo" maxLength={500} className={`${cell} flex-1 min-w-[8rem] sm:min-w-0 sm:flex-none sm:w-24 xl:w-36`} />

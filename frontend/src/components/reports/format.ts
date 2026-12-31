@@ -32,7 +32,7 @@ export function partLabel(c: ReportColumn): string {
 /** Consecutive columns of one group share a heading; a column without parts is its own span. */
 /** Classes for a top heading cell: a split group is centred over its parts, a single column right-aligned. */
 export function headerGroupClass(g: { split: boolean }): string {
-  return `py-1 pl-3 font-medium whitespace-nowrap ${g.split ? 'text-center' : 'text-right'}`
+  return `pl-3 font-medium whitespace-nowrap ${g.split ? 'text-center' : 'text-right'}`
 }
 
 /** Only one currency's columns of an as-entered report: its Primary, Secondary and Total, or its plain column. */
@@ -58,4 +58,21 @@ export function headerGroups(report: ReportData): { key: string; label: string; 
     last = c.part ? c.group : null
   }
   return groups
+}
+
+/** The title above a drill-down: the row, the column, and the part when the column is split. */
+export function drillTitle(rowLabel: string, column: ReportColumn): string {
+  return `${rowLabel} — ${column.label}${column.part ? `, ${partLabel(column)}` : ''}`
+}
+
+/** The column a chart draws: the chosen one, else a total (never a Primary- or Secondary-only part), else the first. */
+export function chartColumn(report: ReportData, choice: string): number {
+  const cols = report.columns
+  const chosen = cols.findIndex((c) => c.key === choice)
+  if (chosen >= 0) return chosen
+  const whole = (c: ReportColumn) => !c.part || c.part === 'total'
+  const total = cols.findIndex((c) => c.kind === 'total' && whole(c))
+  if (total >= 0) return total
+  const anyWhole = cols.findIndex((c) => c.part === 'total')
+  return anyWhole >= 0 ? anyWhole : Math.max(0, cols.findIndex(whole))
 }

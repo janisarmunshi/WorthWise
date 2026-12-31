@@ -3,7 +3,7 @@ import type { DrillRef, ReportData, ReportRow } from '@/lib/api'
 import { visibleRows } from '@/lib/rows'
 import { GROUP_PALETTE, changeTone, groupColors, isPeriod } from '@/lib/reportLook'
 import { useIsDark } from '@/lib/theme'
-import { cellText, headerGroupClass, headerGroups, partLabel } from './format'
+import { cellText, drillTitle, headerGroupClass, headerGroups, partLabel } from './format'
 
 interface Props {
   report: ReportData
@@ -52,6 +52,9 @@ export function ReportTable({ report, onDrill, hide, collapsible, changes = fals
   }
   if (!rows.length) return <p className="text-sm text-slate-500">Nothing to show for this period and these projects.</p>
   const width = report.columns.length + 1
+  // a year of months (or more) packs its figures closer, so it fits a laptop screen without scrolling
+  const dense = report.columns.length > 8
+  const pad = dense ? 'pl-2 pr-2' : 'pl-3 pr-4'
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 print:border-0">
       <table className="w-full text-sm tabular-nums">
@@ -64,7 +67,7 @@ export function ReportTable({ report, onDrill, hide, collapsible, changes = fals
                 scope={g.split ? 'colgroup' : 'col'}
                 colSpan={g.span}
                 rowSpan={split && !g.split ? 2 : 1}
-                className={`${headerGroupClass(g)} py-2.5 pr-4 last:pr-4`}
+                className={`${headerGroupClass(g)} py-2.5 ${dense ? 'pr-2' : 'pr-4'}`}
               >
                 {g.label}
               </th>
@@ -73,7 +76,7 @@ export function ReportTable({ report, onDrill, hide, collapsible, changes = fals
           {split && (
             <tr className="text-xs text-slate-500 border-b border-slate-200">
               {report.columns.filter((c) => c.part).map((c) => (
-                <th key={c.key} scope="col" className="py-1.5 pl-3 text-right font-medium whitespace-nowrap">{partLabel(c)}</th>
+                <th key={c.key} scope="col" className={`py-1.5 ${dense ? 'pl-2' : 'pl-3'} text-right font-medium whitespace-nowrap`}>{partLabel(c)}</th>
               ))}
             </tr>
           )}
@@ -119,9 +122,9 @@ export function ReportTable({ report, onDrill, hide, collapsible, changes = fals
                 const tone = news === 'good' ? 'text-gain' : news === 'bad' || (!changes && neg) ? 'text-rose-600' : ''
                 const shown = changes && text && raw !== null && !neg && !/^-?0(\.0*)?$/.test(raw) ? `+${text}` : changes && raw === null ? '—' : text
                 return (
-                  <td key={c.key} className={`py-2 pl-3 pr-4 text-right whitespace-nowrap ${tone} ${i === lastIndex && !bottom && !strong ? 'bg-slate-50/70' : ''}`}>
+                  <td key={c.key} className={`py-2 ${pad} text-right whitespace-nowrap ${dense ? 'text-xs' : ''} ${tone} ${i === lastIndex && !bottom && !strong ? 'bg-slate-50/70' : ''}`}>
                     {ref && text ? (
-                      <button onClick={() => onDrill(ref, `${row.label} — ${c.label}`)} className="hover:underline hover:text-emerald-700" title="Show the entries behind this figure">
+                      <button onClick={() => onDrill(ref, drillTitle(row.label, c))} className="hover:underline hover:text-emerald-700" title="Show the entries behind this figure">
                         {shown}
                       </button>
                     ) : (

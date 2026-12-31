@@ -12,7 +12,7 @@ import { Revaluation } from './Revaluation'
 import { FilterBar } from './FilterBar'
 import { MissingRates } from './MissingRates'
 import { ReportTable } from './ReportTable'
-import { amount } from './format'
+import { amount, chartColumn } from './format'
 import { canShowChanges, changesOf } from '@/lib/reportLook'
 
 // family reports first; the rest sit after a "For accountants" divider
@@ -259,7 +259,7 @@ function Report({ viewKey, label, name, params, organization, projectNames, onDr
       ?? report.columns.filter((c) => c.kind === 'currency' || c.kind === 'project').map((c) => ({ key: c.key, label: c.label }))
     : []
   const choice = choices.find((c) => c.key === picked)?.key ?? choices[0]?.key ?? 'total'
-  const column = Math.max(0, report.columns.findIndex((c) => c.key === choice))
+  const column = chartColumn(report, choice)
   const changeable = viewKey !== 'flow' && canShowChanges(report)
   const changes = changeable && showChanges
 

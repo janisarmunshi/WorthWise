@@ -103,19 +103,19 @@ function Entries({ query, drill, onOpenRates }: { query: ReportQuery; drill: Dri
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
-              <th className="py-1 pr-2">Date</th>
-              <th className="pr-2">Project</th>
-              <th className="pr-2">Description</th>
-              <th className="pr-2">Account</th>
-              <th className="pr-2">Other account</th>
-              <th className="pr-2 text-right">Primary</th>
-              <th className="pr-2 text-right">Secondary</th>
-              <th className="pr-2 text-right">Total</th>
+              <th className="py-1 pr-3">Date</th>
+              <th className="pr-3">Project</th>
+              <th className="pr-3 min-w-[12rem]">Description</th>
+              <th className="pr-3 min-w-[8rem]">Account</th>
+              <th className="pr-3 min-w-[8rem]">Other account</th>
+              <th className="pr-3 text-right whitespace-nowrap">Primary</th>
+              <th className="pr-3 text-right whitespace-nowrap">Secondary</th>
+              <th className="pr-3 text-right whitespace-nowrap">Total</th>
               {converted && (
                 <>
-                  <th className="pr-2 text-right">Primary in {d.currency}</th>
-                  <th className="pr-2 text-right">Secondary in {d.currency}</th>
-                  <th className="text-right">Total in {d.currency}</th>
+                  <th className="pr-3 text-right whitespace-nowrap">Primary in {d.currency}</th>
+                  <th className="pr-3 text-right whitespace-nowrap">Secondary in {d.currency}</th>
+                  <th className="text-right whitespace-nowrap">Total in {d.currency}</th>
                 </>
               )}
             </tr>
@@ -123,19 +123,19 @@ function Entries({ query, drill, onOpenRates }: { query: ReportQuery; drill: Dri
           <tbody>
             {d.entries.map((e, i) => (
               <tr key={`${e.transaction_id}-${e.account_id}-${i}`} onClick={() => setOpen(e.transaction_id)} className="border-b border-slate-100 cursor-pointer hover:bg-slate-50">
-                <td className="py-1 pr-2 whitespace-nowrap">{e.date}</td>
-                <td className="pr-2">{e.project_name}</td>
-                <td className="pr-2">{e.description || e.payee || '—'}</td>
-                <td className="pr-2">{e.account_name}</td>
-                <td className="pr-2 text-slate-600">{e.other_accounts}</td>
-                <td className="pr-2 text-right font-mono whitespace-nowrap">{e.currency} {amount(e.primary, e.currency)}</td>
-                <td className="pr-2 text-right font-mono whitespace-nowrap">{amount(e.secondary, e.currency)}</td>
-                <td className="pr-2 text-right font-mono whitespace-nowrap">{amount(e.amount, e.currency)}</td>
+                <td className="py-1 pr-3 whitespace-nowrap">{e.date}</td>
+                <td className="pr-3">{e.project_name}</td>
+                <td className="pr-3">{e.description || e.payee || '—'}</td>
+                <td className="pr-3">{e.account_name}</td>
+                <td className="pr-3 text-slate-600">{e.other_accounts}</td>
+                <td className="pr-3 text-right font-mono whitespace-nowrap">{e.currency} {amount(e.primary, e.currency)}</td>
+                <td className="pr-3 text-right font-mono whitespace-nowrap">{amount(e.secondary, e.currency)}</td>
+                <td className="pr-3 text-right font-mono whitespace-nowrap">{amount(e.amount, e.currency)}</td>
                 {converted && (
                   <>
-                    <td className="pr-2 text-right font-mono">{e.converted_primary === null ? '' : amount(e.converted_primary, d.currency)}</td>
-                    <td className="pr-2 text-right font-mono">{e.converted_secondary === null ? '' : amount(e.converted_secondary, d.currency)}</td>
-                    <td className="text-right font-mono">{e.converted === null ? '' : amount(e.converted, d.currency)}</td>
+                    <td className="pr-3 text-right font-mono whitespace-nowrap">{e.converted_primary === null ? '' : amount(e.converted_primary, d.currency)}</td>
+                    <td className="pr-3 text-right font-mono whitespace-nowrap">{e.converted_secondary === null ? '' : amount(e.converted_secondary, d.currency)}</td>
+                    <td className="text-right font-mono whitespace-nowrap">{e.converted === null ? '' : amount(e.converted, d.currency)}</td>
                   </>
                 )}
               </tr>
@@ -148,17 +148,20 @@ function Entries({ query, drill, onOpenRates }: { query: ReportQuery; drill: Dri
             <p key={s.currency} className="text-slate-600">
               {s.currency} entries:{' '}
               <span className="font-mono">
-                P {amount(s.primary, s.currency)} · S {amount(s.secondary, s.currency)} · T {amount(s.amount, s.currency)}
+                Primary {amount(s.primary, s.currency)} · Secondary {amount(s.secondary, s.currency)} · Total {amount(s.amount, s.currency)}
               </span>
             </p>
           ))}
+          {d.total === null && d.subtotals.length > 1 && (
+            <p className="text-xs text-slate-500">No grand total: these entries are in different currencies.</p>
+          )}
           {d.total !== null && (
             <p className="font-semibold">
               Total {d.currency ?? ''}:{' '}
               <span className="font-mono">
                 {(() => {
                   const c = d.currency ?? d.subtotals[0]?.currency ?? null
-                  return `P ${amount(d.total_primary ?? d.total, c)} · S ${amount(d.total_secondary ?? '0', c)} · T ${amount(d.total, c)}`
+                  return `Primary ${amount(d.total_primary ?? d.total, c)} · Secondary ${amount(d.total_secondary ?? '0', c)} · Total ${amount(d.total, c)}`
                 })()}
               </span>
             </p>
