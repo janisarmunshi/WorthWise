@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { depositUpcoming, emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
+import { depositUpcoming, emptyLaterTerms, payoutProblem, rateProblem, termsProblem, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
 import type { DepositUpcoming } from '@/lib/api'
 
 const item = (over: Partial<DepositUpcoming> = {}): DepositUpcoming => ({
@@ -188,5 +188,58 @@ describe('the bank balance is compared with what was paid in, not with units', (
   it('warns an RD that unrecorded instalments would count as interest', () => {
     expect(rdBalanceNote('recurring_deposit')).toBe('Record every instalment already paid as a Buy first: anything above what is recorded is booked as interest.')
     expect(rdBalanceNote('fixed_deposit')).toBeNull()
+  })
+})
+
+describe('rateProblem', () => {
+  it('takes a rate above 0 and up to 50% a year', () => {
+    expect(rateProblem('7.1')).toBeNull()
+    expect(rateProblem('50')).toBeNull()
+    expect(rateProblem('')).toBe('Enter the interest rate')
+    expect(rateProblem('0')).toBe('Enter the interest rate')
+    expect(rateProblem('abc')).toBe('Enter the interest rate')
+    expect(rateProblem('50.01')).toBe('The rate can’t be more than 50% a year')
+  })
+  it('is checked on a new deposit and on terms added later', () => {
+    const ok: DepositForm = { start: '2026-01-01', maturity: '2027-01-01', amount: '100000', instalment: '', payAccountId: 'bank', running: false }
+    expect(validateDeposit('fixed_deposit', { ...ok, rate: '60' })).toBe('The rate can’t be more than 50% a year')
+    expect(validateDeposit('fixed_deposit', { ...ok, rate: '' })).toBe('Enter the interest rate')
+    expect(validateDeposit('fixed_deposit', { ...ok, rate: '7' })).toBeNull()
+    const later: LaterTerms = { ...emptyLaterTerms(), rate: '51', maturity: '2027-01-01' }
+    expect(laterTermsProblem('fixed_deposit', later, '2026-06-01')).toBe('The rate can’t be more than 50% a year')
+  })
+})
+
+describe('payoutProblem', () => {
+  const ok = { on: '2026-04-01', today: '2026-04-02', amount: '1800', tds: '', maturity: false, payId: '', renew: '', rate: '7', until: '' }
+  it('is null for a plain interest confirmation', () => {
+    expect(payoutProblem(ok)).toBeNull()
+  })
+  it('refuses a date after today', () => {
+    expect(payoutProblem({ ...ok, on: '2026-04-03' })).toBe('The date can’t be after today')
+  })
+  it('checks the renewed deposit’s rate', () => {
+    const mat = { ...ok, maturity: true, payId: 'bank', renew: '1000', until: '2027-04-01' }
+    expect(payoutProblem(mat)).toBeNull()
+    expect(payoutProblem({ ...mat, rate: '0' })).toBe('Enter a rate above 0 and up to 50% for the renewed deposit')
+    expect(payoutProblem({ ...mat, rate: '75' })).toBe('Enter a rate above 0 and up to 50% for the renewed deposit')
+    expect(payoutProblem({ ...mat, renew: '5000' })).toBe('You can renew at most what the bank paid')
+  })
+})
+
+describe('termsProblem', () => {
+  const ok = { rate: '7', maturity: '2027-01-01', instalment: '', payId: 'bank', mode: 'kept' as const }
+  it('is null for valid terms', () => {
+    expect(termsProblem(false, ok, '2026-01-01')).toBeNull()
+  })
+  it('checks the rate is up to 50%', () => {
+    expect(termsProblem(false, { ...ok, rate: '55' }, '2026-01-01')).toBe('The rate can’t be more than 50% a year')
+  })
+  it('keeps an RD’s instalment account', () => {
+    expect(termsProblem(true, { ...ok, instalment: '1000', payId: '' }, '2026-01-01')).toBe('Choose the account the instalments are paid from')
+  })
+  it('needs an account when interest is paid out', () => {
+    expect(termsProblem(false, { ...ok, payId: '', mode: 'paid_quarterly' }, '2026-01-01')).toBe('Choose the account the interest is paid to')
+    expect(termsProblem(false, { ...ok, payId: '' }, '2026-01-01')).toBeNull()
   })
 })

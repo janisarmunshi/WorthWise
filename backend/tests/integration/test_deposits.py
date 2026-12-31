@@ -575,7 +575,7 @@ async def test_interest_confirms_after_a_later_instalment(env, monkeypatch):
     q1 = (await _events(client, own, h, "interest"))[0]
     assert q1["due_date"] == "2026-04-01"
     r = await _confirm(client, own, h, q1, amount=q1["expected"])
-    assert r.status_code == 201 or r.status_code == 200, r.text
+    assert r.status_code == 200, r.text
     assert (await _txn(client, own, "Interest: RD"))["date"] == "2026-04-01"
     await _books_agree(client, own, h)
 
@@ -977,3 +977,65 @@ async def test_confirming_or_closing_refuses_a_pay_account_that_is_not_a_bank_or
     assert r.status_code == 422, r.text
     assert len(await _txns(client, own)) == txns_before
     assert (await _events(client, own, h, "interest"))[0]["id"] == q1["id"]  # still waiting
+
+
+async def test_a_full_renewal_moves_everything_into_the_new_deposit(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2027, 1, 5))
+    h = await _deposit(client, own, b)
+    await _confirm_quarters(client, own, h)
+    cash_before = await _balance(client, own, b["cash"])
+    mat = (await _events(client, own, h, "maturity"))[0]
+    terms = {"start_date": "2027-01-01", "maturity_date": "2028-01-01", "rate": "7.5", "amount": "1", "pay_account_id": b["cash"], "deposit_ref": "SBI 5678"}
+    r = await _confirm(client, own, h, mat, amount="107396.74", renew="107396.74", new_terms=terms)
+    assert r.status_code == 200, r.text
+    closing = await _txn(client, own, "Matured: SBI FD")
+    assert await _lines(client, own, closing) == {("SBI 5678", "debit"): D("107396.74"), ("SBI FD", "credit"): D("107396.74")}
+    assert await _balance(client, own, b["cash"]) == cash_before
+    new = next(x for x in (await client.get(f"{API}/holdings", headers=own)).json() if x["deposit"] and x["deposit"]["renewed_from_id"] == h["id"])
+    nd = await _books_agree(client, own, new)
+    assert D(nd["deposit"]["book_balance"]) == D("107396.74") and nd["deposit"]["closed_on"] is None
+    assert (await _detail(client, own, h))["deposit"]["closed_on"] == "2027-01-01"
+    await _no_realised_lines(client, own)
+
+
+async def test_confirming_or_closing_refuses_a_date_after_today(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    count = len(await _txns(client, own))
+    q1 = (await _events(client, own, h, "interest"))[0]
+    r = await _confirm(client, own, h, q1, amount="1800", on="2026-04-05")
+    assert r.status_code == 422 and "after today" in r.json()["detail"]
+    r = await client.post(f"{API}/holdings/{h['id']}/close", json={"on": "2026-04-10", "amount": "100000", "pay_account_id": b["cash"]}, headers=own)
+    assert r.status_code == 422 and "after today" in r.json()["detail"]
+    assert (await _confirm(client, own, h, q1, amount="1800")).status_code == 200
+    q2 = (await _events(client, own, h, "interest"))[0]
+    assert q2["due_date"] == "2026-07-01"
+    r = await _confirm(client, own, h, q2, amount="1800")  # its due date has not come yet
+    assert r.status_code == 422 and "after today" in r.json()["detail"]
+    assert len(await _txns(client, own)) == count + 1
+
+
+async def test_interest_cannot_be_dated_before_the_deposit_opened(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    count = len(await _txns(client, own))
+    q1 = (await _events(client, own, h, "interest"))[0]
+    r = await _confirm(client, own, h, q1, amount="1800", on="2025-12-31")
+    assert r.status_code == 422 and "2026-01-01" in r.json()["detail"]
+    assert len(await _txns(client, own)) == count
+    assert (await _events(client, own, h, "interest"))[0]["id"] == q1["id"]
+
+
+async def test_an_interest_date_does_not_take_a_renewal(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b)
+    count = len(await _txns(client, own))
+    q1 = (await _events(client, own, h, "interest"))[0]
+    terms = {"start_date": "2026-04-01", "maturity_date": "2027-04-01", "rate": "7.5", "amount": "1", "pay_account_id": b["cash"]}
+    r = await _confirm(client, own, h, q1, amount="1800", renew="1800", new_terms=terms)
+    assert r.status_code == 422 and "maturity" in r.json()["detail"]
+    assert len(await _txns(client, own)) == count

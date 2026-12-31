@@ -37,10 +37,21 @@ export interface DepositForm {
   payAccountId: string
   running: boolean
   interestMode?: DepositInterestMode
+  /** checked when given: the create form sends it */
+  rate?: string
+}
+
+/** A deposit's yearly rate: above 0 and at most 50%, as the server takes it. */
+export function rateProblem(rate: string): string | null {
+  const r = normalizeAmount(rate)
+  if (r === null || toUnits(r) <= 0n) return 'Enter the interest rate'
+  if (toUnits(r) > toUnits('50')) return 'The rate can’t be more than 50% a year'
+  return null
 }
 
 /** The first thing wrong with a new deposit, in plain words; null when it can be saved. */
 export function validateDeposit(kind: HoldingKind, f: DepositForm): string | null {
+  if (f.rate !== undefined && rateProblem(f.rate)) return rateProblem(f.rate)
   if (!f.maturity || !f.start || f.maturity <= f.start) return 'Choose the maturity date after the start date'
   if (kind === 'recurring_deposit' && toUnits(f.instalment) <= 0n) return 'Enter the monthly instalment'
   if (!f.payAccountId && (kind === 'recurring_deposit' || !f.running)) return 'Choose the account the money comes from'
@@ -134,7 +145,7 @@ export const emptyLaterTerms = (): LaterTerms => ({
 /** The first thing wrong, in plain words; null when the details can be saved. */
 export function laterTermsProblem(kind: HoldingKind, t: LaterTerms, today: string, held = '0'): string | null {
   const rd = kind === 'recurring_deposit'
-  if (toUnits(t.rate) <= 0n) return 'Enter the interest rate'
+  if (rateProblem(t.rate)) return rateProblem(t.rate)
   if (!t.maturity || t.maturity <= today) return 'Choose a maturity date after today'
   if (t.start && t.start > today) return 'The start date can’t be after today'
   if (rd && toUnits(t.instalment) <= 0n) return 'Enter the monthly instalment'
@@ -165,4 +176,44 @@ export function toLaterTerms(kind: HoldingKind, t: LaterTerms): DepositTermsUpda
     pay_account_id: t.payAccountId || null,
     ...(t.balance.trim() ? { balance_today: normalizeAmount(t.balance) } : {}),
   }
+}
+
+/** What the confirm-interest, confirm-maturity and close-early dialogs hold. */
+export interface Payout {
+  on: string
+  today: string
+  amount: string
+  tds: string
+  /** a maturity or an early close: the money leaves the deposit and may be renewed */
+  maturity: boolean
+  payId: string
+  renew: string
+  rate: string
+  until: string
+}
+
+/** The first thing wrong with a payout, in plain words; null when it can be sent. */
+export function payoutProblem(p: Payout): string | null {
+  const amt = normalizeAmount(p.amount)
+  const renewAmt = normalizeAmount(p.renew)
+  const renewing = p.maturity && !!renewAmt && toUnits(renewAmt) > 0n
+  if (!p.on) return 'Choose the date'
+  if (p.on > p.today) return 'The date can’t be after today'
+  if (tdsProblem(p.tds)) return tdsProblem(p.tds)
+  if (amt === null) return 'Enter what the bank paid'
+  if (p.maturity && !p.payId) return 'Choose the account the money goes into'
+  if (renewing && toUnits(renewAmt!) > toUnits(amt)) return 'You can renew at most what the bank paid'
+  if (renewing && rateProblem(p.rate)) return 'Enter a rate above 0 and up to 50% for the renewed deposit'
+  if (renewing && (!p.until || p.until <= p.on)) return 'Choose the maturity date of the renewed deposit, after today'
+  return null
+}
+
+/** The "Change the terms" form; the account rule is the server's: an RD, or interest paid out, needs one. */
+export function termsProblem(rd: boolean, t: { rate: string; maturity: string; instalment: string; payId: string; mode: DepositInterestMode }, startDate: string | null): string | null {
+  if (rateProblem(t.rate)) return rateProblem(t.rate)
+  if (!t.maturity || (startDate && t.maturity <= startDate)) return 'Choose the maturity date after the start date'
+  if (rd && toUnits(t.instalment) <= 0n) return 'Enter the monthly instalment'
+  if (rd && !t.payId) return 'Choose the account the instalments are paid from'
+  if (!t.payId && t.mode !== 'kept') return 'Choose the account the interest is paid to'
+  return null
 }

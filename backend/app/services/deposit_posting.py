@@ -111,6 +111,16 @@ def _422(detail: str) -> HTTPException:
     return HTTPException(status_code=422, detail=detail)
 
 
+def _broken(what: object) -> RuntimeError:
+    """A books invariant failed: raised (never an assert, which -O removes) so the request rolls back."""
+    return RuntimeError(f"deposit books check failed: {what}")
+
+
+def _not_after_today(on: date, today: date) -> None:
+    if on > today:
+        raise _422(f"{on} is after today: confirm it once the bank has paid")
+
+
 async def check_pay_account(ctx: RequestContext, account_id: uuid.UUID) -> None:
     """A deposit is paid from, and pays into, an asset or liability account of this household (a bank, or a credit card)."""
     acc = (await ctx.db.execute(select(Account).where(Account.id == account_id, Account.household_id == ctx.household_id))).scalar_one_or_none()
@@ -146,7 +156,8 @@ async def _post(ctx: RequestContext, h: Holding, on: date, description: str, deb
     """One balanced entry from signed amounts: positive is a debit, negative a credit, zero is left out."""
     from app.api.v1.transactions import create_transaction
 
-    assert sum((a for _, a in debits), Decimal(0)) == 0, debits
+    if sum((a for _, a in debits), Decimal(0)) != 0:
+        raise _broken(debits)
     lines = [TransactionLineInput(account_id=acc, direction="debit" if a > 0 else "credit", amount=abs(a)) for acc, a in debits if a != 0]
     made = await create_transaction(
         TransactionCreate(project_id=h.project_id, date=on, currency=h.currency, status=TransactionStatus.posted, description=description, lines=lines), ctx,
@@ -184,7 +195,8 @@ async def _renewal(ctx: RequestContext, h: Holding, body: ConfirmIn, on: date, p
     from app.api.v1.holdings import PARENT, _account
 
     nt = body.new_terms
-    assert nt is not None
+    if nt is None:
+        raise _422("give the renewed deposit's rate, term and interest mode")
     if nt.maturity_date <= on:
         raise _422(f"the renewed deposit must mature after {on}")
     if nt.interest_mode != "kept" and pay is None:
@@ -232,17 +244,20 @@ async def _settle(ctx: RequestContext, h: Holding, on: date, body: ConfirmIn, ve
         if M != B:
             await _trade(ctx, h, on, INTEREST, M - B, txn)
     state, book, _ = figures(await _trades(ctx, h))
-    assert book == M, (book, M)
+    if book != M:
+        raise _broken((book, M))
     debits: list[tuple[uuid.UUID, Decimal]] = [(h.account_id, -M)]
     if M - R > 0:
-        assert pay is not None
+        if pay is None:
+            raise _broken("no pay account")
         debits.append((pay, M - R))
     if new is not None:
         debits.append((new.account_id, R))
     txn = await _post(ctx, h, on, f"{verb}: {h.name}", debits)
     # every unit at its cost, so nothing is gained or lost: all the return went in as interest
     gained = apply(state, Trade(on, SELL, state.units, M))
-    assert gained is not None and money(gained.gain) == 0, gained
+    if gained is None or money(gained.gain) != 0:
+        raise _broken(gained)
     sell = await _trade(ctx, h, on, SELL, M, txn, units=gained.units)
     h.closed_on = on
     if new is not None:
@@ -266,7 +281,13 @@ async def confirm_event(ctx: RequestContext, h: Holding, event_id: uuid.UUID, bo
     if earlier is not None:
         raise _409("an earlier interest date is still waiting: confirm the earlier one first")
     on = body.on or ev.due_date
+    _not_after_today(on, today)
     if ev.kind == "interest":
+        if body.renew > 0 or body.new_terms is not None:
+            raise _422("a deposit is renewed at its maturity, not on an interest date")
+        opened = min((t.on for t in await _trades(ctx, h)), default=None)
+        if opened is not None and on < opened:
+            raise _422(f"the interest date can't be before the deposit opened on {opened}")
         if body.amount + body.tds == 0:
             raise _422("enter the interest, or skip this date")
         kept = h.interest_mode == "kept"
@@ -298,8 +319,10 @@ async def skip_event(ctx: RequestContext, h: Holding, event_id: uuid.UUID, today
 async def close_deposit(ctx: RequestContext, h: Holding, body: ConfirmIn, today: date) -> None:
     if body.pay_account_id is not None:
         await check_pay_account(ctx, body.pay_account_id)
+    if body.on is None:
+        raise _422("enter the date the deposit was closed")
+    _not_after_today(body.on, today)
     h = await _lock(ctx, h)
-    assert body.on is not None
     await _settle(ctx, h, body.on, body, "Closed early")
     await _skip_rest(ctx, h)
 

@@ -4,7 +4,7 @@ import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, tdsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
+import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, payoutProblem, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, termsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
 import { accountLabel } from '@/lib/accounts'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5 min-h-[44px] bg-white'
@@ -108,15 +108,8 @@ function PayoutForm({ holding, accounts, title, intro, event, early, submitLabel
   const amt = normalizeAmount(amount)
   const renewAmt = normalizeAmount(renew)
   const renewing = maturity && !!renewAmt && toUnits(renewAmt) > 0n
-  const problem =
-    !on ? 'Choose the date'
-    : tdsProblem(tds) ? tdsProblem(tds)
-    : amt === null ? 'Enter what the bank paid'
-    : maturity && !payId ? 'Choose the account the money goes into'
-    : renewing && toUnits(renewAmt!) > toUnits(amt) ? 'You can renew at most what the bank paid'
-    : renewing && !normalizeAmount(rate) ? 'Enter the rate of the renewed deposit'
-    : renewing && (!until || until <= on) ? 'Choose the maturity date of the renewed deposit, after today'
-    : null
+  const today = localToday()
+  const problem = payoutProblem({ on, today, amount, tds, maturity, payId, renew, rate, until })
   const send = useMutation({
     mutationFn: () => {
       const body: DepositConfirm = {
@@ -137,7 +130,7 @@ function PayoutForm({ holding, accounts, title, intro, event, early, submitLabel
     <Dialog title={title} onClose={onClose}>
       <div className="text-xs text-slate-600">{intro}</div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <Labelled label="Date"><input type="date" value={on} onChange={(e) => setOn(e.target.value)} className={`${field} w-full`} /></Labelled>
+        <Labelled label="Date"><input type="date" value={on} max={today} onChange={(e) => setOn(e.target.value)} className={`${field} w-full`} /></Labelled>
         <Labelled label={maturity ? 'Amount the bank paid' : 'Interest the bank added'}><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${field} w-full text-right`} /></Labelled>
         <Labelled label="Tax deducted (TDS), if any"><input inputMode="decimal" value={tds} onChange={(e) => setTds(e.target.value)} placeholder="0" className={`${field} w-full text-right`} /></Labelled>
         {maturity && <AccountSelect label="Pay into" value={payId} onChange={setPayId} accounts={payableAccounts(accounts, holding.account_id)} blank="Choose an account…" />}
@@ -186,7 +179,7 @@ function TermsForm({ d, accounts, onSaved, onError }: { d: HoldingDetail; accoun
   const set = (patch: Partial<Terms>) => setT((x) => ({ ...x, ...patch }))
   const rate = normalizeAmount(t.rate)
   const inst = normalizeAmount(t.instalment)
-  const problem = !rate || toUnits(rate) <= 0n ? 'Enter the interest rate' : !t.maturity || (dep.start_date && t.maturity <= dep.start_date) ? 'Choose the maturity date after the start date' : rd && (!inst || toUnits(inst) <= 0n) ? 'Enter the monthly instalment' : null
+  const problem = termsProblem(rd, { rate: t.rate, maturity: t.maturity, instalment: t.instalment, payId: t.payId, mode: t.mode }, dep.start_date ?? null)
   const save = useMutation({
     mutationFn: () => wwApi.updateHolding(d.id, { deposit: { deposit_ref: t.ref.trim() || null, rate: rate!, maturity_date: t.maturity, compounding: t.compounding, interest_mode: t.mode, ...(rd ? { instalment: inst } : {}), pay_account_id: t.payId || null } }),
     onSuccess: onSaved, onError,
