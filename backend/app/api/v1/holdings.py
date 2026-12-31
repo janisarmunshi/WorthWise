@@ -29,7 +29,7 @@ from app.services.deposit_posting import (
 from app.services.deposits import accrued
 from app.services.currencies import assert_known_currency, household_currency
 from app.services.portfolio import (
-    State, Trade, TradeError, apply, benchmark_value, depreciated, market_value, money, month_ends, replay, xirr,
+    BUY, State, Trade, TradeError, apply, benchmark_value, depreciated, market_value, money, month_ends, replay, xirr,
 )
 from app.services.rates import load_rate_book
 
@@ -119,10 +119,15 @@ def _deposit_summary(h: Holding, trades: list[HoldingTrade], events: list[Deposi
     # interest is confirmed as an `interest` trade when kept, a `dividend` trade when paid out
     # (never before the schedule began: terms added to a holding later accrue from that day)
     since = max([t.on for t in trades if t.on <= as_of and t.kind in ("interest", "dividend")] + [h.schedule_from])
-    base = book if h.interest_mode == "kept" else principal
+    # the balance as it stood on `since` accrues from then; money paid in after it (RD instalments) from its own day
+    _, book_then, principal_then = figures([t for t in trades if t.on <= since])
+    base = book_then if h.interest_mode == "kept" else principal_then
+    later = [t for t in trades if since < t.on <= as_of and t.kind == BUY]
     # nothing accrues past the maturity date, even before the maturity is confirmed
     until = min(as_of, h.maturity_date)
-    value = Decimal(0) if closed or state.units <= 0 else money(book + accrued(base, Decimal(h.rate), since, until))
+    rate = Decimal(h.rate)
+    earned = accrued(base, rate, since, until) + sum((accrued(Decimal(t.amount), rate, t.on, until) for t in later), Decimal(0))
+    value = Decimal(0) if closed or state.units <= 0 else money(book + earned)
     waiting = sorted((e for e in (events or []) if e.status == "waiting"), key=_order)
     card = DepositRead(
         deposit_ref=h.deposit_ref, start_date=h.start_date, maturity_date=h.maturity_date, schedule_from=h.schedule_from, rate=h.rate,

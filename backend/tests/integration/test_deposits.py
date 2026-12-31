@@ -1039,3 +1039,15 @@ async def test_an_interest_date_does_not_take_a_renewal(env, monkeypatch):
     r = await _confirm(client, own, h, q1, amount="1800", renew="1800", new_terms=terms)
     assert r.status_code == 422 and "maturity" in r.json()["detail"]
     assert len(await _txns(client, own)) == count
+
+
+async def test_value_now_accrues_each_instalment_from_the_day_it_was_paid(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b, **_rd())
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 3, 15))
+    assert (await client.post(f"{API}/holdings/deposits/run-due", headers=own)).json() == {"posted": 2}
+    detail = await _detail(client, own, h)
+    assert D(detail["deposit"]["book_balance"]) == 3000
+    # 1000 from 1 Jan (73 days) + 1000 from 1 Feb (42 days) + 1000 from 1 Mar (14 days), at 6%
+    assert D(detail["market_value"]) == D("3021.20")

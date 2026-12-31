@@ -56,6 +56,13 @@ def plan_events(t: Terms, from_date: date, balance: Decimal, principal: Decimal,
         [k for k in _dates(t.start, 1, from_date, t.maturity) if k not in skipped] if t.kind == "recurring_deposit" and t.instalment else []
     )
     ends = interest_dates + [t.maturity]
+    # the schedule's own dates, counted from the start: one step between two of them is a full period even when
+    # month ends make it look uneven (31 Jan, 30 Apr, 31 Jul)
+    anchored: dict[date, int] = {}
+    i = 0
+    while (a := occurrence(t.start, "monthly", step, i)) <= t.maturity:
+        anchored[a] = i
+        i += 1
 
     events: list[Planned] = []
     held = balance if kept else principal  # base the interest is earned on
@@ -64,7 +71,7 @@ def plan_events(t: Terms, from_date: date, balance: Decimal, principal: Decimal,
         inside = [k for k in instalment_dates if p < k <= d]
         if d == t.maturity:
             inside = [k for k in inside if k < d]
-        if occurrence(p, "monthly", step, 1) == d:
+        if p in anchored and anchored.get(d) == anchored[p] + 1:
             interest = money(held * t.rate / 100 * step / 12)
         else:
             interest = accrued(held, t.rate, p, d)

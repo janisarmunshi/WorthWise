@@ -42,3 +42,11 @@ def test_skipped_instalments_are_left_out_of_balance_and_interest():
     assert ("instalment", date(2026,2,1)) not in [(e.kind, e.due) for e in ev]
     assert next(e for e in ev if e.kind == "interest").expected == D("20.10")  # 15.00 on the first 1000 + 5.10 on March's
     assert full[-1].expected - ev[-1].expected > D("1000")  # the skipped 1000 and the interest it would have earned
+
+
+def test_a_month_end_start_earns_full_quarters_like_any_other_day():
+    t = Terms("fixed_deposit", date(2026,1,31), date(2027,1,31), D("7.2"), "quarterly", "kept", None)
+    ev = plan_events(t, date(2026,1,31), D("100000"), D("100000"))
+    assert [(e.kind, e.due, e.expected) for e in ev] == [
+        ("interest", date(2026,4,30), D("1800.00")), ("interest", date(2026,7,31), D("1832.40")),
+        ("interest", date(2026,10,31), D("1865.38")), ("maturity", date(2027,1,31), D("107396.74"))]
