@@ -7,7 +7,7 @@ paid out). One unit of a deposit is one unit of currency, so its units and its c
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException, status
@@ -117,7 +117,8 @@ def _broken(what: object) -> RuntimeError:
 
 
 def _not_after_today(on: date, today: date) -> None:
-    if on > today:
+    # the server's day is UTC; east of it (India, the Gulf) the next day starts hours earlier
+    if on > today + timedelta(days=1):
         raise _422(f"{on} is after today: confirm it once the bank has paid")
 
 

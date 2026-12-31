@@ -1051,3 +1051,14 @@ async def test_value_now_accrues_each_instalment_from_the_day_it_was_paid(env, m
     assert D(detail["deposit"]["book_balance"]) == 3000
     # 1000 from 1 Jan (73 days) + 1000 from 1 Feb (42 days) + 1000 from 1 Mar (14 days), at 6%
     assert D(detail["market_value"]) == D("3021.20")
+
+
+async def test_a_date_that_is_already_today_east_of_the_server_is_accepted(env, monkeypatch):
+    # the server's day is UTC; in India it is already the next day for several hours
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 3, 31))
+    h = await _deposit(client, own, b, deposit={"start_date": "2026-01-01"})
+    q1 = (await _events(client, own, h, "interest"))[0]
+    assert q1["due_date"] == "2026-04-01"
+    r = await _confirm(client, own, h, q1, amount="1800")
+    assert r.status_code == 200, r.text
