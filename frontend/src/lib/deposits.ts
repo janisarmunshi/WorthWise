@@ -225,3 +225,24 @@ export function renewalLinks(id: string, renewedFromId: string | null, list: { i
     into: list.filter((x) => x.deposit?.renewed_from_id === id).map((x) => x.name),
   }
 }
+
+/** Only the terms the owner changed: an unchanged save sends nothing, and a new reference or account doesn't re-plan. */
+export function termsChanges(
+  rd: boolean,
+  dep: { deposit_ref: string | null; rate: string | null; maturity_date: string | null; compounding: string | null; interest_mode: string | null; instalment: string | null; pay_account_id: string | null },
+  f: { ref: string; rate: string; maturity: string; compounding: DepositCompounding; mode: DepositInterestMode; instalment: string; payId: string },
+): DepositTermsUpdate {
+  const out: DepositTermsUpdate = {}
+  const sameAmount = (a: string | null, b: string) => a !== null && toUnits(a) === toUnits(b)
+  const ref = f.ref.trim() || null
+  if (ref !== (dep.deposit_ref ?? null)) out.deposit_ref = ref
+  const rate = normalizeAmount(f.rate)
+  if (rate !== null && !sameAmount(dep.rate, rate)) out.rate = rate
+  if (f.maturity && f.maturity !== dep.maturity_date) out.maturity_date = f.maturity
+  if (f.compounding !== dep.compounding) out.compounding = f.compounding
+  if (f.mode !== dep.interest_mode) out.interest_mode = f.mode
+  const inst = normalizeAmount(f.instalment)
+  if (rd && inst !== null && !sameAmount(dep.instalment, inst)) out.instalment = inst
+  if ((f.payId || null) !== (dep.pay_account_id ?? null)) out.pay_account_id = f.payId || null
+  return out
+}

@@ -4,7 +4,7 @@ import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, payoutProblem, rdBalanceNote, renewalLinks, rdPaidTwiceNote, recordedInDeposit, showsEstimate, termsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
+import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, payoutProblem, rdBalanceNote, renewalLinks, termsChanges, rdPaidTwiceNote, recordedInDeposit, showsEstimate, termsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
 import { accountLabel } from '@/lib/accounts'
 import { useOrgKey } from '@/lib/store'
 
@@ -178,11 +178,11 @@ function TermsForm({ d, accounts, onSaved, onError }: { d: HoldingDetail; accoun
   const rd = d.kind === 'recurring_deposit'
   const [t, setT] = useState<Terms>({ rate: dep.rate ? String(Number(dep.rate)) : '', maturity: dep.maturity_date ?? '', compounding: (dep.compounding ?? 'quarterly') as DepositCompounding, mode: (dep.interest_mode ?? 'kept') as DepositInterestMode, instalment: dep.instalment ? String(Number(dep.instalment)) : '', ref: dep.deposit_ref ?? '', payId: dep.pay_account_id ?? '' })
   const set = (patch: Partial<Terms>) => setT((x) => ({ ...x, ...patch }))
-  const rate = normalizeAmount(t.rate)
-  const inst = normalizeAmount(t.instalment)
   const problem = termsProblem(rd, { rate: t.rate, maturity: t.maturity, instalment: t.instalment, payId: t.payId, mode: t.mode }, dep.start_date ?? null)
+  const changes = termsChanges(rd, dep, t)
+  const changed = Object.keys(changes).length > 0
   const save = useMutation({
-    mutationFn: () => wwApi.updateHolding(d.id, { deposit: { deposit_ref: t.ref.trim() || null, rate: rate!, maturity_date: t.maturity, compounding: t.compounding, interest_mode: t.mode, ...(rd ? { instalment: inst } : {}), pay_account_id: t.payId || null } }),
+    mutationFn: () => wwApi.updateHolding(d.id, { deposit: changes }),
     onSuccess: onSaved, onError,
   })
   return (
@@ -199,7 +199,7 @@ function TermsForm({ d, accounts, onSaved, onError }: { d: HoldingDetail; accoun
         <AccountSelect label={rd ? 'Instalments are paid from' : 'Maturity is paid into'} value={t.payId} onChange={(v) => set({ payId: v })} accounts={payableAccounts(accounts, d.account_id)} blank="Choose an account…" />
       </div>
       {problem && <p className="text-xs text-slate-500 mt-1" role="status">{problem}</p>}
-      <div className="flex justify-end mt-2"><button type="button" className={primary} disabled={problem !== null || save.isPending} onClick={() => save.mutate()}>Save terms</button></div>
+      <div className="flex justify-end mt-2"><button type="button" className={primary} disabled={problem !== null || !changed || save.isPending} onClick={() => save.mutate()}>Save terms</button></div>
       {save.isSuccess && <p className="text-xs text-emerald-700 text-right" role="status">Saved</p>}
     </details>
   )

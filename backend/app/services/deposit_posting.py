@@ -385,6 +385,10 @@ async def post_due_instalments(ctx: RequestContext, today: date) -> int:
     return made
 
 
+# the terms the schedule's dates and figures come from
+_PLANNING = ("rate", "maturity_date", "compounding", "interest_mode", "instalment")
+
+
 async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate, today: date) -> None:
     """Change the terms the schedule is planned from, then plan the waiting events again. Confirmed and skipped ones stay."""
     h = await _lock(ctx, h)
@@ -397,11 +401,16 @@ async def edit_terms(ctx: RequestContext, h: Holding, terms: DepositTermsUpdate,
         raise _422("the bank's balance is given only when the details are first added; after that, confirm each interest date")
     if "pay_account_id" in sent and terms.pay_account_id is not None:
         await check_pay_account(ctx, terms.pay_account_id)
+    planned_from = [getattr(h, name) for name in _PLANNING]
     for name in ("deposit_ref", "rate", "maturity_date", "compounding", "interest_mode", "instalment", "pay_account_id"):
         if name in sent:
             setattr(h, name, getattr(terms, name))
     if h.pay_account_id is None and (h.kind == "recurring_deposit" or h.interest_mode != "kept"):
         raise _422("choose the account the deposit pays from or pays its interest to")
+    if [getattr(h, name) for name in _PLANNING] == planned_from:
+        # a new reference or account changes no figure: the waiting schedule stays as it is
+        await ctx.db.flush()
+        return
     # the plan runs on past everything already settled, instalments included
     done = (await ctx.db.execute(select(DepositEvent.due_date).where(DepositEvent.holding_id == h.id, DepositEvent.status != "waiting"))).scalars().all()
     after = max([h.schedule_from, *done])

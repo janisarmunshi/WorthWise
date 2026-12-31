@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { depositUpcoming, renewalLinks, emptyLaterTerms, payoutProblem, rateProblem, termsProblem, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
+import { depositUpcoming, renewalLinks, termsChanges, emptyLaterTerms, payoutProblem, rateProblem, termsProblem, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
 import type { DepositUpcoming } from '@/lib/api'
 
 const item = (over: Partial<DepositUpcoming> = {}): DepositUpcoming => ({
@@ -258,5 +258,23 @@ describe('renewalLinks', () => {
   })
   it('says nothing about a deposit it cannot see', () => {
     expect(renewalLinks('b', 'gone', [h('b', 'X', 'gone')])).toEqual({ from: null, into: [] })
+  })
+})
+
+describe('termsChanges', () => {
+  const dep = { deposit_ref: 'SBI 1', rate: '7.200', maturity_date: '2027-01-01', compounding: 'quarterly', interest_mode: 'kept', instalment: null, pay_account_id: 'bank' }
+  const form = { ref: 'SBI 1', rate: '7.2', maturity: '2027-01-01', compounding: 'quarterly' as const, mode: 'kept' as const, instalment: '', payId: 'bank' }
+  it('is empty when nothing changed, however the rate is written', () => {
+    expect(termsChanges(false, dep, form)).toEqual({})
+  })
+  it('sends only what changed', () => {
+    expect(termsChanges(false, dep, { ...form, ref: ' SBI 2 ' })).toEqual({ deposit_ref: 'SBI 2' })
+    expect(termsChanges(false, dep, { ...form, rate: '7.5', payId: 'other' })).toEqual({ rate: '7.5', pay_account_id: 'other' })
+    expect(termsChanges(false, dep, { ...form, ref: '' })).toEqual({ deposit_ref: null })
+  })
+  it('compares an RD’s instalment as an amount', () => {
+    const rd = { ...dep, instalment: '1000.0000' }
+    expect(termsChanges(true, rd, { ...form, instalment: '1000' })).toEqual({})
+    expect(termsChanges(true, rd, { ...form, instalment: '1500' })).toEqual({ instalment: '1500' })
   })
 })

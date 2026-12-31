@@ -1077,3 +1077,17 @@ async def test_interest_that_was_all_tax_still_settles_the_round(env, monkeypatc
     assert D(listed["market_value"]) == D("100591.78")
     portfolio = (await client.get(f"{API}/portfolio", headers=own)).json()
     assert D(portfolio["value"]) == D("100591.78")
+
+
+async def test_changing_only_the_reference_or_account_keeps_the_schedule(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch)
+    h = await _deposit(client, own, b)
+    before = [(e["id"], e["expected"]) for e in await _events(client, own, h)]
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"deposit_ref": "SBI 9999", "pay_account_id": b["cash"], "rate": "7.2"}}, headers=own)
+    assert r.status_code == 200, r.text
+    assert [(e["id"], e["expected"]) for e in await _events(client, own, h)] == before
+    assert (await _detail(client, own, h))["deposit"]["deposit_ref"] == "SBI 9999"
+    r = await client.patch(f"{API}/holdings/{h['id']}", json={"deposit": {"rate": "7.5"}}, headers=own)
+    assert r.status_code == 200, r.text
+    assert [e["id"] for e in await _events(client, own, h)] != [i for i, _ in before]
