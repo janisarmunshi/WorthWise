@@ -1062,3 +1062,18 @@ async def test_a_date_that_is_already_today_east_of_the_server_is_accepted(env, 
     assert q1["due_date"] == "2026-04-01"
     r = await _confirm(client, own, h, q1, amount="1800")
     assert r.status_code == 200, r.text
+
+
+async def test_interest_that_was_all_tax_still_settles_the_round(env, monkeypatch):
+    client, _, _ = env
+    own, _, b = await _setup(client, monkeypatch, today=date(2026, 4, 2))
+    h = await _deposit(client, own, b, deposit={"interest_mode": "paid_quarterly"})
+    q1 = (await _events(client, own, h, "interest"))[0]
+    assert (await _confirm(client, own, h, q1, amount="0", tds="1800")).status_code == 200
+    monkeypatch.setattr(holdings_api, "_today", lambda: date(2026, 5, 1))
+    # 100000 at 7.2% from 1 Apr (30 days), not from 1 Jan
+    assert D((await _detail(client, own, h))["market_value"]) == D("100591.78")
+    listed = next(x for x in (await client.get(f"{API}/holdings", headers=own)).json() if x["id"] == h["id"])
+    assert D(listed["market_value"]) == D("100591.78")
+    portfolio = (await client.get(f"{API}/portfolio", headers=own)).json()
+    assert D(portfolio["value"]) == D("100591.78")

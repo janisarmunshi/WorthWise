@@ -118,7 +118,9 @@ def _deposit_summary(h: Holding, trades: list[HoldingTrade], events: list[Deposi
     closed = h.closed_on is not None and h.closed_on <= as_of
     # interest is confirmed as an `interest` trade when kept, a `dividend` trade when paid out
     # (never before the schedule began: terms added to a holding later accrue from that day)
-    since = max([t.on for t in trades if t.on <= as_of and t.kind in ("interest", "dividend")] + [h.schedule_from])
+    # (a round paid entirely as TDS has no trade, but its confirmed date still settles what accrued before it)
+    settled = [e.due_date for e in (events or []) if e.kind == "interest" and e.status == "confirmed" and e.trade_id is None and e.due_date <= as_of]
+    since = max([t.on for t in trades if t.on <= as_of and t.kind in ("interest", "dividend")] + [h.schedule_from] + settled)
     # the balance as it stood on `since` accrues from then; money paid in after it (RD instalments) from its own day
     _, book_then, principal_then = figures([t for t in trades if t.on <= since])
     base = book_then if h.interest_mode == "kept" else principal_then
@@ -486,8 +488,8 @@ async def portfolio_history(
     loaded = []
     for h in (await ctx.db.execute(select(Holding).where(Holding.household_id == ctx.household_id))).scalars():
         if _visible(ctx, h):
-            loaded.append((h, await _trades(ctx, h), await _prices(ctx, h)))
-    first = min((t.on for _, trades, _ in loaded for t in trades), default=None)
+            loaded.append((h, await _trades(ctx, h), await _prices(ctx, h), await _events(ctx, h)))
+    first = min((t.on for _, trades, _, _ in loaded for t in trades), default=None)
     if first is None:
         return PortfolioHistory(currency=target, benchmark_rate=benchmark_rate, points=[], missing_rates=[])
     y, m = today.year, today.month - (months - 1)
@@ -500,8 +502,8 @@ async def portfolio_history(
         value = cost = Decimal(0)
         flows: list[tuple[date, Decimal]] = []
         priced = True
-        for h, trades, prices in loaded:
-            s = _summary(h, trades, prices, when)
+        for h, trades, prices, events in loaded:
+            s = _summary(h, trades, prices, when, events)
             if s.units <= 0 and s.realised == 0 and s.income == 0:
                 continue
             rate = Decimal(1) if h.currency == target else book.lookup(h.currency, target, when)
@@ -535,7 +537,7 @@ async def portfolio(as_of: date | None = None, ctx: RequestContext = Depends(VIE
         if not _visible(ctx, h):
             continue
         trades, prices = await _trades(ctx, h), await _prices(ctx, h)
-        s = _summary(h, trades, prices, when)
+        s = _summary(h, trades, prices, when, await _events(ctx, h))
         if h.currency != target:
             rate = book.lookup(h.currency, target, when)
             if rate is None:
