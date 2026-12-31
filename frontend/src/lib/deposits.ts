@@ -217,3 +217,11 @@ export function termsProblem(rd: boolean, t: { rate: string; maturity: string; i
   if (!t.payId && t.mode !== 'kept') return 'Choose the account the interest is paid to'
   return null
 }
+
+/** The deposit this one was renewed from, and any renewed out of it, by name; one the viewer can't see is left out. */
+export function renewalLinks(id: string, renewedFromId: string | null, list: { id: string; name: string; deposit?: { renewed_from_id: string | null } | null }[]): { from: string | null; into: string[] } {
+  return {
+    from: renewedFromId ? list.find((x) => x.id === renewedFromId)?.name ?? null : null,
+    into: list.filter((x) => x.deposit?.renewed_from_id === id).map((x) => x.name),
+  }
+}

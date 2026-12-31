@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { depositUpcoming, emptyLaterTerms, payoutProblem, rateProblem, termsProblem, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
+import { depositUpcoming, renewalLinks, emptyLaterTerms, payoutProblem, rateProblem, termsProblem, eventTitle, interestSoFar, laterTermsProblem, toLaterTerms, type LaterTerms, holdingValue, isDepositKind, payAccountLabel, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, showsUnits, tdsProblem, validateDeposit, type DepositForm } from '@/lib/deposits'
 import type { DepositUpcoming } from '@/lib/api'
 
 const item = (over: Partial<DepositUpcoming> = {}): DepositUpcoming => ({
@@ -245,5 +245,18 @@ describe('termsProblem', () => {
   it('needs an account when interest is paid out', () => {
     expect(termsProblem(false, { ...ok, payId: '', mode: 'paid_quarterly' }, '2026-01-01')).toBe('Choose the account the interest is paid to')
     expect(termsProblem(false, { ...ok, payId: '' }, '2026-01-01')).toBeNull()
+  })
+})
+
+describe('renewalLinks', () => {
+  const h = (id: string, name: string, from: string | null = null) => ({ id, name, deposit: { renewed_from_id: from } })
+  it('names the deposit this one renewed, and the one it was renewed into', () => {
+    const list = [h('a', 'SBI FD'), h('b', 'SBI FD (renewed)', 'a'), h('c', 'Other')]
+    expect(renewalLinks('b', 'a', list)).toEqual({ from: 'SBI FD', into: [] })
+    expect(renewalLinks('a', null, list)).toEqual({ from: null, into: ['SBI FD (renewed)'] })
+    expect(renewalLinks('c', null, list)).toEqual({ from: null, into: [] })
+  })
+  it('says nothing about a deposit it cannot see', () => {
+    expect(renewalLinks('b', 'gone', [h('b', 'X', 'gone')])).toEqual({ from: null, into: [] })
   })
 })

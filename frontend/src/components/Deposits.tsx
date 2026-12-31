@@ -4,7 +4,7 @@ import { wwApi, type Account, type DepositCompounding, type DepositConfirm, type
 import { formatMoney } from '@/lib/money'
 import { localToday } from '@/lib/dates'
 import { normalizeAmount, toUnits } from '@/lib/txnForm'
-import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, payoutProblem, rdBalanceNote, rdPaidTwiceNote, recordedInDeposit, showsEstimate, termsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
+import { emptyLaterTerms, eventTitle, interestSoFar, laterTermsProblem, payAccountLabel, payoutProblem, rdBalanceNote, renewalLinks, rdPaidTwiceNote, recordedInDeposit, showsEstimate, termsProblem, toLaterTerms, validateDeposit, type DepositDraft, type LaterTerms } from '@/lib/deposits'
 import { accountLabel } from '@/lib/accounts'
 import { useOrgKey } from '@/lib/store'
 
@@ -264,11 +264,17 @@ export function DepositPanel({ d, accounts, canRecord, onChanged, onError }: { d
   const next = dep.next_event
   const canConfirm = (e: DepositEvent) => canRecord && !closed && e.status === 'waiting' && e.kind !== 'instalment' && e.due_date <= today
   const money = (v: string) => formatMoney(v, d.currency)
+  const k = useOrgKey()
+  // the investments page has this list already; it names the deposits a renewal links
+  const holdings = useQuery({ queryKey: k('holdings'), queryFn: wwApi.listHoldings })
+  const links = renewalLinks(d.id, dep.renewed_from_id, holdings.data ?? [])
   return (
     <div className="space-y-2" aria-label="Deposit">
       <div className="rounded-lg border border-slate-200 p-3 space-y-1">
         {dep.deposit_ref && <p className="text-xs text-slate-500">Ref {dep.deposit_ref}</p>}
         <p className="font-medium">{dep.rate ? `${Number(dep.rate)}%` : ''} · {closed ? `closed on ${dep.closed_on}` : `matures ${dep.maturity_date}`}</p>
+        {links.from && <p className="text-xs text-slate-500">Renewed from {links.from}</p>}
+        {links.into.length > 0 && <p className="text-xs text-slate-500">Renewed into {links.into.join(', ')}</p>}
         <dl className="grid grid-cols-2 gap-x-3 text-xs">
           <div><dt className="text-slate-500">Put in</dt><dd className="tabular-nums">{money(dep.principal)}</dd></div>
           <div><dt className="text-slate-500">Book</dt><dd className="tabular-nums">{money(dep.book_balance)}</dd></div>
