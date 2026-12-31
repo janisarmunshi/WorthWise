@@ -12,12 +12,32 @@ check "marked complete" '[ -f "$D/COMPLETE" ]'
 check "no leftovers" '! ls "$D" | grep -q tmp'
 check "no alert" '! alerted'
 check "dumps were listed" '[ "$(grep -c "pg_restore --list" "$STUB_LOG")" -eq 2 ]'
-check "not a monthly day" '[ ! -d "$BACKUP_ROOT/monthly" ]'
 teardown
 
 echo "the 1st keeps a monthly copy"
 setup; export BACKUP_TODAY=20270201; run
 check "monthly copy" '[ -f "$BACKUP_ROOT/monthly/202702/COMPLETE" ] && [ -s "$BACKUP_ROOT/monthly/202702/worthwise.dump" ]'
+teardown
+
+echo "when the 1st fails, the next good night keeps the monthly copy"
+setup; export BACKUP_TODAY=20270201 FAIL_DUMP=worthwise; run; unset FAIL_DUMP
+check "no monthly copy from a failed night" '[ ! -d "$BACKUP_ROOT/monthly/202702" ]'
+export BACKUP_TODAY=20270202; run
+check "the 2nd makes it" '[ -f "$BACKUP_ROOT/monthly/202702/COMPLETE" ] && [ -s "$BACKUP_ROOT/monthly/202702/worthwise.dump" ] && [ -s "$BACKUP_ROOT/monthly/202702/authyantra_prod.dump" ]'
+check "no half-made monthly folder left" '! ls -a "$BACKUP_ROOT/monthly" | grep -q partial'
+teardown
+
+echo "a later night leaves the month's copy alone"
+setup; export BACKUP_TODAY=20270201; run
+echo first > "$BACKUP_ROOT/monthly/202702/marker"
+export BACKUP_TODAY=20270203; run
+check "first copy of the month kept" '[ -f "$BACKUP_ROOT/monthly/202702/marker" ]'
+teardown
+
+echo "a monthly folder that never finished is replaced"
+setup; mkdir -p "$BACKUP_ROOT/monthly/202702"; echo junk > "$BACKUP_ROOT/monthly/202702/worthwise.dump"
+export BACKUP_TODAY=20270205; run
+check "replaced with a complete copy" '[ -f "$BACKUP_ROOT/monthly/202702/COMPLETE" ] && grep -q PGDMP "$BACKUP_ROOT/monthly/202702/worthwise.dump"'
 teardown
 
 echo "retention"

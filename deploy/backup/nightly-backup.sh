@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nightly copies of the CountPanda and authYantra databases and CountPanda's attached files, kept on the
-# server: 14 days of nightly copies, the copy from the 1st of each month for 6 months, and pre-update copies
+# server: 14 days of nightly copies, the first complete copy of each month for 6 months, and pre-update copies
 # (backup-YYYYMMDD-*) for 30 days. Runs from the worker's crontab (see crontab.txt). No root needed: it
 # uses only `sudo -n -u postgres pg_dump`. Never copies .env or the master key.
 #
@@ -50,10 +50,14 @@ tar -czf "$work/attachments.tgz" -C "$(dirname "$ATTACHMENTS")" "$(basename "$AT
 touch "$work/COMPLETE" || fail "cannot mark the copy complete"
 rm -rf "$day" && mv "$work" "$day" || fail "cannot put the new copy in place"
 
-if [ "${TODAY:6:2}" = "01" ]; then
-  month="$ROOT/monthly/${TODAY:0:6}"
-  rm -rf "$month"
-  mkdir -p "$month" && chmod 700 "$ROOT/monthly" "$month" && cp -p "$day"/* "$month"/ || fail "the monthly copy could not be made"
+# the month's first complete night is its monthly copy, so a failed 1st is covered by the 2nd;
+# built aside and renamed, so a half-made copy never looks complete
+month="$ROOT/monthly/${TODAY:0:6}"
+if [ ! -f "$month/COMPLETE" ]; then
+  mwork="$ROOT/monthly/.${TODAY:0:6}.partial"
+  rm -rf "$ROOT"/monthly/.[0-9]*.partial
+  mkdir -p "$mwork" && chmod 700 "$ROOT/monthly" "$mwork" && cp -p "$day"/* "$mwork"/ \
+    && rm -rf "$month" && mv "$mwork" "$month" || fail "the monthly copy could not be made"
 fi
 
 # clean-up, only after a complete night
