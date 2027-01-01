@@ -60,3 +60,8 @@ class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     todo_alert_whatsapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     subscription_alert_email: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     subscription_alert_whatsapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    # the same alerts in the bell (in-app), per alert type
+    todo_alert_inapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    subscription_alert_inapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    # when they switched off promotional messages in the bell; empty means offers show
+    promo_off_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

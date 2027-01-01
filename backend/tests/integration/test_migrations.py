@@ -1358,3 +1358,37 @@ def test_loan_with_only_a_stop_keeps_it(db_url):
         assert _loan_rows(eng, hid) == before
     finally:
         eng.dispose()
+
+
+REV_0043 = "0043_notification_centre"
+
+
+def test_notification_centre_tables_and_downgrade(db_url):
+    """0043 adds announcements, read records, the in-app channel and the person's switches; downgrade
+    removes them (dropping in-app rows first so the old channel check can return)."""
+    _ensure_ww_system(db_url)
+    _ensure_ww_app(db_url)
+    cfg = _cfg()
+    command.upgrade(cfg, REV_0043)
+    eng = create_engine(db_url)
+    try:
+        insp = inspect(eng)
+        assert insp.has_table("announcement") and insp.has_table("announcement_read")
+        assert "read_at" in {c["name"] for c in insp.get_columns("notification")}
+        user_cols = {c["name"] for c in insp.get_columns("app_user")}
+        assert {"todo_alert_inapp", "subscription_alert_inapp", "promo_off_at"} <= user_cols
+        pol = _policies(eng)
+        assert "announcement" not in pol and "announcement_read" not in pol
+        with eng.connect() as c:
+            grants = {r[0] for r in c.execute(text(
+                "SELECT privilege_type FROM information_schema.role_table_grants "
+                "WHERE grantee = 'ww_app' AND table_name = 'announcement_read'"))}
+        assert {"SELECT", "INSERT", "UPDATE", "DELETE"} <= grants
+        command.downgrade(cfg, REV_0042)
+        insp = inspect(eng)
+        assert not insp.has_table("announcement") and not insp.has_table("announcement_read")
+        assert "read_at" not in {c["name"] for c in insp.get_columns("notification")}
+        assert "promo_off_at" not in {c["name"] for c in insp.get_columns("app_user")}
+        command.upgrade(cfg, "head")
+    finally:
+        eng.dispose()

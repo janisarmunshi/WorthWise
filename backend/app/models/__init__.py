@@ -4,6 +4,7 @@ autogenerate and ``create_all`` see the full schema.
 
 from app.db.base import Base
 from app.models.account import Account, AccountProjectVisibility
+from app.models.announcement import Announcement, AnnouncementRead
 from app.models.audit_log import AuditLog
 from app.models.budget import Budget
 from app.models.currency import Currency, ExchangeRate
@@ -41,6 +42,8 @@ __all__ = [
     "Base",
     "Account",
     "AccountProjectVisibility",
+    "Announcement",
+    "AnnouncementRead",
     "AuditLog",
     "Budget",
     "PlanLine",

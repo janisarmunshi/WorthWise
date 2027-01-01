@@ -24,14 +24,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 STATUSES = ("queued", "sending", "sent", "failed", "cancelled")
-CHANNELS = ("email", "whatsapp")
+CHANNELS = ("email", "whatsapp", "inapp")
 
 
 class Notification(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "notification"
     __table_args__ = (
         CheckConstraint("status IN ('queued', 'sending', 'sent', 'failed', 'cancelled')", name="status_known"),
-        CheckConstraint("channel IN ('email', 'whatsapp')", name="channel_known"),
+        CheckConstraint("channel IN ('email', 'whatsapp', 'inapp')", name="channel_known"),
         Index("ix_notification_due", "send_at", postgresql_where=text("status = 'queued'")),
         Index("ix_notification_subject", "kind", "subject_id"),
         Index("ix_notification_created_at", "created_at"),
@@ -57,3 +57,5 @@ class Notification(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # a short label of what went wrong, never message text
     last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # in-app rows only: when the person read it in the bell
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
