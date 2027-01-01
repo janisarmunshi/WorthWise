@@ -9,10 +9,18 @@ import { FamilyBudget } from './FamilyBudget'
 import { FamilyChecklist } from './FamilyChecklist'
 import { NetWorthCurrencies } from './NetWorthCurrencies'
 import { SendingMoneyHome } from './SendingMoneyHome'
+import { SalaryKaHisab } from './SalaryKaHisab'
+import { GharKaBudget } from './GharKaBudget'
+import { UdharWapas } from './UdharWapas'
+import { FamilyKoJankari } from './FamilyKoJankari'
 
 export { articleHref } from './meta'
 
 const BODIES: Record<string, ComponentType> = {
+  'salary-ka-hisab-kaise-rakhe': SalaryKaHisab,
+  'ghar-ka-budget-kaise-banaye': GharKaBudget,
+  'udhar-diya-paisa-wapas-kaise-mange': UdharWapas,
+  'family-ko-paise-ki-jankari': FamilyKoJankari,
   'separate-books-for-a-family-business': FamilyBusinessBooks,
   'susu-and-ajo-records-everyone-trusts': GroupSavings,
   'naira-and-dollar-accounts-one-total': NairaDollar,

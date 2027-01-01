@@ -1,120 +1,44 @@
 /** The Hindi pages: ready-made at build time like the articles, with no app script. The calls to action are plain
  * links into the English app (?signup=1 / ?signin=1), so they work without JavaScript and say where people came from. */
 import type { ComponentType, ReactNode } from 'react'
-import { Logo } from '@/components/brand/Logo'
 import { Faq } from '@/components/landing/Faq'
 import { publicHref } from '@/components/landing/audiences'
-import { SITE, alternateTags, basicTags, breadcrumbLd, faqLd, publicUrl } from '@/components/landing/seo'
-import { LegalLinks } from '@/legal/LegalLinks'
-import { APP_IN_ENGLISH, HI_BUDGET, HI_HOME, HI_NOMINEE, HINDI_CONTENT, SIGNIN_HREF, SIGNUP_HREF, type HindiContent } from './content'
+import { GuidePage } from '@/guides/GuidePage'
+import { guideHead } from '@/guides/head'
+import { Book, Closing, Hero as KitHero, List, Section, Shell as KitShell, type GuideUi } from '@/guides/kit'
+import type { GuideContent } from '@/guides/types'
+import { APP_IN_ENGLISH, HI_BUDGET, HI_HOME, HI_KHARCH, HI_LOAN, HI_NOMINEE, HI_UDHAR, HINDI_CONTENT, SIGNIN_HREF, SIGNUP_HREF, type HindiContent } from './content'
 
 export interface HindiPage extends HindiContent {
   Page: ComponentType
 }
 
-const H2 = ({ children }: { children: ReactNode }) => (
-  <h2 className="landing-display max-w-2xl text-3xl text-[#1A1A1A] md:text-[2.6rem] md:leading-tight">{children}</h2>
-)
-
-const Button = ({ href, children, light }: { href: string; children: ReactNode; light?: boolean }) => (
-  <a href={href} className={`landing-focus inline-block rounded-full px-6 py-3 font-semibold ${light ? 'bg-[#FFB627] text-[#1A1A1A] hover:bg-[#FFC54D]' : 'bg-[#0E8250] text-white hover:bg-[#0B6E43]'}`}>{children}</a>
-)
-
-function Shell({ page, children }: { page: HindiContent; children: ReactNode }) {
-  const english = publicHref(page.twin ?? '/india')
-  return (
-    <div className="landing flex min-h-screen flex-col bg-[#F4FBF6] text-[#1A1A1A]">
-      <header className="border-b-2 border-[#1A1A1A] bg-white text-[#1A1A1A]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4 md:px-8">
-          <a href="/hi/" className="landing-focus rounded" aria-label="CountPanda हिन्दी होम"><Logo size="sm" /></a>
-          <nav className="flex items-center gap-2 text-sm" aria-label="भाषा और साइन इन">
-            <a href={english} hrefLang={page.twin === '/nominee' ? 'en' : 'en-IN'} lang="en" className="landing-focus rounded-full px-2 py-2 text-[#1A1A1A]/75 hover:text-[#1A1A1A]">English</a>
-            <a href={SIGNIN_HREF} className="landing-focus rounded-full px-2 py-2 font-medium hover:underline">साइन इन</a>
-            <a href={SIGNUP_HREF} className="landing-focus whitespace-nowrap rounded-full bg-[#0E8250] px-3 py-2 font-semibold text-white hover:bg-[#0B6E43]">फ्री अकाउंट</a>
-          </nav>
-        </div>
-      </header>
-      <main className="flex-1">{children}</main>
-      <footer className="bg-[#1A1A1A] text-sm text-[#F4FBF6]/70">
-        <div className="mx-auto max-w-6xl space-y-2 px-5 py-8 md:px-8">
-          <p className="flex flex-wrap gap-x-4 gap-y-1">
-            {HINDI_CONTENT.map((p) => (
-              <a key={p.path} href={`${p.path}/`} className="landing-focus-light rounded text-[#F4FBF6] hover:underline">{p.heading}</a>
-            ))}
-          </p>
-          <p className="flex flex-wrap gap-x-4 gap-y-1">
-            <a href="/india/" hrefLang="en-IN" lang="en" className="landing-focus-light rounded text-[#F4FBF6] hover:underline">India (English)</a>
-            <a href="/articles/" lang="en" className="landing-focus-light rounded text-[#F4FBF6] hover:underline">Articles</a>
-            <a href="/features/" lang="en" className="landing-focus-light rounded text-[#F4FBF6] hover:underline">All features</a>
-          </p>
-          <p>{APP_IN_ENGLISH} नियम और प्राइवेसी नोटिस अंग्रेज़ी में हैं।</p>
-          <div lang="en"><LegalLinks /></div>
-        </div>
-      </footer>
-    </div>
-  )
+/** The Hindi words of the shared guide pieces. */
+export function hindiUi(page: HindiContent): GuideUi {
+  const english = page.twin ?? '/india'
+  return {
+    home: { href: '/hi/', label: 'CountPanda हिन्दी होम' },
+    navLabel: 'भाषा और साइन इन',
+    other: { href: publicHref(english), label: 'English', lang: 'en', hrefLang: english === '/nominee' ? 'en' : 'en-IN' },
+    signin: { href: SIGNIN_HREF, label: 'साइन इन' },
+    signup: { href: SIGNUP_HREF, label: 'फ्री अकाउंट बनाइए', short: 'फ्री अकाउंट' },
+    faqButton: 'सवाल-जवाब',
+    note: APP_IN_ENGLISH,
+    crumbs: page.path === '/hi' ? undefined : [['CountPanda', '/'], ['हिन्दी', '/hi/'], [page.heading, '']],
+    footer: [
+      HINDI_CONTENT.map((p) => ({ href: `${p.path}/`, label: p.heading })),
+      [
+        { href: '/india/', label: 'India (English)', lang: 'en', hrefLang: 'en-IN' },
+        { href: '/articles/', label: 'Articles', lang: 'en' },
+        { href: '/features/', label: 'All features', lang: 'en' },
+      ],
+    ],
+    footerNote: `${APP_IN_ENGLISH} नियम और प्राइवेसी नोटिस अंग्रेज़ी में हैं।`,
+  }
 }
 
-function Hero({ page, intro, children }: { page: HindiContent; intro: string; children?: ReactNode }) {
-  return (
-    <section>
-      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 md:px-8 md:py-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center lg:gap-16">
-        <div>
-          <h1 className="landing-display max-w-xl text-[2.4rem] leading-[1.15] sm:text-5xl">{page.heading}</h1>
-          <p className="mt-6 max-w-lg text-lg leading-relaxed text-[#4A5550]">{intro}</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Button href={SIGNUP_HREF}>फ्री अकाउंट बनाइए</Button>
-            <a href="#faq" className="landing-focus rounded-full border-2 border-[#1A1A1A] bg-white px-6 py-3 font-semibold hover:bg-[#1A1A1A]/5">सवाल-जवाब</a>
-          </div>
-          <p className="mt-5 max-w-lg text-sm text-[#4A5550]">{APP_IN_ENGLISH}</p>
-        </div>
-        {children}
-      </div>
-    </section>
-  )
-}
-
-const Book = ({ caption, rows, total, stamp }: { caption: string; rows: [string, string][]; total: [string, string]; stamp: string }) => (
-  <figure className="landing-book px-6 py-6 text-[#1A1A1A] sm:px-8">
-    <figcaption className="text-sm text-[#4A5550]">{caption}</figcaption>
-    <ul className="mt-2">
-      {rows.map(([label, amount]) => (
-        <li key={label} className="landing-book-row flex justify-between gap-4 py-3 text-lg"><span>{label}</span><b className="tabular-nums font-semibold">{amount}</b></li>
-      ))}
-    </ul>
-    <p className="landing-display mt-4 flex justify-between gap-4 border-t-2 border-[#1A1A1A] pt-4 text-xl"><span>{total[0]}</span><span className="tabular-nums">{total[1]}</span></p>
-    <span className="landing-stamp mt-5">{stamp}</span>
-  </figure>
-)
-
-const List = ({ items, cols = 2 }: { items: { title: string; text: string }[]; cols?: 2 | 3 }) => (
-  <ul className={`mt-10 grid gap-x-10 border-b border-[#1A1A1A]/15 sm:grid-cols-2 ${cols === 3 ? 'lg:grid-cols-3' : ''}`}>
-    {items.map((it) => (
-      <li key={it.title} className="border-t border-[#1A1A1A]/15 py-5">
-        <h3 className="text-lg font-semibold text-[#1A1A1A]">{it.title}</h3>
-        <p className="mt-1.5 max-w-prose leading-relaxed">{it.text}</p>
-      </li>
-    ))}
-  </ul>
-)
-
-const Section = ({ heading, children, white }: { heading: string; children: ReactNode; white?: boolean }) => (
-  <section className={white ? 'bg-[#FFFFFF]' : ''}>
-    <div className="mx-auto max-w-6xl px-5 py-16 md:px-8 md:py-20"><H2>{heading}</H2>{children}</div>
-  </section>
-)
-
-const Closing = ({ line }: { line: string }) => (
-  <section className="bg-[#1A1A1A] text-[#F4FBF6]">
-    <div className="mx-auto grid max-w-6xl gap-8 border-t-2 border-[#FFB627] px-5 py-16 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] md:items-end md:px-8">
-      <p className="landing-display text-3xl md:text-4xl">{line}</p>
-      <div className="flex flex-wrap gap-3 md:justify-end">
-        <Button href={SIGNUP_HREF} light>फ्री अकाउंट बनाइए</Button>
-        <a href={SIGNIN_HREF} className="landing-focus-light rounded-full border-2 border-[#F4FBF6]/60 px-6 py-3 font-semibold text-[#F4FBF6] hover:bg-[#F4FBF6]/10">साइन इन</a>
-      </div>
-    </div>
-  </section>
-)
+const Shell = ({ page, children }: { page: HindiContent; children: ReactNode }) => <KitShell ui={hindiUi(page)}>{children}</KitShell>
+const Hero = ({ page, intro, children }: { page: HindiContent; intro: string; children?: ReactNode }) => <KitHero heading={page.heading} intro={intro}>{children}</KitHero>
 
 function HiHome() {
   const problems = [
@@ -250,22 +174,16 @@ function HiNominee() {
   )
 }
 
+const fromData = (p: GuideContent): HindiPage => ({ ...p, Page: () => <GuidePage page={p} ui={hindiUi(p)} /> })
+
 export const HINDI_PAGES: HindiPage[] = [
   { ...HI_HOME, Page: HiHome },
   { ...HI_BUDGET, Page: HiBudget },
   { ...HI_NOMINEE, Page: HiNominee },
+  fromData(HI_KHARCH),
+  fromData(HI_UDHAR),
+  fromData(HI_LOAN),
 ]
 
-/** The head of a Hindi page: its own canonical, the language pairing with its English twin, the Devanagari font
- * sheet (loaded only here), the trail, and the visible questions as a FAQ description. */
-export const hindiHead = (p: HindiContent): string => {
-  const url = publicUrl(p.path)
-  const trail: [string, string][] = p.path === '/hi' ? [['CountPanda', `${SITE}/`], [p.heading, url]] : [['CountPanda', `${SITE}/`], ['हिन्दी', `${SITE}/hi/`], [p.heading, url]]
-  return [
-    ...basicTags({ title: p.title, description: p.description, url, image: p.picture, type: 'website', lang: p.lang }),
-    ...alternateTags(p.path),
-    '<link rel="stylesheet" href="/fonts/devanagari.css" />',
-    breadcrumbLd(trail),
-    faqLd(p.faq),
-  ].join('\n    ')
-}
+/** The head of a Hindi page (see guideHead). */
+export const hindiHead = guideHead

@@ -15,6 +15,8 @@ export interface ArticleMeta {
   published: string
   /** YYYY-MM-DD, when the text was changed after publishing; the sitemap tells search engines. */
   updated?: string
+  /** Set for articles not in English: 'hi-Latn' is Hindi in Latin letters (Hinglish). No language pairs for those. */
+  lang?: 'hi-Latn'
   minutes: number
   /** The line above the closing button. */
   closing: string

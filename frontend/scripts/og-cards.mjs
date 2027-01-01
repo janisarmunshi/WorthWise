@@ -82,6 +82,46 @@ const cards = {
     lang: 'hi', headline: 'आपके परिवार को पता रहेगा कि पैसा कहाँ है।', title: 'नॉमिनी: सारा',
     rows: [['जब तक न माँगे', 'कुछ नहीं दिखता'], ['वह माँगती है', 'मुझे ईमेल आता है'], ['मैं मना कर सकती हूँ', 'खुलने से पहले'], ['इंतज़ार', '14 दिन, मेरी पसंद']], total: ['इंतज़ार के बाद', 'सिर्फ़ पढ़ना'],
   },
+  'india-nri-family-finance': {
+    headline: 'NRI family finance: money in India and abroad, one total.', title: 'Arjun and Meera, in ₹',
+    rows: [['AED 35,000', '₹8,05,000'], ['$8,000', '₹6,72,000'], ['Rupee accounts', '₹5,60,000'], ['Home loan', '−₹18,00,000']], total: ['One total', '₹2,37,000'],
+  },
+  'india-loan-emi-tracker': {
+    headline: 'See how much of your loan is left, EMI by EMI.', title: '₹30 lakh at 8.5%, 20 years',
+    rows: [['EMI', '₹26,035'], ['First EMI: interest', '₹21,250'], ['First EMI: principal', '₹4,785'], ['Owed after 12 EMIs', '₹29,40,293']], total: ['Prepay ₹2 lakh', '34 months sooner'],
+  },
+  'india-money-lent-tracker': {
+    headline: 'Keep track of money lent to friends and family.', title: 'Lent to Amit',
+    rows: [['Lent in January', '₹40,000'], ['Paid back, 10 Feb', '₹10,000'], ['Paid back, 12 Mar', '₹5,000']], total: ['Still owed', '₹25,000'],
+  },
+  'hi-ghar-kharch-ka-hisab': {
+    lang: 'hi', headline: 'घर खर्च का हिसाब कैसे रखें।', title: 'एक महीने का घर खर्च',
+    rows: [['राशन और किराना', '₹11,400'], ['सब्ज़ी, फल, दूध', '₹5,600'], ['आना-जाना, पेट्रोल', '₹4,800'], ['बाकी सब', '₹13,200']], total: ['कुल खर्च', '₹35,000'],
+  },
+  'hi-udhar-ka-hisab': {
+    lang: 'hi', headline: 'किसको कितना उधार दिया, सब याद रहेगा।', title: 'अमित को उधार',
+    rows: [['उधार दिया', '₹40,000'], ['लौटाया, 10 फ़रवरी', '₹10,000'], ['लौटाया, 12 मार्च', '₹5,000']], total: ['अभी बाकी', '₹25,000'],
+  },
+  'hi-loan-emi-ka-hisab': {
+    lang: 'hi', headline: 'लोन कितना बाकी है, हर EMI के साथ।', title: '₹30 लाख, 8.5%, 20 साल',
+    rows: [['EMI', '₹26,035'], ['पहली EMI: ब्याज', '₹21,250'], ['पहली EMI: मूलधन', '₹4,785'], ['12 EMI के बाद बाकी', '₹29,40,293']], total: ['₹2 लाख पहले चुकाए', '34 महीने जल्दी'],
+  },
+  'salary-ka-hisab-kaise-rakhe': {
+    headline: 'Salary ka hisab: 20 tareekh tak paisa kyun khatam hota hai.', title: 'Neha aur Rohan',
+    rows: [['Salary', '₹62,000'], ['Fixed kharche', '₹36,700'], ['Mahine ke liye', '₹25,300'], ['Roz ke liye', '₹843']], total: ['20 tareekh ko bache', '₹1,200'],
+  },
+  'ghar-ka-budget-kaise-banaye': {
+    headline: 'Ghar ka budget kaise banaye, ek example ke saath.', title: 'Priya aur Karan',
+    rows: [['Kamaai', '₹85,000'], ['Plan', '₹75,000'], ['Asli kharcha', '₹77,100'], ['Gunjaish', '₹10,000']], total: ['Phir bhi bache', '₹7,900'],
+  },
+  'udhar-diya-paisa-wapas-kaise-mange': {
+    headline: 'Udhar diya paisa wapas kaise mange, rishta bachaakar.', title: 'Suresh aur Amit',
+    rows: [['Udhar diya', '₹40,000'], ['Wapas aaya', '₹15,000'], ['Kishtein', '3']], total: ['Baaki', '₹25,000'],
+  },
+  'family-ko-paise-ki-jankari': {
+    headline: 'Family ko paise ki jankari: ek checklist.', title: 'Vikram ki list',
+    rows: [['Bank aur FD', '₹8,20,000'], ['Sona aur plot', '₹20,40,000'], ['Car loan', 'dena ₹2,10,000'], ['Insurance', 'cover, joda nahi']], total: ['Kisse baat karein', 'list mein'],
+  },
   'self-hosting': {
     headline: 'CountPanda on your own server, kept up to date for you.', title: 'Your server',
     rows: [['Your records', 'stay with you'], ['Features', 'every one'], ['Set-up', 'one-time fee']], total: ['Upgrades', 'no extra cost'],

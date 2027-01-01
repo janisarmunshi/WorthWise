@@ -13,8 +13,10 @@ describe('pickArticles', () => {
       'sending-money-home-to-build-a-house-in-ghana',
     ])
     expect(ghana[2].slug).toBe('separate-books-for-a-family-business')
+    // India: its English article, then the newest Hinglish ones; Hinglish never shows on another country's page
     expect(pickArticles('/india').map((a) => a.slug)).toEqual([
-      'fd-and-rd-maturity-dates', 'separate-books-for-a-family-business', 'what-your-family-should-know-about-your-money'])
+      'fd-and-rd-maturity-dates', 'salary-ka-hisab-kaise-rakhe', 'ghar-ka-budget-kaise-banaye'])
+    for (const c of ['/ghana', '/nigeria']) expect(pickArticles(c, 20).some((a) => a.lang === 'hi-Latn'), c).toBe(false)
     expect(pickArticles('/nigeria').map((a) => a.slug)).toEqual([
       'naira-and-dollar-accounts-one-total', 'separate-books-for-a-family-business', 'what-your-family-should-know-about-your-money'])
   })

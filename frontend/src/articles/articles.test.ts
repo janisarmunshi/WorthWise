@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { SITE, articleHead, sitemapXml } from '@/components/landing/seo'
 import { resolvePublicPath } from '@/components/landing/audiences'
+import { isGuidePath } from '@/guides/registry'
+import { articles } from '@/prerender'
 import { sourceFrom } from '@/lib/signupSource'
 import { ARTICLES, articleHref } from '.'
 import { ArticlePage, ArticlesIndex } from './ArticlePages'
@@ -16,6 +18,12 @@ import { BUSINESS_PROFIT, LEFT_IN_BUSINESS, SHOP_PROFIT, TAKEN_HOME, WAREHOUSE_C
 import { DEPOSITS, PUT_IN } from './DepositDates'
 import { OWE, OWN, RAVI } from './FamilyChecklist'
 import { ACCOUNTS, RATE_COST, SAVED_LATER, TOTAL, TOTAL_LATER, TRANSFER_COST } from './NetWorthCurrencies'
+import { DAILY_BY_20, FIXED_TOTAL, LEFT_FOR_MONTH, LEFT_ON_20, ODD_BY_20, PER_DAY, SALARY } from './SalaryKaHisab'
+import { ACTUAL_TOTAL, CUSHION, CUSHION_LEFT, INCOME, PLAN_TOTAL } from './GharKaBudget'
+import { INSTALMENTS } from './UdharWapas'
+import { OWES, OWNS, VIKRAM } from './FamilyKoJankari'
+import { HI_BUDGET } from '@/hi/content'
+import { lentOwed } from '@/guides/examples'
 
 describe('article tables on a phone', () => {
   it('every table sits in a box that scrolls sideways instead of widening the page', () => {
@@ -41,7 +49,7 @@ describe('articles', () => {
     expect(data).toMatchObject({ '@type': 'Article', headline: a.heading, datePublished: a.published })
     // the closing button opens a real public page, and tells us which article brought the visitor
     const next = new URL(a.next.path, SITE)
-    if (next.pathname !== '/') expect(resolvePublicPath(next.pathname).audience).not.toBe('home')
+    if (next.pathname !== '/') expect(resolvePublicPath(next.pathname).audience !== 'home' || isGuidePath(next.pathname), next.pathname).toBe(true)
     expect(sourceFrom(next.search)).toMatch(/^article-/)
     // no buttons: these pages have no script to answer them
     const html = renderToStaticMarkup(createElement(ArticlePage, { article: a }))
@@ -49,6 +57,16 @@ describe('articles', () => {
     const words = html.replace(/<[^>]*>/g, ' ').split(/\s+/).length
     expect(words).toBeGreaterThan(700)
     expect(words).toBeLessThan(1400)
+  })
+  it('marks the Hinglish articles as Hindi in Latin letters, on the page and in the head, with no language pairs', () => {
+    const hinglish = ARTICLES.filter((a) => a.lang === 'hi-Latn')
+    expect(hinglish.map((a) => a.slug)).toEqual(['salary-ka-hisab-kaise-rakhe', 'ghar-ka-budget-kaise-banaye', 'udhar-diya-paisa-wapas-kaise-mange', 'family-ko-paise-ki-jankari'])
+    for (const a of hinglish) {
+      expect(articles().find((p) => p.path === articleHref(a.slug))!.lang).toBe('hi-Latn')
+      expect(articleHead(a)).toContain('"inLanguage":"hi-Latn"')
+      expect(articleHead(a)).not.toContain('hreflang')
+      expect(renderToStaticMarkup(createElement(ArticlePage, { article: a })).replace(/<[^>]*>/g, ' ')).toContain('App abhi English mein hai')
+    }
   })
   it('lists every article', () => {
     const html = renderToStaticMarkup(createElement(ArticlesIndex))
@@ -80,5 +98,17 @@ describe('articles', () => {
     expect(MONTH.filter((r) => r.paid !== SHARE).map((r) => r.who)).toEqual(['Yaw'])
     // the family business: shop profit less the warehouse, and what the family took home
     expect([SHOP_PROFIT, WAREHOUSE_COST, BUSINESS_PROFIT, TAKEN_HOME, LEFT_IN_BUSINESS]).toEqual([18000, 6000, 12000, 8000, 4000]) // also on the preview picture
+    // the salary: fixed costs first, what is left for 30 days, and what was left on the 20th
+    expect([SALARY, FIXED_TOTAL, LEFT_FOR_MONTH, PER_DAY]).toEqual([62000, 36700, 25300, 843])
+    expect(LEFT_FOR_MONTH - DAILY_BY_20 - ODD_BY_20).toBe(LEFT_ON_20)
+    expect(LEFT_ON_20).toBe(1200)
+    // the budget: the plan leaves a cushion, the month went over by less than it (same plan as /hi/ghar-ka-budget/)
+    expect([INCOME, PLAN_TOTAL, CUSHION, ACTUAL_TOTAL, CUSHION_LEFT]).toEqual([85000, 75000, 10000, 77100, 7900])
+    expect(HI_BUDGET.description).toContain('₹85,000')
+    // money lent: the instalments cover exactly what is left (same loan as /india/money-lent-tracker/)
+    expect(INSTALMENTS.reduce((t, x) => t + x, 0)).toBe(lentOwed())
+    // the checklist: insurance cover is listed, not added
+    expect([OWNS, OWES]).toEqual([2860000, 210000])
+    expect(VIKRAM.filter((r) => r.kind === 'cover')).toHaveLength(1)
   })
 })

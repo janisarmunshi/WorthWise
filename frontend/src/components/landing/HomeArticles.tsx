@@ -3,11 +3,15 @@ import type { ArticleMeta } from '@/articles/types'
 
 const COUNTRY_PAGES = ['/ghana/', '/nigeria/', '/india/']
 
-/** The country's own articles first (those that send readers to its page), then the newest ones
- * written for everyone; never another country's. */
+/** The country's own articles first (those that send readers to its page; the Hinglish ones count as India's,
+ * after its English ones), then the newest ones written for everyone; never another country's. */
 export function pickArticles(countryPath: string, count = 3): ArticleMeta[] {
-  const own = ARTICLE_META.filter((a) => a.next.path.startsWith(`${countryPath}/`))
-  const general = ARTICLE_META.filter((a) => !COUNTRY_PAGES.some((c) => a.next.path.startsWith(c)))
+  const hinglish = (a: ArticleMeta) => a.lang === 'hi-Latn'
+  const own = [
+    ...ARTICLE_META.filter((a) => !hinglish(a) && a.next.path.startsWith(`${countryPath}/`)),
+    ...(countryPath === '/india' ? ARTICLE_META.filter(hinglish) : []),
+  ]
+  const general = ARTICLE_META.filter((a) => !hinglish(a) && !COUNTRY_PAGES.some((c) => a.next.path.startsWith(c)))
   return [...own, ...general].slice(0, count)
 }
 

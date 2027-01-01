@@ -94,13 +94,13 @@ export function ArticlesIndex() {
     <Shell>
       <div className="mx-auto max-w-[42rem] px-5 py-12 md:py-16">
         <h1 className="landing-display text-[2.3rem] leading-[1.1] md:text-5xl">Family money, in plain words</h1>
-        <p className="mt-5 text-lg leading-relaxed">Practical articles for families who earn in one country and build in another.</p>
+        <p className="mt-5 text-lg leading-relaxed">Practical articles for families who earn in one country and build in another. Some are in Hinglish, for families in India.</p>
         <ul className="mt-8 border-b border-[#1A1A1A]/15">
           {ARTICLES.map((a) => (
-            <li key={a.slug} className="border-t border-[#1A1A1A]/15 py-6">
+            <li key={a.slug} lang={a.lang} className="border-t border-[#1A1A1A]/15 py-6">
               <h2 className="text-xl font-bold leading-snug"><a href={articleHref(a.slug)} className="landing-focus rounded underline decoration-[#FFB627] decoration-2 underline-offset-4 hover:decoration-[#1A1A1A]">{a.heading}</a></h2>
               <p className="mt-2 leading-relaxed">{a.summary}</p>
-              <p className="mt-2 text-sm text-[#4A5550]"><time dateTime={a.published}>{day(a.published)}</time>. {a.minutes} minute read.</p>
+              <p className="mt-2 text-sm text-[#4A5550]" lang="en"><time dateTime={a.published}>{day(a.published)}</time>. {a.minutes} minute read.{a.lang === 'hi-Latn' && ' In Hinglish.'}</p>
             </li>
           ))}
         </ul>

@@ -9,7 +9,7 @@ const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 
 describe('the Hindi pages', () => {
   it('exist at /hi/, /hi/ghar-ka-budget/ and /hi/nominee/, in Hindi, with short titles and full descriptions', () => {
-    expect(HINDI_PAGES.map((p) => p.path)).toEqual(['/hi', '/hi/ghar-ka-budget', '/hi/nominee'])
+    expect(HINDI_PAGES.map((p) => p.path)).toEqual(['/hi', '/hi/ghar-ka-budget', '/hi/nominee', '/hi/ghar-kharch-ka-hisab', '/hi/udhar-ka-hisab', '/hi/loan-emi-ka-hisab'])
     for (const p of HINDI_PAGES) {
       expect(p.lang).toBe('hi-IN')
       expect(p.title.length, p.path).toBeLessThanOrEqual(62)

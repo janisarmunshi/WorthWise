@@ -2,7 +2,7 @@
 import { ARTICLES, articleHref } from '@/articles'
 import { CITY, COMPANY, CONTACT_EMAIL, LEGAL_PATHS, LEGAL_UPDATED } from '@/legal/paths'
 import type { Article } from '@/articles/types'
-import { HINDI_CONTENT } from '@/hi/content'
+import { GUIDE_META, TWIN_PAIRS } from '@/guides/registry'
 import { AUDIENCES, publicHref, type Audience } from './audiences'
 import type { FaqItem } from './Faq'
 import { INDIA } from './india'
@@ -12,8 +12,6 @@ export const SITE = 'https://countpanda.com'
 const PAGES = Object.keys(AUDIENCES) as Audience[]
 /** The pages that say the same thing for another country or in another language: code → address. */
 const LANGUAGES: [string, string][] = [['x-default', '/'], ['en-GH', '/ghana/'], ['en-NG', '/nigeria/'], ['en-IN', '/india/'], ['hi-IN', '/hi/']]
-/** English pages outside that set that have a Hindi twin. */
-const TWINS: [string, string][] = [['/nominee/', '/hi/nominee/']]
 
 export const publicUrl = (path: string): string => SITE + publicHref(path)
 
@@ -24,8 +22,8 @@ export const pageLang = (a: Audience): string => LANGUAGES.find(([code, p]) => p
 export function alternates(path: string): [string, string][] {
   const href = publicHref(path)
   if (LANGUAGES.some(([, p]) => p === href)) return LANGUAGES.map(([code, p]) => [code, SITE + p])
-  const pair = TWINS.find(([en, hi]) => en === href || hi === href)
-  return pair ? [['x-default', SITE + pair[0]], ['en', SITE + pair[0]], ['hi-IN', SITE + pair[1]]] : []
+  const pair = TWIN_PAIRS.map(([en, hi, lang]) => [publicHref(en), publicHref(hi), lang]).find(([en, hi]) => en === href || hi === href)
+  return pair ? [['x-default', SITE + pair[0]], [pair[2], SITE + pair[0]], ['hi-IN', SITE + pair[1]]] : []
 }
 export const alternateTags = (path: string): string[] => alternates(path).map(([lang, href]) => `<link rel="alternate" hreflang="${lang}" href="${href}" />`)
 const alternateXml = (path: string): string => alternates(path).map(([lang, href]) => `<xhtml:link rel="alternate" hreflang="${lang}" href="${href}"/>`).join('')
@@ -34,7 +32,8 @@ const alternateXml = (path: string): string => alternates(path).map(([lang, href
 export function hindiFor(path: string): string | null {
   const href = publicHref(path)
   if (href === '/' || href === '/india/') return '/hi/'
-  return TWINS.find(([en]) => en === href)?.[1] ?? null
+  const pair = TWIN_PAIRS.find(([en]) => publicHref(en) === href)
+  return pair ? publicHref(pair[1]) : null
 }
 
 /** The price is 0 everywhere; India reads it in rupees, everyone else in dollars. */
@@ -117,7 +116,7 @@ export function articleHead(a: Article): string {
     `<meta property="article:published_time" content="${a.published}" />`,
     ld({
       '@context': 'https://schema.org', '@type': 'Article', headline: a.heading, description: a.description, datePublished: a.published,
-      image: `${SITE}/og/${a.slug}.png`, mainEntityOfPage: url, author: maker, publisher: maker, inLanguage: 'en',
+      image: `${SITE}/og/${a.slug}.png`, mainEntityOfPage: url, author: maker, publisher: maker, inLanguage: a.lang ?? 'en',
       ...(a.updated ? { dateModified: a.updated } : {}),
     }),
     breadcrumbLd(articleTrail(a)),
@@ -151,7 +150,7 @@ export const sitemapXml = (): string => {
   const dated = (loc: string, day: string) => entry(loc, `<lastmod>${day}</lastmod>`)
   const rows = [
     ...PAGES.map((a) => entry(urlOf(a), alternateXml(AUDIENCES[a].path))),
-    ...HINDI_CONTENT.map((p) => entry(publicUrl(p.path), alternateXml(p.path))),
+    ...GUIDE_META.map((p) => entry(publicUrl(p.path), alternateXml(p.path))),
     entry(`${SITE}/articles/`),
     ...ARTICLES.map((a) => dated(SITE + articleHref(a.slug), a.updated ?? a.published)),
     ...LEGAL_PATHS.map((p) => dated(`${SITE}${p}/`, LEGAL_UPDATED)),
