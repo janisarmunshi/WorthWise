@@ -85,7 +85,9 @@ async def _user(sys_sessions, user_id, **values):
 
 async def _statuses(sys_sessions):
     async with sys_sessions() as s:
-        return [(r.user_id, r.channel, r.status) for r in (await s.execute(select(Notification))).scalars()]
+        # email and WhatsApp rows only; the bell's in-app rows have their own tests below
+        return [(r.user_id, r.channel, r.status) for r in (await s.execute(
+            select(Notification).where(Notification.channel != "inapp"))).scalars()]
 
 
 async def test_creator_is_emailed_the_day_before_at_nine(env, sent):
@@ -304,7 +306,7 @@ async def test_rows_hold_no_message_text(env, sent, wa_on):
     await run_notifications(EVE)
     async with sys_sessions() as s:
         rows = list((await s.execute(select(Notification))).scalars())
-    assert len(rows) == 2
+    assert len(rows) == 3  # email, WhatsApp, in-app
     for r in rows:
         for col in Notification.__table__.columns:
             value = getattr(r, col.key)
@@ -364,6 +366,62 @@ async def test_account_deletion_forgets_addresses_and_stops_queued_alerts(env, s
     await webhooks._on_user_deleted({"user_id": subs["own"]}, datetime.now(UTC))
     async with sys_sessions() as s:
         rows = list((await s.execute(select(Notification))).scalars())
-    assert len(rows) == 2
+    assert len(rows) == 4  # each to-do: email + in-app
     assert all(r.to_address is None for r in rows)
-    assert sorted(r.status for r in rows) == ["cancelled", "sent"]
+    assert sorted(r.status for r in rows) == ["cancelled", "cancelled", "sent", "sent"]
+
+
+# --- in-app (the bell) -----------------------------------------------------------------------------
+
+async def _rows(sys_sessions):
+    async with sys_sessions() as s:
+        return (await s.execute(select(Notification).order_by(Notification.channel))).scalars().all()
+
+
+async def test_inapp_row_queued_with_email(env, sent):
+    client, sys_sessions, _ = env
+    _subs, h, _ids, _home, _fam = await _world(client)
+    await _add(client, h["own"], "Pay rent")
+    await todo_alerts.produce(EVE)
+    email, inapp = await _rows(sys_sessions)
+    assert (email.channel, inapp.channel) == ("email", "inapp")
+    assert email.send_at == inapp.send_at
+    assert email.dedupe_key != inapp.dedupe_key
+
+
+def test_erased_account_gets_no_inapp_channel():
+    erased = AppUser(email=None, todo_alert_email=True, todo_alert_whatsapp=True, todo_alert_inapp=True)
+    assert todo_alerts.channels_for(erased) == []
+    live = AppUser(email="a@example.com", todo_alert_email=False, todo_alert_whatsapp=False, todo_alert_inapp=True)
+    assert todo_alerts.channels_for(live) == ["inapp"]
+
+
+async def test_inapp_row_marked_sent_without_mail(env, sent):
+    client, sys_sessions, _ = env
+    _subs, h, ids, _home, _fam = await _world(client)
+    await _user(sys_sessions, ids["own"], todo_alert_email=False)
+    await _add(client, h["own"], "Pay rent")
+    await run_notifications(EVE)
+    (row,) = await _rows(sys_sessions)
+    assert row.channel == "inapp" and row.status == "sent" and row.to_address is None
+    assert sent["mail"] == [] and sent["wa"] == []
+
+
+async def test_inapp_off_no_row(env, sent):
+    client, sys_sessions, _ = env
+    _subs, h, ids, _home, _fam = await _world(client)
+    await _user(sys_sessions, ids["own"], todo_alert_inapp=False)
+    await _add(client, h["own"], "Pay rent")
+    await todo_alerts.produce(EVE)
+    assert [r.channel for r in await _rows(sys_sessions)] == ["email"]
+
+
+async def test_inapp_follows_local_nine(env, sent):
+    client, sys_sessions, _ = env
+    _subs, h, ids, _home, _fam = await _world(client)
+    await _user(sys_sessions, ids["own"], time_zone="Asia/Kolkata")
+    await _add(client, h["own"], "Pay rent")
+    await todo_alerts.produce(datetime(2027, 3, 9, 3, 29, tzinfo=UTC))
+    assert await _rows(sys_sessions) == []
+    await todo_alerts.produce(datetime(2027, 3, 9, 3, 31, tzinfo=UTC))
+    assert sorted(r.channel for r in await _rows(sys_sessions)) == ["email", "inapp"]

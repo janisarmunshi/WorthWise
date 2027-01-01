@@ -114,3 +114,22 @@ async def test_ww_app_can_select_announcement(env):
         await s.commit()
     async with app_sessions() as s:  # runs as ww_app, no household GUCs set
         assert len((await s.execute(select(Announcement))).scalars().all()) == 1
+
+
+async def test_forget_person_removes_read_records(env):
+    from app.services.notifications import forget_person
+
+    client, sys_sessions, _ = env
+    _, uid = await _me(client)
+    _, other = await _me(client)
+    ann = _announcement()
+    async with sys_sessions() as s:
+        s.add(ann)
+        await s.flush()
+        s.add_all([AnnouncementRead(user_id=uid, announcement_id=ann.id, read_at=datetime.now(UTC)),
+                   AnnouncementRead(user_id=other, announcement_id=ann.id, read_at=datetime.now(UTC))])
+        await s.commit()
+    await forget_person(uid)
+    async with sys_sessions() as s:
+        left = (await s.execute(select(AnnouncementRead.user_id))).scalars().all()
+    assert left == [other]

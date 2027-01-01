@@ -28,6 +28,7 @@ from app.models.user import AppUser
 from app.services.lending_reminders import MONTHS, clean_name, fmt_date
 from app.services.notifications import (
     EMAIL,
+    INAPP,
     WHATSAPP,
     Outgoing,
     queue,
@@ -70,6 +71,8 @@ def channels_for(user: AppUser) -> list[str]:
     out = []
     if user.email and user.todo_alert_email:
         out.append(EMAIL)
+    if user.email and user.todo_alert_inapp:  # no email left means an erased account: nothing at all
+        out.append(INAPP)
     if whatsapp_ready(KIND) and user.whatsapp_number and user.whatsapp_opt_in_at is not None and user.todo_alert_whatsapp:
         out.append(WHATSAPP)
     return out
@@ -214,4 +217,6 @@ async def prepare(session, row: Notification, now: datetime) -> Outgoing | None:
                         params=[name, one_line(todo.title), date_text(todo.due_on, todo.due_is_month), one_line(org)],
                         template=whatsapp_template_for(KIND))
     subject, body = render_email(name, todo.title, todo.due_on, todo.due_is_month, where, one_line(org))
+    if row.channel == INAPP:
+        return Outgoing(INAPP, None, subject, body)
     return Outgoing(EMAIL, user.email, subject, body, from_name="CountPanda")

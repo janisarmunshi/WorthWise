@@ -709,3 +709,27 @@ async def test_backup_keeps_debt_reminder_history_without_addresses(env, monkeyp
     ]
     assert [n.dedupe_key for n in got] == [dr.dedupe_key(nd.id, RENT_DUE, 1, n, c) for n, c in ((1, "email"), (2, "email"), (3, "whatsapp"))]
     assert all(n.user_id is None and n.to_address is None and n.last_error is None for n in got)
+
+
+async def test_backup_never_holds_inapp_rows(env, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models.lending import Lending
+    from app.models.notification import Notification
+    from app.services import lending_reminders as lr
+    from app.services import mailer
+    from tests.integration.test_lending_schedule import DUE, _auto_loan, at
+
+    async def deliver(*a, **k):
+        return None
+
+    monkeypatch.setattr(mailer, "deliver", deliver)
+    client, sys_sessions, _ = env
+    own, _, ln, _ = await _auto_loan(client, sys_sessions, person=f"Ravi-{uuid.uuid4().hex[:6]}")
+    async with sys_sessions() as s:
+        hh, uid = (await s.execute(select(Lending.household_id, Lending.created_by).where(Lending.id == uuid.UUID(ln["id"])))).one()
+        s.add(Notification(household_id=hh, kind=lr.KIND, subject_id=uuid.UUID(ln["id"]), channel="inapp", user_id=uid,
+                           dedupe_key=f"x:{uuid.uuid4()}", send_at=at(DUE, 9), status="sent", attempts=1))
+        await s.commit()
+    data = json.loads((await client.get(f"{API}/export/data", headers=own)).content)
+    assert all(r["channel"] != "inapp" for r in data["tables"]["notification"])

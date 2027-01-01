@@ -114,7 +114,7 @@ async def dump(ctx: RequestContext) -> dict:
         elif name == "notification":
             rows = [{**r, "user_id": None, "to_address": None, "last_error": None,
                      **({"status": "sent", "sent_at": r["sent_at"] or r["send_at"]} if r["status"] == UNCONFIRMED else {})}
-                    for r in rows if r["kind"] in HISTORY_SUBJECT
+                    for r in rows if r["kind"] in HISTORY_SUBJECT and r["channel"] != "inapp"
                     and r["status"] in (*KEPT_STATUSES, UNCONFIRMED)
                     and r["subject_id"] in ids.get(HISTORY_SUBJECT[r["kind"]], set())]
         if "id" in t.c:

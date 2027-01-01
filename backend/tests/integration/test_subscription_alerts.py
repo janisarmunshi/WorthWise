@@ -84,7 +84,9 @@ def _to(sent, w, who):
 
 async def _statuses(sys_sessions):
     async with sys_sessions() as s:
-        rows = (await s.execute(select(Notification).where(Notification.kind == subscription_alerts.KIND))).scalars()
+        # email and WhatsApp rows only; the bell's in-app rows have their own tests
+        rows = (await s.execute(select(Notification).where(Notification.kind == subscription_alerts.KIND,
+                                                           Notification.channel != "inapp"))).scalars()
         return sorted((str(r.user_id), r.channel, r.status) for r in rows)
 
 
@@ -127,7 +129,7 @@ async def test_member_without_entry_permission_gets_none(env, sent):
     client, sys_sessions, _ = env
     w = await _world(client)
     await _sub(client, w, assignee_id=w.ids["mem"])
-    assert await subscription_alerts.produce(EVE) == 2
+    assert await subscription_alerts.produce(EVE) == 4  # email + in-app each
     async with sys_sessions() as s:  # authYantra narrowed their permissions on their last visit
         await s.execute(update(HouseholdMember).where(HouseholdMember.user_id == uuid.UUID(w.ids["mem"]))
                         .values(token_permissions=["report.view"]))
@@ -143,7 +145,7 @@ async def test_lost_project_access_cancels(env, sent):
     client, sys_sessions, _ = env
     w = await _world(client)
     await _sub(client, w, assignee_id=w.ids["mem"])
-    assert await subscription_alerts.produce(EVE) == 2
+    assert await subscription_alerts.produce(EVE) == 4  # email + in-app each
     await _access(client, w, "none")
     await send_due(EVE)
     assert _to(sent, w, "mem") == []
@@ -154,7 +156,7 @@ async def test_skipping_moves_the_alert_to_the_new_date(env, sent):
     client, sys_sessions, _ = env
     w = await _world(client)
     rid = (await _sub(client, w))["id"]
-    assert await subscription_alerts.produce(EVE) == 1
+    assert await subscription_alerts.produce(EVE) == 2  # email + in-app
     r = await client.post(f"{API}/recurring/{rid}/skip", headers=w.h["own"])
     assert r.status_code == 200 and r.json()["next_due"] == "2027-04-10"
     await send_due(EVE)
@@ -174,7 +176,7 @@ async def test_inactive_or_non_subscription_gets_none(env, sent):
     changed = (await _sub(client, w, name="Changed"))["id"]
     await _sub(client, w, name="Power", kind="bill")
     assert (await client.patch(f"{API}/recurring/{paused}", json={"active": False}, headers=w.h["own"])).status_code == 200
-    assert await subscription_alerts.produce(EVE) == 1  # only "Changed"
+    assert await subscription_alerts.produce(EVE) == 2  # only "Changed": email + in-app
     assert (await client.patch(f"{API}/recurring/{changed}", json={"kind": "bill"}, headers=w.h["own"])).status_code == 200
     await send_due(EVE)
     assert sent["mail"] == []
@@ -185,7 +187,7 @@ async def test_switched_off_email_cancels(env, sent):
     client, sys_sessions, _ = env
     w = await _world(client)
     await _sub(client, w)
-    assert await subscription_alerts.produce(EVE) == 1
+    assert await subscription_alerts.produce(EVE) == 2  # email + in-app
     r = await client.put(f"{API}/me/notifications", json={"subscription_alert_email": False}, headers=w.h["own"])
     assert r.status_code == 200, r.text
     await send_due(EVE)
@@ -240,7 +242,7 @@ async def test_charge_date_arrived_cancels(env, sent):
     client, sys_sessions, _ = env
     w = await _world(client)
     await _sub(client, w)
-    assert await subscription_alerts.produce(EVE) == 1
+    assert await subscription_alerts.produce(EVE) == 2  # email + in-app
     await send_due(datetime(2027, 3, 10, 0, 30, tzinfo=UTC))
     assert sent["mail"] == []
     assert await _statuses(sys_sessions) == [(w.ids["own"], "email", "cancelled")]
@@ -262,3 +264,27 @@ async def test_whatsapp_when_agreed(env, sent, monkeypatch):
     assert sent["wa"] == [("+442079460958", [w.subs["own"], "Streaming", "15.00 USD", "10 Mar 2027", sent["wa"][0][1][4]],
                            "subscription_due_v1")]
     assert len(sent["mail"]) == 1
+
+
+async def test_inapp_row_queued_with_email_and_switch(env, sent):
+    client, sys_sessions, _ = env
+    w = await _world(client)
+    await _sub(client, w)
+    await subscription_alerts.produce(EVE)
+    async with sys_sessions() as s:
+        rows = (await s.execute(select(Notification).where(Notification.kind == subscription_alerts.KIND))).scalars().all()
+    assert sorted(r.channel for r in rows) == ["email", "inapp"]
+    assert len({r.send_at for r in rows}) == 1
+
+
+async def test_inapp_switch_off_no_inapp_row(env, sent):
+    client, sys_sessions, _ = env
+    w = await _world(client)
+    async with sys_sessions() as s:
+        await s.execute(update(AppUser).where(AppUser.id == uuid.UUID(w.ids["own"])).values(subscription_alert_inapp=False))
+        await s.commit()
+    await _sub(client, w)
+    await subscription_alerts.produce(EVE)
+    async with sys_sessions() as s:
+        rows = (await s.execute(select(Notification).where(Notification.kind == subscription_alerts.KIND))).scalars().all()
+    assert [r.channel for r in rows] == ["email"]

@@ -25,7 +25,7 @@ from app.models.recurring_entry import RecurringEntry
 from app.models.user import AppUser
 from app.services.entry_people import can_see_entry
 from app.services.lending_reminders import clean_name, fmt_date, fmt_money
-from app.services.notifications import EMAIL, WHATSAPP, Outgoing, queue, whatsapp_ready, whatsapp_template_for
+from app.services.notifications import EMAIL, INAPP, WHATSAPP, Outgoing, queue, whatsapp_ready, whatsapp_template_for
 from app.services.reminders import entry_amount
 from app.services.todo_alerts import FOOTER, SEND_HOUR, local_now, one_line
 
@@ -45,6 +45,8 @@ def channels_for(user: AppUser) -> list[str]:
     out = []
     if user.email and user.subscription_alert_email:
         out.append(EMAIL)
+    if user.email and user.subscription_alert_inapp:  # no email left means an erased account
+        out.append(INAPP)
     if (whatsapp_ready(KIND) and user.whatsapp_number and user.whatsapp_opt_in_at is not None
             and user.subscription_alert_whatsapp):
         out.append(WHATSAPP)
@@ -175,4 +177,6 @@ async def prepare(session, row, now: datetime) -> Outgoing | None:
                         params=[name, one_line(entry.name), amount or "not set", fmt_date(entry.next_due), one_line(org)],
                         template=whatsapp_template_for(KIND))
     subject, body = render_email(name, entry.name, amount, entry.next_due, one_line(project), one_line(org))
+    if row.channel == INAPP:
+        return Outgoing(INAPP, None, subject, body)
     return Outgoing(EMAIL, user.email, subject, body, from_name="CountPanda")

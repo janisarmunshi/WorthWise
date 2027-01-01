@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 
 EMAIL = "email"
 WHATSAPP = "whatsapp"
+INAPP = "inapp"  # shown in the bell; nothing leaves the server
 MAX_ATTEMPTS = 3
 RETENTION_DAYS = 397  # at least 13 months
 BATCH = 500
@@ -51,13 +52,22 @@ class Outgoing:
     """One message, built at send time."""
 
     channel: str
-    to: str
+    to: str | None
     subject: str = ""
     body: str = ""
     params: list[str] = field(default_factory=list)
     template: str = ""
     reply_to: str | None = None
     from_name: str | None = None
+
+
+@dataclass
+class InAppItem:
+    """An in-app alert as the bell shows it, made when the list is read."""
+
+    title: str
+    body: str
+    link_path: str | None = None
 
 
 @dataclass
@@ -68,6 +78,8 @@ class Kind:
     rank: int = UNRANKED  # lower goes first when more is due than one round sends
     # removes the kind's own records older than RETENTION_DAYS kept outside the queue, if any
     purge: Callable[[datetime], Awaitable[int]] | None = None
+    # the bell's text for one of its sent in-app rows, in the reader's own session; None hides the item
+    render_inapp: Callable[[AsyncSession, Notification, datetime], Awaitable[InAppItem | None]] | None = None
 
 
 KINDS: dict[str, Kind] = {}
@@ -193,6 +205,8 @@ async def _claim(row_id: uuid.UUID, household_id: uuid.UUID, user_id: uuid.UUID,
 async def _deliver(out: Outgoing) -> None:
     from app.services import mailer, whatsapp
 
+    if out.channel == INAPP:  # becomes visible in the bell once marked sent
+        return
     if out.channel == WHATSAPP:
         await whatsapp.send_template(out.to, out.params, template=out.template)
     else:
@@ -293,7 +307,17 @@ async def forget_person(user_id: uuid.UUID) -> int:
             await session.commit()
         finally:
             await session.close()
+    await _forget_reads(user_id)
     return changed
+
+
+async def _forget_reads(user_id: uuid.UUID) -> None:
+    """Remove which announcements the person read (per person, no organisation: the request session)."""
+    from app.api import deps
+    from app.models.announcement import AnnouncementRead
+
+    async with deps.SessionFactory() as session, session.begin():
+        await session.execute(delete(AnnouncementRead).where(AnnouncementRead.user_id == user_id))
 
 
 async def run_notifications(now: datetime | None = None) -> int:
