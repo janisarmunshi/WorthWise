@@ -30,6 +30,7 @@ from app.services.notifications import (
     EMAIL,
     INAPP,
     WHATSAPP,
+    InAppItem,
     Outgoing,
     queue,
     whatsapp_ready,
@@ -177,11 +178,13 @@ async def produce(now: datetime) -> int:
     return added
 
 
-async def prepare(session, row: Notification, now: datetime) -> Outgoing | None:
-    """The alert as it should go now, or None when it is no longer wanted."""
-    from app.services.todo_access import is_only_me, live_project_ids
+async def _current(session, row: Notification, *, lock: bool):
+    """``(todo, folder, user, live)`` while the alert still applies to its person, else None: the to-do is
+    open and unchanged, and they still made it or have it and can still see its folder."""
+    from app.services.todo_access import live_project_ids
 
-    todo = (await session.execute(select(Todo).where(Todo.id == row.subject_id).with_for_update())).scalar_one_or_none()
+    query = select(Todo).where(Todo.id == row.subject_id)
+    todo = (await session.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
     if todo is None or todo.done_at is not None or todo.due_on is None:
         return None
     if todo.due_on != row.for_date or stage_of(todo.due_is_month) != row.stage:
@@ -201,16 +204,41 @@ async def prepare(session, row: Notification, now: datetime) -> Outgoing | None:
     live = await live_project_ids(session, row.household_id)
     if not _sees(session, user, member, folder, live):
         return None
+    return todo, folder, user, live
+
+
+async def _where(session, folder: TodoFolder, live: set[uuid.UUID]) -> str:
+    from app.services.todo_access import is_only_me
+
+    if is_only_me(folder, live):
+        return f"{folder.name} (Only me)"
+    project = (await session.execute(select(Project.name).where(Project.id == folder.project_id))).scalar_one_or_none() or ""
+    return f"{folder.name} ({project})"
+
+
+async def render_inapp(session, row: Notification, now: datetime) -> InAppItem | None:
+    """The bell's text, read in the reader's own session; None once it no longer applies to them. It stays
+    after the date has passed (the bell ages items out on its own)."""
+    current = await _current(session, row, lock=False)
+    if current is None:
+        return None
+    todo, folder, _user, live = current
+    return InAppItem(title=f"To-do due {date_text(todo.due_on, todo.due_is_month)}",
+                     body=f"{one_line(todo.title)} · {await _where(session, folder, live)}", link_path="/todos")
+
+
+async def prepare(session, row: Notification, now: datetime) -> Outgoing | None:
+    """The alert as it should go now, or None when it is no longer wanted."""
+    current = await _current(session, row, lock=True)
+    if current is None:
+        return None
+    todo, folder, user, live = current
     if local_now(now, user.time_zone).date() >= todo.due_on:
         return None
     if row.channel not in channels_for(user):
         return None
     org = (await session.execute(select(Household.name).where(Household.id == row.household_id))).scalar_one_or_none() or ""
-    if is_only_me(folder, live):
-        where = f"{folder.name} (Only me)"
-    else:
-        project = (await session.execute(select(Project.name).where(Project.id == folder.project_id))).scalar_one_or_none() or ""
-        where = f"{folder.name} ({project})"
+    where = await _where(session, folder, live)
     name = clean_name(user.display_name, "there")
     if row.channel == WHATSAPP:
         return Outgoing(WHATSAPP, user.whatsapp_number,

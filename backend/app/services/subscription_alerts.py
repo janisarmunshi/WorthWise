@@ -25,7 +25,16 @@ from app.models.recurring_entry import RecurringEntry
 from app.models.user import AppUser
 from app.services.entry_people import can_see_entry
 from app.services.lending_reminders import clean_name, fmt_date, fmt_money
-from app.services.notifications import EMAIL, INAPP, WHATSAPP, Outgoing, queue, whatsapp_ready, whatsapp_template_for
+from app.services.notifications import (
+    EMAIL,
+    INAPP,
+    WHATSAPP,
+    InAppItem,
+    Outgoing,
+    queue,
+    whatsapp_ready,
+    whatsapp_template_for,
+)
 from app.services.reminders import entry_amount
 from app.services.todo_alerts import FOOTER, SEND_HOUR, local_now, one_line
 
@@ -142,13 +151,13 @@ async def produce(now: datetime) -> int:
     return added
 
 
-async def prepare(session, row, now: datetime) -> Outgoing | None:
-    """The alert as it should go now, or None when it is no longer wanted."""
+async def _current(session, row, *, lock: bool):
+    """``(entry, user)`` while the alert still applies to its person, else None: the subscription is live and
+    still due on that date, and they still made it or have it and can still see its project."""
     from app.services.todo_access import live_project_ids
 
-    entry = (await session.execute(
-        select(RecurringEntry).where(RecurringEntry.id == row.subject_id).with_for_update()
-    )).scalar_one_or_none()
+    query = select(RecurringEntry).where(RecurringEntry.id == row.subject_id)
+    entry = (await session.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
     if entry is None or not _wanted(entry, await live_project_ids(session, row.household_id)):
         return None
     if entry.next_due != row.for_date:
@@ -164,6 +173,25 @@ async def prepare(session, row, now: datetime) -> Outgoing | None:
     user = (await session.execute(select(AppUser).where(AppUser.id == uid))).scalar_one_or_none()
     if member is None or user is None or not can_see_entry(session, user, member, entry.project_id):
         return None
+    return entry, user
+
+
+async def render_inapp(session, row, now: datetime) -> InAppItem | None:
+    """The bell's text, read in the reader's own session; None once paid, moved on or out of their sight."""
+    current = await _current(session, row, lock=False)
+    if current is None:
+        return None
+    entry, _user = current
+    return InAppItem(title=f"{one_line(entry.name)} due {fmt_date(entry.next_due)}",
+                     body=amount_text(entry) or "Amount not set", link_path="/recurring")
+
+
+async def prepare(session, row, now: datetime) -> Outgoing | None:
+    """The alert as it should go now, or None when it is no longer wanted."""
+    current = await _current(session, row, lock=True)
+    if current is None:
+        return None
+    entry, user = current
     if local_now(now, user.time_zone).date() >= entry.next_due:
         return None
     if row.channel not in channels_for(user):

@@ -9,5 +9,6 @@ from app.services.notifications import Kind, register
 
 register(Kind(debt_reminders.KIND, debt_reminders.produce, debt_reminders.prepare, rank=1,
               purge=lending_reminders.purge_old_records))
-register(Kind(subscription_alerts.KIND, subscription_alerts.produce, subscription_alerts.prepare, rank=2))
-register(Kind(todo_alerts.KIND, todo_alerts.produce, todo_alerts.prepare, rank=3))
+register(Kind(subscription_alerts.KIND, subscription_alerts.produce, subscription_alerts.prepare, rank=2,
+              render_inapp=subscription_alerts.render_inapp))
+register(Kind(todo_alerts.KIND, todo_alerts.produce, todo_alerts.prepare, rank=3, render_inapp=todo_alerts.render_inapp))
