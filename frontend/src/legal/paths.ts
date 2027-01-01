@@ -4,7 +4,9 @@ export const TERMS_PATH = '/terms'
 export const LEGAL_PATHS = [PRIVACY_PATH, TERMS_PATH]
 
 /** Who runs CountPanda and how to reach them: the same on both pages. */
-export const OPERATOR = 'Fusion Corporation, Vadodara'
+export const COMPANY = 'Fusion Corporation'
+export const CITY = 'Vadodara'
+export const OPERATOR = `${COMPANY}, ${CITY}`
 export const CONTACT_EMAIL = 'contribute@marketyantra.com'
 
 /** The one-line disclaimer shown in public footers. */

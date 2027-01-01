@@ -1,6 +1,6 @@
 /** What search engines and link previews read: written into each public page when the site is built. */
 import { ARTICLES, articleHref } from '@/articles'
-import { CONTACT_EMAIL, LEGAL_PATHS } from '@/legal/paths'
+import { CITY, COMPANY, CONTACT_EMAIL, LEGAL_PATHS } from '@/legal/paths'
 import type { Article } from '@/articles/types'
 import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
 
@@ -13,14 +13,14 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 
 /** Who makes CountPanda: the same details the privacy and terms pages give (OPERATOR, CONTACT_EMAIL). */
 const MAKER = {
-  '@type': 'Organization', name: 'Fusion Corporation', url: `${SITE}/`, email: CONTACT_EMAIL,
-  address: { '@type': 'PostalAddress', addressLocality: 'Vadodara', addressRegion: 'Gujarat', addressCountry: 'IN' },
+  '@type': 'Organization', name: COMPANY, url: `${SITE}/`, email: CONTACT_EMAIL,
+  address: { '@type': 'PostalAddress', addressLocality: CITY, addressRegion: 'Gujarat', addressCountry: 'IN' },
 }
 
 const structuredData = () => ({
   '@context': 'https://schema.org',
   '@graph': [
-    { ...MAKER, '@id': `${SITE}/#maker`, brand: { '@type': 'Brand', name: 'CountPanda' } },
+    { ...MAKER, '@id': `${SITE}/#maker`, brand: [{ '@type': 'Brand', name: 'CountPanda' }, { '@type': 'Brand', name: 'MarketYantra' }] },
     { '@type': 'WebSite', '@id': `${SITE}/#site`, name: 'CountPanda', url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': `${SITE}/#maker` } },
     {
       '@type': 'WebApplication', name: 'CountPanda', url: `${SITE}/`, description: AUDIENCES.home.description,

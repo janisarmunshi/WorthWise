@@ -61,6 +61,7 @@ describe('search and sharing tags', () => {
     expect(org).toMatchObject({ name: 'Fusion Corporation', url: `${SITE}/`, email: CONTACT_EMAIL })
     expect(org.address).toMatchObject({ '@type': 'PostalAddress', addressLocality: 'Vadodara', addressRegion: 'Gujarat', addressCountry: 'IN' })
     expect(OPERATOR).toBe(`${org.name}, ${org.address.addressLocality}`)
+    expect(org.brand.map((b: { name: string }) => b.name)).toEqual(['CountPanda', 'MarketYantra'])
     expect(site.publisher).toEqual({ '@id': org['@id'] })
     expect(app.publisher).toEqual({ '@id': org['@id'] })
     expect(json).not.toContain('www.')

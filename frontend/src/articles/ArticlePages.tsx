@@ -28,7 +28,6 @@ export function Shell({ children }: { children: ReactNode }) {
               <a key={a} href={publicHref(AUDIENCES[a].path)} className="landing-focus-light rounded text-[#F4FBF6] hover:underline">{AUDIENCES[a].label}</a>
             ))}
           </p>
-          <p>CountPanda is a MarketYantra product.</p>
           <LegalLinks />
         </div>
       </footer>

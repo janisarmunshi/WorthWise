@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { SITE, sitemapXml } from '@/components/landing/seo'
 import { ArticlesIndex } from '@/articles/ArticlePages'
 import { LEGAL_PAGES, legalHead } from './pages'
+import { CONTACT_EMAIL } from './paths'
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, ' ')
 
@@ -85,6 +86,21 @@ describe('privacy notice and terms', () => {
     expect(footer).toContain('href="/privacy/"')
     expect(footer).toContain('href="/terms/"')
     expect(text(footer)).toContain('may have bugs')
+  })
+})
+
+describe('who makes CountPanda', () => {
+  it('every public footer names Fusion Corporation, Vadodara, MarketYantra and the contact email', () => {
+    const footers = [renderToStaticMarkup(createElement(ArticlesIndex)), ...LEGAL_PAGES.map((p) => renderToStaticMarkup(createElement(p.Page)))]
+    for (const html of footers) {
+      const words = text(html)
+      for (const must of ['CountPanda is a Fusion Corporation product', 'Vadodara, Gujarat, India', 'MarketYantra', CONTACT_EMAIL]) expect(words).toContain(must)
+      expect(html).toContain(`href="mailto:${CONTACT_EMAIL}"`)
+    }
+  })
+  it('no page still calls CountPanda a MarketYantra product', async () => {
+    const sources = import.meta.glob(['/src/**/*.tsx', '!/src/**/*.test.tsx', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+    expect(Object.entries(sources).filter(([, src]) => /MarketYantra product/.test(src)).map(([f]) => f)).toEqual([])
   })
 })
 
