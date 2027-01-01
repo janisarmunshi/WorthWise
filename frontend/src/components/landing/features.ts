@@ -50,7 +50,7 @@ export const FEATURES: Feature[] = [
 
   f('multi-currency', 'currencies', B, 'Any currency per account, dated rates, reports in any currency', 'Each account keeps its own currency, and reports convert to the one you choose.', { guide: 'currencies' }),
   f('unrealised-fx', 'currencies', B, 'Unrealised gain or loss on foreign balances', 'See what your money in other currencies has gained or lost on paper.', { guide: 'currencies' }),
-  f('daily-rates', 'currencies', P, 'Exchange rates fetched daily', 'Rates would arrive on their own instead of being typed in.'),
+  f('daily-rates', 'currencies', B, 'Exchange rates fetched daily', 'Rates arrive on their own once a day; you can still enter your own for any date.'),
 
   f('projects', 'sharing', B, 'Projects, alone or combined', 'Keep home, business and more apart, and look at them one at a time or together.', { guide: 'projects' }),
   f('roles', 'sharing', B, 'Roles per project, invites with access chosen first', 'Choose what a person can do before you invite them.', { guide: 'sharing' }),
@@ -62,7 +62,7 @@ export const FEATURES: Feature[] = [
   f('statement-import', 'banks', B, 'Statement import: CSV, OFX, QIF, with duplicates caught', 'Bring in a statement file and lines you already have are flagged.', { guide: 'import', demo: 'import' }),
   f('import-rules', 'banks', B, 'Rules that sort imported lines', 'Set a rule once and similar lines are sorted for you.', { guide: 'import' }),
   f('reconcile', 'banks', B, 'Reconcile against a statement', 'Tick off your entries against the statement and see what is left.', { guide: 'import' }),
-  f('card-due', 'banks', P, 'Card due dates and minimum due', 'You would know when a card bill is due and the least you must pay.'),
+  f('card-due', 'banks', B, 'Card due dates and minimum due', 'The morning email and the dashboard show when a card bill is due and the least you must pay.'),
   f('indian-banks', 'banks', P, 'Ready-made formats for Indian banks', 'Statements from Indian banks would import without matching columns.'),
 
   f('repeating', 'recurring', B, 'Repeating entries, posted or drafted, skip one', 'Entries that come round each month are made for you, and you can skip one.', { guide: 'recurring' }),
