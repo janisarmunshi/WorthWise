@@ -56,7 +56,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
       <header className="border-b-2 border-[#1A1A1A] bg-white text-[#1A1A1A]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-5 py-4 md:px-8">
           <a href="/" className="landing-focus flex shrink-0 items-center rounded" aria-label="CountPanda home">
-            <Logo size="sm" className="max-[359px]:[&>span:last-child]:sr-only" />
+            <Logo size="sm" className="max-[399px]:[&>span:last-child]:sr-only" />
           </a>
           <nav className="flex items-center gap-0.5 sm:gap-2">
             {(['family-business', 'nominee', 'self-hosting'] as Audience[]).map((a) => (
@@ -69,7 +69,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
             <span className="hidden md:inline"><InstallButton tone="public" /></span>
             <span className="hidden md:inline"><CountrySwitcher value={fixed ?? picked} onChange={pickCountry} /></span>
             {showHindi && (
-              <a href={hindi} hrefLang="hi-IN" lang="hi" className="landing-focus whitespace-nowrap rounded-full px-1.5 py-2 text-[13px] font-medium text-[#1A1A1A] hover:underline sm:px-3 sm:text-sm">हिन्दी</a>
+              <a href={hindi} hrefLang="hi-IN" lang="hi" className="landing-focus hidden whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium text-[#1A1A1A] hover:underline sm:inline">हिन्दी</a>
             )}
             <button onClick={() => void startLogin()} className="landing-focus whitespace-nowrap rounded-full px-1.5 py-2 text-[13px] font-medium sm:text-sm text-[#1A1A1A] hover:underline sm:px-3">Sign in</button>
             <button onClick={() => void startLogin({ signup: true })} className="landing-focus whitespace-nowrap rounded-full bg-[#0E8250] px-2.5 py-2 text-[13px] font-semibold sm:text-sm text-white hover:bg-[#0B6E43] sm:px-4">
@@ -79,6 +79,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-[#1A1A1A]/10 px-4 py-1.5 md:hidden">
           <InstallButton tone="public" />
+          {showHindi && <a href={hindi} hrefLang="hi-IN" lang="hi" className="landing-focus rounded px-1 py-1 text-sm font-medium text-[#1A1A1A] underline sm:hidden">हिन्दी</a>}
           <span className="ml-auto"><CountrySwitcher value={fixed ?? picked} onChange={pickCountry} /></span>
         </div>
       </header>

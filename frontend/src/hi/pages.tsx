@@ -30,7 +30,7 @@ function Shell({ page, children }: { page: HindiContent; children: ReactNode }) 
           <nav className="flex items-center gap-2 text-sm" aria-label="भाषा और साइन इन">
             <a href={english} hrefLang={page.twin === '/nominee' ? 'en' : 'en-IN'} lang="en" className="landing-focus rounded-full px-2 py-2 text-[#1A1A1A]/75 hover:text-[#1A1A1A]">English</a>
             <a href={SIGNIN_HREF} className="landing-focus rounded-full px-2 py-2 font-medium hover:underline">साइन इन</a>
-            <a href={SIGNUP_HREF} className="landing-focus rounded-full bg-[#0E8250] px-3 py-2 font-semibold text-white hover:bg-[#0B6E43]">फ्री अकाउंट बनाइए</a>
+            <a href={SIGNUP_HREF} className="landing-focus whitespace-nowrap rounded-full bg-[#0E8250] px-3 py-2 font-semibold text-white hover:bg-[#0B6E43]">फ्री अकाउंट</a>
           </nav>
         </div>
       </header>
