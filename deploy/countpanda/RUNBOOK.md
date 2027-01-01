@@ -122,10 +122,30 @@ The old certificates stay and keep renewing, so the forwarding keeps working ove
 - marketmantra.tech → countpanda.com forwarding is the owner's own change (not in this script).
 - A trademark lawyer for the CountPanda name before spending on marketing.
 
+## 8. Owner: real 404s (added 2027-01-01, after the web build that writes `dist/404.html` is live)
+
+Copy the current `nginx-setup.sh` to the server, then:
+
+```bash
+sudo bash nginx-setup.sh notfound
+```
+
+It rewrites only the `location /` of the countpanda.com site (the saved original is
+`sites-available/countpanda-com.before-notfound`, and `nginx -t` must pass or nothing changes):
+unknown addresses answer **404** with `/404.html`; the app's own screens (`/loans`, `/reports`…),
+`/borrower` and `/callback` still get the app shell, now with `X-Robots-Tag: noindex`; the
+security-headers include is kept; `/families` → `/ghana/` and `/business` → `/family-business/`
+become 301s; `site.webmanifest` gets its proper type.
+
+Check from outside: `curl -I https://countpanda.com/nonexistent/` → `404`;
+`curl -I https://countpanda.com/loans` → `200` with `x-robots-tag: noindex`;
+`curl -I https://countpanda.com/india/` → `200`; sign in once and open a screen by its address.
+
 ## Rolling back
 
 | Step | Undo |
 |---|---|
+| 8 real 404s | `sudo bash nginx-setup.sh rollback-notfound` (unknown addresses show the home page again) |
 | 6 forwarding | `sudo bash nginx-setup.sh rollback-forward` (old addresses serve the site again; new ones keep working) |
 | 1 nginx, before step 4 only | `sudo bash nginx-setup.sh rollback` (restores all of `/etc/nginx`; the new addresses stop, so never after the switch) |
 | 3 client record | the old callback was kept; rename back in the console if wanted |
