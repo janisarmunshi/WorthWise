@@ -62,6 +62,24 @@ export interface NotificationSettings {
   whatsapp_available: boolean
 }
 export type NotificationSettingsUpdate = Partial<Omit<NotificationSettings, 'whatsapp_available'>>
+/** One message in the bell: an in-app alert (this organisation) or an announcement from CountPanda. */
+export interface InboxItem {
+  id: string
+  source: 'alert' | 'announcement'
+  /** 'service' | 'promo' for announcements; the alert kind (e.g. 'todo_due') for alerts */
+  kind: string
+  title: string
+  body: string
+  /** an app path ('/todos') for alerts; an https://countpanda.com address for announcements */
+  link_url: string | null
+  link_label: string | null
+  at: string
+  read: boolean
+  /** a service notice showing right now: listed first */
+  pinned: boolean
+}
+export interface InboxPage { items: InboxItem[]; next: string | null }
+export type InboxReadBody = { items: { source: InboxItem['source']; id: string }[] } | { all: true }
 export type AccessLevel = 'none' | 'viewer' | 'editor' | 'manager'
 export interface MemberProjectAccess {
   project_id: string
@@ -1223,6 +1241,10 @@ export const wwApi = {
   deleteMyAccount: () => api.post<{ erase_on: string; grace_days: number }>('/me/delete-account').then((r) => r.data),
   myNotifications: () => api.get<NotificationSettings>('/me/notifications').then((r) => r.data),
   setMyNotifications: (body: NotificationSettingsUpdate) => api.put<NotificationSettings>('/me/notifications', body).then((r) => r.data),
+  inbox: (before?: string) => api.get<InboxPage>('/me/inbox', { params: before ? { before } : {} }).then((r) => r.data),
+  inboxCount: () => api.get<{ unread: number }>('/me/inbox/count').then((r) => r.data),
+  markInboxRead: (body: InboxReadBody) => api.post('/me/inbox/read', body).then(() => undefined),
+  promoOff: () => api.post('/me/inbox/promo-off').then(() => undefined),
   setMyReminders: (days_before: number) => api.put<{ days_before: number; default: boolean }>('/me/reminders', { days_before }).then((r) => r.data),
   myReferral: () => api.get<{ code: string; link: string; joined: number }>('/me/referral').then((r) => r.data),
   recordReferrer: (code: string) => api.post('/me/referred-by', { code }).then(() => undefined),

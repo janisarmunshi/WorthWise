@@ -23,6 +23,7 @@ import { Dashboard } from '@/components/Dashboard'
 import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { QuickAddButton } from '@/components/QuickAdd'
 import { SearchButton } from '@/components/search/SearchButton'
+import { Bell } from '@/components/bell/Bell'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 
 // each screen loads when first opened, so signing in does not download all of them
@@ -250,6 +251,14 @@ export default function App() {
             >
               {themeMode === 'dark' ? <Moon className="h-4 w-4" /> : themeMode === 'light' ? <Sun className="h-4 w-4" /> : <Monitor className="h-4 w-4" />}
             </button>
+            {orgId && (
+              <Bell
+                onOpenPath={(path) => {
+                  const key = tabFromPath(path, TABS.map((t) => t.key))
+                  if (key) setTab(key as TabKey)
+                }}
+              />
+            )}
             <OrgSwitcher />
           </div>
         </div>
