@@ -17,6 +17,18 @@ import { DEPOSITS, PUT_IN } from './DepositDates'
 import { OWE, OWN, RAVI } from './FamilyChecklist'
 import { ACCOUNTS, RATE_COST, SAVED_LATER, TOTAL, TOTAL_LATER, TRANSFER_COST } from './NetWorthCurrencies'
 
+describe('article tables on a phone', () => {
+  it('every table sits in a box that scrolls sideways instead of widening the page', () => {
+    for (const a of ARTICLES) {
+      const html = renderToStaticMarkup(createElement(ArticlePage, { article: a }))
+      const tables = html.match(/<table/g)?.length ?? 0
+      const wrapped = html.match(/<div class="table-scroll"><table/g)?.length ?? 0
+      expect(wrapped, a.slug).toBe(tables)
+    }
+    expect(ARTICLES.some((a) => /<table/.test(renderToStaticMarkup(createElement(ArticlePage, { article: a }))))).toBe(true)
+  })
+})
+
 describe('articles', () => {
   it.each(ARTICLES)('$slug is ready to publish', (a) => {
     expect(a.slug).toMatch(/^[a-z0-9-]+$/)

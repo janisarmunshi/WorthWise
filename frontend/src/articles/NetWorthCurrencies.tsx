@@ -56,14 +56,14 @@ export function NetWorthCurrencies() {
         him, the family is building a house near Accra, and his wife Ngozi runs a small shop in Lagos. They count in
         pounds. The rates are made up and round, not today&apos;s: £1 buys ${RATES.USD}, GH₵{RATES.GHS} or ₦{n(RATES.NGN)}.
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>Kofi and Ngozi&apos;s money, month one</caption>
         <thead><tr><th scope="col">Account</th><th scope="col">Balance</th><th scope="col">In pounds</th></tr></thead>
         <tbody>
           {ACCOUNTS.map((a) => <tr key={a.what}><td>{a.what}</td><td>{money(a.cur, a.amount)}</td><td>£{n(inPounds(a.cur, a.amount))}</td></tr>)}
         </tbody>
         <tfoot><tr><td>Net worth</td><td></td><td>£{n(TOTAL)}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         Four currencies, one figure: £{n(TOTAL)}. Ngozi can do the same sum in naira and Kofi&apos;s mother in cedis.
         They will get different-looking numbers that mean the same thing, as long as they use the same day&apos;s rates.
@@ -74,7 +74,7 @@ export function NetWorthCurrencies() {
         A month later Kofi has saved another £{SAVED_LATER}. Nothing else has changed: the same cedis are in the house
         account and the same naira in the shop. But the cedi has weakened, and £1 now buys GH₵{RATES_LATER.GHS}.
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>The same family, a month later</caption>
         <thead><tr><th scope="col">Account</th><th scope="col">Balance</th><th scope="col">In pounds</th></tr></thead>
         <tbody>
@@ -84,7 +84,7 @@ export function NetWorthCurrencies() {
           })}
         </tbody>
         <tfoot><tr><td>Net worth</td><td></td><td>£{n(TOTAL_LATER)}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         Their net worth went down by £{n(TOTAL - TOTAL_LATER)}, although they saved £{SAVED_LATER}. The house account
         lost £{n(RATE_COST)} of its value in pounds without a single cedi being spent. That is worth knowing, and it is

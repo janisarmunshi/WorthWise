@@ -62,26 +62,26 @@ export function NairaDollar() {
         Here is an example. Tunde and Ada live in Lagos. They have a salary account and cooperative savings in naira, and
         a domiciliary account in dollars. The rates are made up and round. In month one they can get ₦{n(RATE)} for $1.
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>Tunde and Ada, month one, at ₦{n(RATE)} to $1</caption>
         <thead><tr><th scope="col">Account, and its balance</th><th scope="col">In naira</th><th scope="col">In dollars</th></tr></thead>
         <tbody>
           {HOLDINGS.map((h) => <tr key={h.what}><td><strong>{h.what}</strong><br />{money(h.cur, h.amount)}</td><td>₦{n(inNaira(h.cur, h.amount, RATE))}</td><td>${n(inDollars(h.cur, h.amount, RATE))}</td></tr>)}
         </tbody>
         <tfoot><tr><td>Total</td><td>₦{n(NAIRA)}</td><td>${n(DOLLARS)}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         A month later they have not saved or spent anything, so every balance is the same. But the naira has weakened:
         $1 now costs ₦{n(RATE_LATER)}.
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>The same balances a month later, at ₦{n(RATE_LATER)} to $1</caption>
         <thead><tr><th scope="col">Account, and its balance</th><th scope="col">In naira</th><th scope="col">In dollars</th></tr></thead>
         <tbody>
           {HOLDINGS.map((h) => <tr key={h.what}><td><strong>{h.what}</strong><br />{money(h.cur, h.amount)}</td><td>₦{n(inNaira(h.cur, h.amount, RATE_LATER))}</td><td>${n(inDollars(h.cur, h.amount, RATE_LATER))}</td></tr>)}
         </tbody>
         <tfoot><tr><td>Total</td><td>₦{n(NAIRA_LATER)}</td><td>${n(DOLLARS_LATER)}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         Counted in naira, they are ₦{n(NAIRA_LATER - NAIRA)} richer. Counted in dollars, they are ${n(DOLLARS - DOLLARS_LATER)} poorer.
         Both are true, and neither is about their savings: the dollars are worth more naira, and the naira are worth fewer dollars.

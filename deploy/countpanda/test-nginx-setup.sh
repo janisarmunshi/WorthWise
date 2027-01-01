@@ -35,6 +35,26 @@ grep -qx OLD-WW "$A/worthwise-marketmantra-tech" && grep -qx OLD-AUTH "$A/auth-m
 grep -q 'server_name countpanda.com;' "$A/countpanda-com" && [ -e "$E/countpanda-com" ] && [ -e "$E/auth-marketyantra-com" ] \
   && ok "rollback-forward keeps the new sites served" || bad "rollback-forward keeps the new sites served"
 
+# the hardening later added a security-headers include inside "location /": notfound must keep it
+sed -i 's|        add_header Cache-Control "no-cache";|        add_header Cache-Control "no-cache";\n        include /etc/nginx/snippets/security-headers.conf;|' "$A/countpanda-com"
+run notfound || bad "notfound runs"
+S="$A/countpanda-com"
+grep -q 'try_files \$uri \$uri/ @app;' "$S" && ! grep -q 'try_files \$uri \$uri/ /index.html;' "$S" \
+  && ok "unknown addresses no longer fall back to the home page" || bad "location / must send unknown addresses to @app"
+[ "$(grep -c 'include /etc/nginx/snippets/security-headers.conf;' "$S")" = 2 ] \
+  && ok "the security headers stay on both the pages and the app shell" || bad "security-headers include must appear in location / and @app"
+grep -q 'error_page 404 /404.html;' "$S" && grep -q 'X-Robots-Tag "noindex" always' "$S" \
+  && ok "404 page and noindex on the app shell" || bad "404 page and noindex on the app shell"
+grep -q 'location /api/ {' "$S" && grep -q 'location /assets/ {' "$S" && grep -q 'server_name www.countpanda.com;' "$S" \
+  && ok "the API, assets and www blocks are untouched" || bad "other blocks must be untouched"
+[ "$(grep -c 'location @app' "$S")" = 1 ] && ok "one @app block" || bad "one @app block"
+run notfound || bad "notfound runs twice"
+grep -q 'include /etc/nginx/snippets/security-headers.conf;' "$S.before-notfound" && ! grep -q '@app' "$S.before-notfound" \
+  && ok "a second notfound keeps the original copy" || bad "a second notfound overwrote the original copy"
+run rollback-notfound || bad "rollback-notfound runs"
+grep -q 'try_files \$uri \$uri/ /index.html;' "$S" && ! grep -q '@app' "$S" \
+  && ok "rollback-notfound restores the old fallback" || bad "rollback-notfound restores the old fallback"
+
 run rollback || bad "rollback runs"
 [ ! -e "$E/countpanda-com" ] && grep -qx OLD-WW "$A/worthwise-marketmantra-tech" \
   && ok "full rollback restores everything" || bad "full rollback restores everything"

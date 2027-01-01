@@ -58,7 +58,7 @@ export function FamilyBusinessBooks() {
         Here is an example. The Owusu family runs a building-materials shop in Kumasi, with a small warehouse behind the
         market. This is one month, in round figures:
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>Owusu Building Supplies, one month</caption>
         <thead><tr><th scope="col">Line</th><th scope="col">Amount</th></tr></thead>
         <tbody>
@@ -70,7 +70,7 @@ export function FamilyBusinessBooks() {
           <tr><td>Transport, warehouse to shop</td><td>−GH₵{n(WAREHOUSE.transport)}</td></tr>
         </tbody>
         <tfoot><tr><td>Business profit</td><td>GH₵{n(BUSINESS_PROFIT)}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         On its own the shop made GH₵{n(SHOP_PROFIT)}. The warehouse cost GH₵{n(WAREHOUSE_COST)}, so the business as a whole made
         GH₵{n(BUSINESS_PROFIT)}. That is a question worth asking: would a delivery arrangement with the supplier cost less than

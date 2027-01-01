@@ -57,14 +57,14 @@ export function DepositDates() {
         Here is an example. Sunil works in Abu Dhabi, Priya teaches in Bengaluru, and Sunil looks after one deposit for
         his mother. Their list:
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>Sunil and Priya&apos;s deposits, soonest first</caption>
         <thead><tr><th scope="col">Deposit, and the plan</th><th scope="col">Put in</th><th scope="col">Matures</th></tr></thead>
         <tbody>
           {DEPOSITS.map((d) => <tr key={d.what}><td><strong>{d.what}</strong><br />{d.plan}</td><td>{inr(d.put)}</td><td>{day(d.matures)}</td></tr>)}
         </tbody>
         <tfoot><tr><td>Total put in</td><td>{inr(PUT_IN)}</td><td></td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         Four deposits, four dates in one year. Without the list, the February one is already a risk: it is the smallest
         and the oldest, and neither of them remembered it until they wrote it down. With the list, Priya knows that in

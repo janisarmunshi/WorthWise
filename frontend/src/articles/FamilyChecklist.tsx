@@ -61,14 +61,14 @@ export function FamilyChecklist() {
         Here is an example. Ravi works in Dubai, and his wife Meena lives in Pune with their daughter. This is the list he
         wrote in one evening:
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>Ravi&apos;s list</caption>
         <thead><tr><th scope="col">What</th><th scope="col">Roughly</th><th scope="col" className="text-cell">Note</th></tr></thead>
         <tbody>
           {RAVI.map((r) => <tr key={r.what}><td>{r.what}</td><td>{r.kind === 'owe' ? `owes ${inr(r.amount)}` : inr(r.amount)}</td><td className="text-cell">{r.note}</td></tr>)}
           <tr><td>Life insurance</td><td>cover {inr(COVER)}</td><td className="text-cell">Policy papers with the flat papers</td></tr>
         </tbody>
-      </table>
+      </table></div>
       <p>
         Without the insurance cover, which pays only if he dies, Ravi owns about {inr(OWN)} and owes {inr(OWE)}. Writing
         it down showed him three things he had not noticed. One mutual fund folio has no nominee. The loan to his cousin

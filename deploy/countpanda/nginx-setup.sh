@@ -5,6 +5,8 @@
 #   sudo bash nginx-setup.sh forward    # 2. after the switch: old addresses forward (308) to the new ones
 #   sudo bash nginx-setup.sh rollback-forward  # undoes step 2 only; the new addresses keep working
 #   sudo bash nginx-setup.sh rollback   # puts back ALL nginx settings saved by "prepare" (new addresses stop)
+#   sudo bash nginx-setup.sh notfound   # 3. unknown addresses get the 404 page; only the app's own screens get the app shell
+#   sudo bash nginx-setup.sh rollback-notfound  # undoes step 3 only
 # Every step runs "nginx -t" before reloading; on a failed test nothing is reloaded.
 set -euo pipefail
 
@@ -128,6 +130,34 @@ $(acme_only auth.marketyantra.com)
 EOF
 }
 
+# The app's own screens (frontend/src/App.tsx tabs), the borrower's page and the sign-in return address: the app
+# shell answers these, marked noindex. frontend/src/__tests__/nginxRoutes.test.ts keeps this list equal to the app's.
+APP_PATHS="todos|transactions|recurring|loans|investments|plan|accounts|reconcile|budgets|rules|reports|import|instruments|vaults|projects|activity|members|signups|profile|borrower|callback"
+
+notfound_locations() { # $1 = lines to keep from the old "location /" (the security-headers include)
+cat <<EOF
+    location / {
+        try_files \$uri \$uri/ @app;
+        add_header Cache-Control "no-cache";
+$1
+    }
+
+    location @app {
+        if (\$uri !~ ^/($APP_PATHS)/?\$) { return 404; }
+        add_header X-Robots-Tag "noindex" always;
+        add_header Cache-Control "no-cache";
+$1
+        try_files /index.html =404;
+    }
+
+    error_page 404 /404.html;
+    location = /404.html { internal; add_header Cache-Control "no-cache"; }
+    location = /site.webmanifest { default_type application/manifest+json; add_header Cache-Control "no-cache"; }
+    location = /families { return 301 /ghana/; }
+    location = /business { return 301 /family-business/; }
+EOF
+}
+
 forward_site() { # $1 = old name, $2 = new host, $3 = old certificate name
 cat <<EOF
 server {
@@ -189,6 +219,30 @@ case "${1:-}" in
     reload
     echo "done: old addresses serve the site again; countpanda.com and auth.marketyantra.com unchanged"
     ;;
+  notfound)
+    SITE_FILE="$AVAIL/countpanda-com"
+    grep -q 'server_name countpanda.com;' "$SITE_FILE" || { echo "run prepare first ($SITE_FILE is not the site)"; exit 1; }
+    [ -f "$SITE_FILE.before-notfound" ] || cp "$SITE_FILE" "$SITE_FILE.before-notfound"   # first run only: the original site
+    # only the site's own multi-line "location / {" (the www and port-80 blocks have one-line locations ending in })
+    OPEN='^[[:space:]]*location / [{][[:space:]]*$'
+    [ "$(grep -cE "$OPEN" "$SITE_FILE.before-notfound")" = 1 ] || { echo "expected exactly one multi-line 'location / {' in $SITE_FILE; nothing changed"; exit 1; }
+    # keep whatever the old "location /" included (the security headers added by the hardening)
+    KEEP=$(awk -v open="$OPEN" '$0 ~ open {f=1;next} f&&/^[[:space:]]*\}/{f=0} f&&/include/{print}' "$SITE_FILE.before-notfound")
+    awk -v open="$OPEN" -v block="$(notfound_locations "$KEEP")" '
+      $0 ~ open {print block; skip=1; next}
+      skip && /^[[:space:]]*\}/ {skip=0; next}
+      skip {next}
+      {print}' "$SITE_FILE.before-notfound" > "$SITE_FILE"
+    if ! reload; then cp "$SITE_FILE.before-notfound" "$SITE_FILE"; echo "nginx test failed: site put back, nothing reloaded"; exit 1; fi
+    echo "done: unknown addresses answer 404 with /404.html; app screens answer with the app shell (noindex)"
+    ;;
+  rollback-notfound)
+    SITE_FILE="$AVAIL/countpanda-com"
+    [ -f "$SITE_FILE.before-notfound" ] || { echo "nothing to undo: no saved copy"; exit 1; }
+    cp "$SITE_FILE.before-notfound" "$SITE_FILE"
+    reload
+    echo "done: unknown addresses show the home page again"
+    ;;
   rollback)
     [ -f "$BACKUP" ] || { echo "no backup at $BACKUP"; exit 1; }
     rm -f "$ENABLED/countpanda-com" "$ENABLED/auth-marketyantra-com"
@@ -197,5 +251,5 @@ case "${1:-}" in
     echo "nginx settings restored from $BACKUP (certificates are kept; harmless)"
     ;;
   *)
-    echo "usage: sudo bash $0 prepare|forward|rollback-forward|rollback"; exit 1 ;;
+    echo "usage: sudo bash $0 prepare|forward|rollback-forward|rollback|notfound|rollback-notfound"; exit 1 ;;
 esac

@@ -68,20 +68,20 @@ export function SendingMoneyHome() {
         Here is an example. Ama works in London. Her brother Kwame looks after the building in Accra. In March she sent
         money three times:
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>What Ama sent, and what arrived</caption>
         <thead><tr><th scope="col">Date</th><th scope="col">Sent</th><th scope="col">Arrived</th></tr></thead>
         <tbody>
           {SENT.map((r) => <tr key={r.on}><td>{r.on}</td><td>£{n(r.pounds)}</td><td>GH₵{n(r.cedis)}</td></tr>)}
         </tbody>
         <tfoot><tr><td>Total</td><td>£{n(sum(SENT.map((r) => r.pounds)))}</td><td>GH₵{n(sum(SENT.map((r) => r.cedis)))}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         Write the cedis that really arrived, not what a currency website says they should have been. The difference is
         the rate and the fees, and it is nobody&apos;s fault at the building site.
       </p>
       <p>Kwame sent a photo of each receipt, and the month looked like this:</p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>What Kwame spent</caption>
         <thead><tr><th scope="col">For</th><th scope="col">Amount</th></tr></thead>
         <tbody>{SPENT.map((r) => <tr key={r.what}><td>{r.what}</td><td>GH₵{n(r.cedis)}</td></tr>)}</tbody>
@@ -89,7 +89,7 @@ export function SendingMoneyHome() {
           <tr><td>Total spent</td><td>GH₵{n(sum(SPENT.map((r) => r.cedis)))}</td></tr>
           <tr><td>Should be left</td><td>GH₵{n(LEFT)}</td></tr>
         </tfoot>
-      </table>
+      </table></div>
       <p>
         Now there is one easy question: &ldquo;Is there GH₵{n(LEFT)} in the house account?&rdquo; If yes, March is finished. If
         not, you are looking for one missing receipt from this month, not arguing about two years.

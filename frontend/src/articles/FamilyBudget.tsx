@@ -50,12 +50,12 @@ export function FamilyBudget() {
         proportion to pay. Here is an example. Daniel brings home £{n(SHARES[0].pay)} a month and Grace £{n(SHARES[1].pay)}.
         Of every £10 that comes in, he earns £6 and she earns £4. The home costs £{n(PLAN)} a month, so they divide it the same way:
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>What each person puts in</caption>
         <thead><tr><th scope="col">Who</th><th scope="col">Pay</th><th scope="col">Into the home</th></tr></thead>
         <tbody>{SHARES.map((r) => <tr key={r.who}><td>{r.who}</td><td>£{n(r.pay)}</td><td>£{n(r.share)}</td></tr>)}</tbody>
         <tfoot><tr><td>Total</td><td>£{n(sum(SHARES.map((r) => r.pay)))}</td><td>£{n(sum(SHARES.map((r) => r.share)))}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         What is left after that is personal. If you would rather not say what you earn, skip the pay column and agree the
         two amounts. The budget only needs to know what goes in.
@@ -63,12 +63,12 @@ export function FamilyBudget() {
 
       <h2>Look at one page, once a month</h2>
       <p>Write a limit beside each shared cost, and at the end of the month write what was really spent:</p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>Daniel and Grace&apos;s home, one month</caption>
         <thead><tr><th scope="col">For</th><th scope="col">Limit</th><th scope="col">Spent</th></tr></thead>
         <tbody>{HOME.map((r) => <tr key={r.what}><td>{r.what}</td><td>£{n(r.plan)}</td><td>£{n(r.spent)}</td></tr>)}</tbody>
         <tfoot><tr><td>Total</td><td>£{n(PLAN)}</td><td>£{n(SPENT)}</td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         They went £{n(SPENT - PLAN)} over. Food cost £55 more than planned, and energy and transport gave £35 back. That is a
         ten-minute talk about food, with nobody asking about the shoes Grace bought from her own money.

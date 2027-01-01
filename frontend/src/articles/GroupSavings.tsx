@@ -56,12 +56,12 @@ export function GroupSavings() {
         and one of them collects GH₵{n(POT)}. This month it is Esi&apos;s turn. The treasurer, Kojo, writes each payment as it
         arrives:
       </p>
-      <table>
+      <div className="table-scroll"><table>
         <caption>The group&apos;s March record</caption>
         <thead><tr><th scope="col">Member</th><th scope="col">Paid</th><th scope="col">On</th></tr></thead>
         <tbody>{MONTH.map((r) => <tr key={r.who}><td>{r.who}</td><td>GH₵{n(r.paid)}</td><td>{r.on}</td></tr>)}</tbody>
         <tfoot><tr><td>Collected</td><td>GH₵{n(COLLECTED)}</td><td></td></tr></tfoot>
-      </table>
+      </table></div>
       <p>
         The pot should be GH₵{n(POT)}, and GH₵{n(COLLECTED)} came in. The record shows exactly why: Yaw paid GH₵300 of his
         GH₵{SHARE}, so he owes GH₵{n(SHARE - 300)}. Nobody has to remember it or accuse anyone. The group decides, as its rules
