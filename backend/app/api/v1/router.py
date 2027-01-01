@@ -21,6 +21,7 @@ from app.api.v1 import (
     lendings,
     households,
     imports,
+    inbox,
     statement_layouts,
     instruments,
     loans,
@@ -41,6 +42,7 @@ from app.api.v1 import (
 
 api_router = APIRouter()
 api_router.include_router(me.router)
+api_router.include_router(inbox.router)
 api_router.include_router(members.router)
 api_router.include_router(households.router)
 api_router.include_router(projects.router)
