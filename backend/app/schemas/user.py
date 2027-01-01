@@ -27,8 +27,24 @@ class PreferencesUpdate(BaseModel):
     default_project_id: uuid.UUID | None = None
     default_currency: str | None = Field(default=None, min_length=3, max_length=3)
     locale: str | None = None
-    time_zone: str | None = None
+    time_zone: str | None = Field(default=None, max_length=64)
     enter_as_tab: bool | None = None
+
+    @field_validator("time_zone")
+    @classmethod
+    def _zone(cls, v: str | None) -> str | None:
+        """A real IANA zone name (alerts go at 9 am there); folder names such as "America" are refused."""
+        if v is None:
+            return v
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        if not v or v.startswith(("/", ".")) or ".." in v:
+            raise ValueError("unknown time zone")
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise ValueError("unknown time zone") from exc
+        return v
 
 
 class NotificationSettings(BaseModel):
@@ -41,6 +57,9 @@ class NotificationSettings(BaseModel):
     subscription_alert_email: bool
     subscription_alert_whatsapp: bool
     whatsapp_available: bool
+    todo_alert_inapp: bool
+    subscription_alert_inapp: bool
+    promo_messages: bool  # offers from CountPanda in the bell (service notices always show)
 
 
 class NotificationSettingsIn(BaseModel):
@@ -50,6 +69,9 @@ class NotificationSettingsIn(BaseModel):
     todo_alert_whatsapp: bool | None = None
     subscription_alert_email: bool | None = None
     subscription_alert_whatsapp: bool | None = None
+    todo_alert_inapp: bool | None = None
+    subscription_alert_inapp: bool | None = None
+    promo_messages: bool | None = None
 
     @field_validator("whatsapp_number")
     @classmethod

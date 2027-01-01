@@ -15,7 +15,8 @@ async def test_defaults(env):
     assert r.status_code == 200, r.text
     assert r.json() == {"whatsapp_number": None, "whatsapp_opt_in": False, "todo_alert_email": True,
                         "todo_alert_whatsapp": True, "subscription_alert_email": True,
-                        "subscription_alert_whatsapp": True, "whatsapp_available": False}
+                        "subscription_alert_whatsapp": True, "whatsapp_available": False,
+                        "todo_alert_inapp": True, "subscription_alert_inapp": True, "promo_messages": True}
 
 
 async def test_number_is_checked_and_normalised(env):
@@ -78,3 +79,52 @@ async def test_subscription_alert_switches_saved(env):
     assert r.status_code == 200, r.text
     got = (await client.get(URL, headers=h)).json()
     assert (got["subscription_alert_email"], got["subscription_alert_whatsapp"], got["todo_alert_email"]) == (False, True, True)
+
+
+
+# --- the bell: in-app switches, offers, time zone -----------------------------------------------
+
+async def test_inapp_flags_round_trip(env):
+    client, _, _ = env
+    h, _org = await make_org(client)
+    r = await client.put(URL, headers=h, json={"todo_alert_inapp": False, "subscription_alert_inapp": False})
+    assert r.status_code == 200, r.text
+    got = (await client.get(URL, headers=h)).json()
+    assert got["todo_alert_inapp"] is False and got["subscription_alert_inapp"] is False
+    assert got["todo_alert_email"] is True
+
+
+async def test_promo_toggle_stamps_time(env):
+    from sqlalchemy import select
+
+    from app.models.user import AppUser
+
+    client, sys_sessions, _ = env
+    h, _org = await make_org(client)
+    me = (await client.get(f"{API}/me", headers=h)).json()
+    r = await client.put(URL, headers=h, json={"promo_messages": False})
+    assert r.status_code == 200 and r.json()["promo_messages"] is False
+    async with sys_sessions() as s:
+        stamp = (await s.execute(select(AppUser.promo_off_at).where(AppUser.id == uuid.UUID(me["id"])))).scalar_one()
+    assert stamp is not None
+    r = await client.put(URL, headers=h, json={"promo_messages": True})
+    assert r.json()["promo_messages"] is True
+    async with sys_sessions() as s:
+        assert (await s.execute(select(AppUser.promo_off_at).where(AppUser.id == uuid.UUID(me["id"])))).scalar_one() is None
+
+
+async def test_time_zone_valid_saved(env):
+    client, _, _ = env
+    h, _org = await make_org(client)
+    r = await client.patch(f"{API}/me/preferences", headers=h, json={"time_zone": "Asia/Kolkata"})
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{API}/me", headers=h)).json()["time_zone"] == "Asia/Kolkata"
+
+
+async def test_time_zone_invalid_422(env):
+    client, _, _ = env
+    h, _org = await make_org(client)
+    for bad in ("Mars/Base", "America", "", "../etc/passwd", "x" * 65):
+        r = await client.patch(f"{API}/me/preferences", headers=h, json={"time_zone": bad})
+        assert r.status_code == 422, (bad, r.text)
+    assert (await client.get(f"{API}/me", headers=h)).json()["time_zone"] is None

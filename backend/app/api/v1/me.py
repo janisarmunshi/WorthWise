@@ -238,6 +238,8 @@ def _notification_settings(user) -> NotificationSettings:
         todo_alert_email=user.todo_alert_email, todo_alert_whatsapp=user.todo_alert_whatsapp,
         subscription_alert_email=user.subscription_alert_email, subscription_alert_whatsapp=user.subscription_alert_whatsapp,
         whatsapp_available=whatsapp_ready(todo_alerts.KIND),
+        todo_alert_inapp=user.todo_alert_inapp, subscription_alert_inapp=user.subscription_alert_inapp,
+        promo_messages=user.promo_off_at is None,
     )
 
 
@@ -272,5 +274,13 @@ async def set_my_notifications(body: NotificationSettingsIn, ctx: RequestContext
         user.subscription_alert_email = body.subscription_alert_email
     if body.subscription_alert_whatsapp is not None:
         user.subscription_alert_whatsapp = body.subscription_alert_whatsapp
+    if body.todo_alert_inapp is not None:
+        user.todo_alert_inapp = body.todo_alert_inapp
+    if body.subscription_alert_inapp is not None:
+        user.subscription_alert_inapp = body.subscription_alert_inapp
+    if body.promo_messages is True:
+        user.promo_off_at = None
+    elif body.promo_messages is False and user.promo_off_at is None:
+        user.promo_off_at = datetime.now(UTC)
     await ctx.db.flush()
     return _notification_settings(user)
