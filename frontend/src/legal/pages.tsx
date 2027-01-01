@@ -47,13 +47,15 @@ function Privacy() {
         <li><strong>What you enter.</strong> Entries, accounts, budgets, plans, to-dos and payees; bank and card details, which are the bank name and the last 4 digits only (we never keep a full account or card number); files you attach, up to 10 MB each; vault items; the lines you import from a bank or card statement (the statement file itself is not kept); a credit card&apos;s statement password, if you choose to save it; statement layouts you teach (the label words a statement prints beside its totals, never its amounts); the name, phone and email of people you record lending to; the email addresses of members you invite and of nominees you choose.</li>
         <li><strong>People who owe you.</strong> For an account you choose to send reminders from: the person&apos;s name, email and WhatsApp number, whether they agreed to WhatsApp, and when they asked to stop. Every reminder carries a link the person can use to stop them.</li>
         <li><strong>Notifications sent.</strong> A record of each to-do alert, subscription alert and automatic reminder to someone who owes you: what it was about, when, and the email address or number it went to, never the message itself. Kept for 13 months.</li>
+        <li><strong>Your in-app messages.</strong> The alerts shown in your bell, which of them and which messages from CountPanda you have read, and whether you switched off offers. This is kept for you alone: nobody else in your organisation sees it. Your time zone is used so alerts arrive at 9 am where you are; if you have not chosen one, the app saves your browser&apos;s, and you can change it in your Profile.</li>
       </ul>
 
       <h2>Why we use it</h2>
       <p>
         Only to run CountPanda for you: to show your books to you and the people you share them with, to send the emails
         you can turn on or off (the morning reminder, to-do alerts the day before a to-do is due, subscription alerts the day before a subscription is charged, nominee emails, and reminders to people who owe you (rent, customers, loans), only for accounts you switch on, which go out in your name
-        with replies coming back to you), to keep the activity log of changes, and to keep the service secure. There are
+        with replies coming back to you), to show your alerts and our messages in the bell (service notices such as planned
+        downtime always show; you can switch off offers at any time), to keep the activity log of changes, and to keep the service secure. There are
         no ads. We do not sell your data, share it for marketing, build profiles of you, or feed it to AI.
       </p>
 
@@ -62,6 +64,7 @@ function Privacy() {
         <li><strong>People you share with.</strong> Members of your organisation see what their role and project access allow, and nominees see what you chose, read only. Private amounts are hidden from anyone you have not allowed to see them.</li>
         <li><strong>The CountPanda administrator.</strong> To fix a problem, the administrator can open an organisation&apos;s books read-only: they can&apos;t change anything, export the organisation&apos;s data or download an account&apos;s ledger. They can open its reports and attached receipts. Each opening is recorded in the log.</li>
         <li><strong>Statement layouts you offer.</strong> If you offer a statement layout to everyone, the CountPanda administrator sees its name, bank and label words; once shared, every CountPanda user can pick it. A layout never holds amounts from your statements.</li>
+        <li><strong>authYantra.</strong> Messages from CountPanda to everyone (service notices and offers) are written in authYantra&apos;s console and sent to CountPanda, which shows them in your bell. authYantra sends general messages but never sees who read them.</li>
         <li><strong>Our mail server.</strong> Emails go out through our own mail server, mail.marketyantra.com.</li>
         <li><strong>WhatsApp (Meta).</strong> If you turn on WhatsApp notifications, or WhatsApp reminders to someone who owes you, Meta delivers them and receives the number each one goes to and the message.</li>
         <li><strong>Rate and price services.</strong> To show exchange rates and fund or coin prices, the server asks public services (open.er-api.com, AMFI and CoinGecko) for codes such as a currency or fund code. Nothing about you is sent.</li>

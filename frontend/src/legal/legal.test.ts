@@ -35,6 +35,13 @@ describe('privacy notice and terms', () => {
     }
   })
 
+  it('the privacy notice covers the bell: in-app messages, the offers switch and time zone', () => {
+    const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
+    for (const must of ['in-app messages', 'switch off offers', 'time zone', 'authYantra sends general messages but never sees who read them']) {
+      expect(privacy).toContain(must)
+    }
+  })
+
   it('the privacy notice covers statement layouts as they work today', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
     for (const must of ['Statement layouts you offer', 'never holds amounts', 'label words']) expect(privacy).toContain(must)

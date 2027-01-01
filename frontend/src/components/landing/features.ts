@@ -118,7 +118,7 @@ export const FEATURES: Feature[] = [
   f('dark-mode', 'experience', B, 'Dark mode', 'A darker look for the evening.'),
   f('global-search', 'experience', P, 'Search across the whole app', 'One search box for everything in the app.'),
   f('screen-help', 'experience', P, 'Help on every screen', 'Help would be there on whichever screen you are on.'),
-  f('notifications', 'experience', P, 'A notifications centre', 'One place for everything the app has to tell you.'),
+  f('notifications', 'experience', B, 'A notifications centre', 'A bell with your alerts and notices from CountPanda in one place.'),
   f('formats', 'experience', P, 'Date and number formats of your choice', 'Dates and numbers shown the way you like them.'),
 ]
 
