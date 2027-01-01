@@ -24,6 +24,7 @@ import { OrgSwitcher } from '@/components/OrgSwitcher'
 import { QuickAddButton } from '@/components/QuickAdd'
 import { SearchButton } from '@/components/search/SearchButton'
 import { Bell } from '@/components/bell/Bell'
+import { SaveBrowserTimeZone } from '@/components/TimeZoneSetting'
 import { OrgCurrencyGate } from '@/components/OrgCurrencyGate'
 
 // each screen loads when first opened, so signing in does not download all of them
@@ -222,6 +223,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
       <NomineeBanner />
+      {orgId && viewingAs == null && <SaveBrowserTimeZone />}
       <header className="relative border-b border-slate-200 bg-white no-print">
         <div className="px-4 md:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">

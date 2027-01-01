@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { wwApi, type NotificationSettingsUpdate } from '@/lib/api'
 import { errorText } from '@/lib/errors'
 import { useSession } from '@/lib/store'
+import { TimeZoneSetting } from '@/components/TimeZoneSetting'
 
 /** To-do and subscription alerts the day before, by email and (once agreed) WhatsApp. Your own settings,
  * the same in every organization. WhatsApp controls appear only while CountPanda can send WhatsApp. */
@@ -35,6 +36,11 @@ export function NotificationSettings() {
         <input type="checkbox" aria-label="Email me" checked={s.todo_alert_email}
           onChange={(e) => save.mutate({ todo_alert_email: e.target.checked })} />
         Email me
+      </label>
+      <label className="text-sm flex items-center gap-2">
+        <input type="checkbox" aria-label="Show to-do alerts in the bell" checked={s.todo_alert_inapp}
+          onChange={(e) => save.mutate({ todo_alert_inapp: e.target.checked })} />
+        Show in the bell
       </label>
       {s.whatsapp_available && (
         <div className="space-y-2 pt-1">
@@ -69,6 +75,11 @@ export function NotificationSettings() {
           onChange={(e) => save.mutate({ subscription_alert_email: e.target.checked })} />
         Email me
       </label>
+      <label className="text-sm flex items-center gap-2">
+        <input type="checkbox" aria-label="Show subscription alerts in the bell" checked={s.subscription_alert_inapp}
+          onChange={(e) => save.mutate({ subscription_alert_inapp: e.target.checked })} />
+        Show in the bell
+      </label>
       {s.whatsapp_available && (
         <label className="text-sm flex items-center gap-2">
           <input type="checkbox" aria-label="WhatsApp me about subscriptions" checked={s.subscription_alert_whatsapp && s.whatsapp_opt_in}
@@ -77,6 +88,16 @@ export function NotificationSettings() {
         </label>
       )}
     </section>
+    <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2" aria-label="Messages from CountPanda">
+      <h2 className="font-semibold">Messages from CountPanda</h2>
+      <label className="text-sm flex items-center gap-2">
+        <input type="checkbox" aria-label="Show offers from CountPanda" checked={s.promo_messages}
+          onChange={(e) => save.mutate({ promo_messages: e.target.checked })} />
+        Show offers from CountPanda in the bell
+      </label>
+      <p className="text-xs text-slate-500">Service notices, such as planned downtime, always show.</p>
+    </section>
+    <TimeZoneSetting />
     </>
   )
 }

@@ -16,7 +16,7 @@ const { NotificationSettings } = await import('@/components/NotificationSettings
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const base: Settings = { whatsapp_number: null, whatsapp_opt_in: false, todo_alert_email: true, todo_alert_whatsapp: true, subscription_alert_email: true, subscription_alert_whatsapp: true, whatsapp_available: false }
+const base: Settings = { whatsapp_number: null, whatsapp_opt_in: false, todo_alert_email: true, todo_alert_whatsapp: true, subscription_alert_email: true, subscription_alert_whatsapp: true, whatsapp_available: false, todo_alert_inapp: true, subscription_alert_inapp: true, promo_messages: true }
 const me = (phone: string | null = null): Me => ({ id: 'u1', email: 'a@example.test', display_name: 'A', default_household_id: null, phone })
 
 let root: Root
@@ -109,5 +109,31 @@ describe('to-do alerts on Profile', () => {
     expect(wa.disabled).toBe(false)
     await click(wa)
     expect(api.setMyNotifications).toHaveBeenCalledWith({ subscription_alert_whatsapp: false })
+  })
+})
+
+
+describe('the bell on Profile', () => {
+  it('saves the in-app switches', async () => {
+    api.me.mockResolvedValue(me())
+    api.myNotifications.mockResolvedValue(base)
+    api.setMyNotifications.mockResolvedValue(base)
+    await render()
+    await click(byLabel<HTMLInputElement>('Show to-do alerts in the bell')!)
+    expect(api.setMyNotifications).toHaveBeenCalledWith({ todo_alert_inapp: false })
+    await click(byLabel<HTMLInputElement>('Show subscription alerts in the bell')!)
+    expect(api.setMyNotifications).toHaveBeenCalledWith({ subscription_alert_inapp: false })
+  })
+
+  it('offers switch saves promo_messages false', async () => {
+    api.me.mockResolvedValue(me())
+    api.myNotifications.mockResolvedValue(base)
+    api.setMyNotifications.mockResolvedValue({ ...base, promo_messages: false })
+    await render()
+    const offers = byLabel<HTMLInputElement>('Show offers from CountPanda')!
+    expect(offers.checked).toBe(true)
+    await click(offers)
+    expect(api.setMyNotifications).toHaveBeenCalledWith({ promo_messages: false })
+    expect(host.textContent).toContain('Service notices, such as planned downtime, always show.')
   })
 })

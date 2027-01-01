@@ -49,6 +49,8 @@ export interface Me {
   display_name: string | null
   default_household_id: string | null
   phone?: string | null
+  /** IANA zone alerts use (9 am there); empty until saved */
+  time_zone?: string | null
 }
 /** Your own notification settings (the same in every organization). */
 export interface NotificationSettings {
@@ -60,6 +62,11 @@ export interface NotificationSettings {
   subscription_alert_whatsapp: boolean
   /** WhatsApp sending is switched on for CountPanda */
   whatsapp_available: boolean
+  /** the same alerts in the bell */
+  todo_alert_inapp: boolean
+  subscription_alert_inapp: boolean
+  /** offers from CountPanda in the bell (service notices always show) */
+  promo_messages: boolean
 }
 export type NotificationSettingsUpdate = Partial<Omit<NotificationSettings, 'whatsapp_available'>>
 /** One message in the bell: an in-app alert (this organisation) or an announcement from CountPanda. */
@@ -1245,6 +1252,7 @@ export const wwApi = {
   inboxCount: () => api.get<{ unread: number }>('/me/inbox/count').then((r) => r.data),
   markInboxRead: (body: InboxReadBody) => api.post('/me/inbox/read', body).then(() => undefined),
   promoOff: () => api.post('/me/inbox/promo-off').then(() => undefined),
+  setTimeZone: (time_zone: string) => api.patch<Me>('/me/preferences', { time_zone }).then((r) => r.data),
   setMyReminders: (days_before: number) => api.put<{ days_before: number; default: boolean }>('/me/reminders', { days_before }).then((r) => r.data),
   myReferral: () => api.get<{ code: string; link: string; joined: number }>('/me/referral').then((r) => r.data),
   recordReferrer: (code: string) => api.post('/me/referred-by', { code }).then(() => undefined),
