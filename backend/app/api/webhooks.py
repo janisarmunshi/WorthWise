@@ -30,6 +30,12 @@ Effects (all idempotent; delivery is at-least-once and ``user.*`` may arrive onc
 * ``org.deleted {org_id}``: always revoke ``(ORG_WIDE_SUB, org_id)``; if a household exists, mark
   it inactive and revoke every member's ``(sub, org_id)``. With ``"erase": true`` (its only member
   erased their account) the household and all its books are deleted instead.
+* ``announcement.published {id, kind, title, body, link_url, link_label, show_from, show_until,
+  published_at}``: checked again (kind, lengths, dates, link ``https://`` on exactly
+  ``countpanda.com``) and stored by id; a repeat changes nothing and an earlier withdrawal sticks.
+* ``announcement.withdrawn {id, withdrawn_at}``: marked withdrawn; an unknown id leaves a placeholder so
+  a late publish cannot bring it back. Both answer 200 ``{"accepted": "<id>"}`` once stored (authYantra
+  counts only that as delivered) and 400 when the payload is off, storing nothing.
 * anything else: 204, no-op.
 
 A revocation stores ``not_before = ceil(now)`` in whole seconds and only ever moves forward
@@ -54,6 +60,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +71,7 @@ from app.core.db import SessionFactory, set_rls_context, system_session
 from app.models.household import Household, HouseholdMember
 from app.models.token_revocation import ORG_WIDE_SUB, USER_WIDE_ORG, TokenRevocation
 from app.models.user import AppUser
-from app.services import backup
+from app.services import announcements, backup
 
 logger = logging.getLogger(__name__)
 
@@ -317,6 +324,30 @@ async def _on_org_deleted(data: dict[str, Any], now: datetime) -> None:
             shutil.rmtree(folder, ignore_errors=True)
 
 
+async def _on_announcement_published(data: dict[str, Any], now: datetime) -> Response:
+    try:
+        values = announcements.validate_published(data)
+    except ValueError as exc:
+        raise _bad_request(str(exc)) from exc
+    async with SessionFactory() as session, session.begin():
+        await announcements.store_published(session, values)
+    return JSONResponse({"accepted": str(values["id"])})
+
+
+async def _on_announcement_withdrawn(data: dict[str, Any], now: datetime) -> Response:
+    try:
+        ident = announcements.parse_id(data.get("id"))
+        raw = data.get("withdrawn_at")
+        when = datetime.fromisoformat(str(raw)) if raw is not None else now
+    except ValueError as exc:
+        raise _bad_request(str(exc)) from exc
+    if when.tzinfo is None:
+        raise _bad_request("withdrawn_at needs a time zone")
+    async with SessionFactory() as session, session.begin():
+        await announcements.store_withdrawn(session, ident, when)
+    return JSONResponse({"accepted": str(ident)})
+
+
 HANDLERS = {
     "member.removed": _on_member_removed,
     "member.role_changed": _on_member_role_changed,
@@ -324,6 +355,8 @@ HANDLERS = {
     "user.deleted": _on_user_deleted,
     "user.sessions_revoked": _on_sessions_revoked,
     "org.deleted": _on_org_deleted,
+    "announcement.published": _on_announcement_published,
+    "announcement.withdrawn": _on_announcement_withdrawn,
 }
 
 
@@ -343,5 +376,7 @@ async def receive_authyantra_webhook(request: Request) -> Response:
     if handler is None:
         logger.info("ignoring authYantra webhook event %r", event)
     else:
-        await handler(data, datetime.now(UTC))
+        result = await handler(data, datetime.now(UTC))
+        if isinstance(result, Response):
+            return result
     return Response(status_code=status.HTTP_204_NO_CONTENT)

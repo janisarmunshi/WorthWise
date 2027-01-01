@@ -480,3 +480,111 @@ async def test_event_header_disagreeing_with_body_is_400(wenv):
     headers["X-AuthYantra-Event"] = "member.removed"
     assert (await _send(client, body, headers)).status_code == 400
     assert await _revocation_count(sysdb) == 0
+
+
+# --- announcements (notification centre) ---------------------------------------------------------
+
+def _ann(**over) -> dict:
+    now = datetime.now(UTC)
+    data = {
+        "id": str(uuid.uuid4()), "kind": "service", "title": "Planned maintenance",
+        "body": "CountPanda will be down 22:00-23:00 IST.", "link_url": None, "link_label": None,
+        "show_from": now.isoformat(), "show_until": (now + timedelta(days=1)).isoformat(),
+        "published_at": now.isoformat(),
+    }
+    data.update(over)
+    return data
+
+
+async def _announcements(sysdb):
+    from app.models.announcement import Announcement
+
+    async with sysdb() as s:
+        return (await s.execute(select(Announcement))).scalars().all()
+
+
+async def test_published_stored_and_acknowledged(wenv):
+    client, sysdb = wenv
+    data = _ann(link_url="https://countpanda.com/loans/", link_label="See loans")
+    r = await _fire(client, "announcement.published", data)
+    assert r.status_code == 200
+    assert r.json() == {"accepted": data["id"]}
+    (row,) = await _announcements(sysdb)
+    assert str(row.id) == data["id"] and row.kind == "service" and row.title == "Planned maintenance"
+    assert row.link_url == "https://countpanda.com/loans/" and row.link_label == "See loans"
+    assert row.withdrawn_at is None
+
+
+async def test_published_twice_one_row(wenv):
+    client, sysdb = wenv
+    data = _ann()
+    assert (await _fire(client, "announcement.published", data)).status_code == 200
+    assert (await _fire(client, "announcement.published", data)).status_code == 200
+    assert len(await _announcements(sysdb)) == 1
+
+
+async def test_withdrawn_before_published_stays_withdrawn(wenv):
+    client, sysdb = wenv
+    data = _ann()
+    r = await _fire(client, "announcement.withdrawn", {"id": data["id"], "withdrawn_at": datetime.now(UTC).isoformat()})
+    assert r.status_code == 200 and r.json() == {"accepted": data["id"]}
+    assert (await _fire(client, "announcement.published", data)).status_code == 200
+    (row,) = await _announcements(sysdb)
+    assert row.withdrawn_at is not None
+
+
+async def test_withdrawn_after_published(wenv):
+    client, sysdb = wenv
+    data = _ann()
+    await _fire(client, "announcement.published", data)
+    await _fire(client, "announcement.withdrawn", {"id": data["id"], "withdrawn_at": datetime.now(UTC).isoformat()})
+    (row,) = await _announcements(sysdb)
+    assert row.withdrawn_at is not None and row.title == "Planned maintenance"
+
+
+async def test_withdrawn_unknown_creates_placeholder(wenv):
+    client, sysdb = wenv
+    ident = str(uuid.uuid4())
+    await _fire(client, "announcement.withdrawn", {"id": ident, "withdrawn_at": datetime.now(UTC).isoformat()})
+    (row,) = await _announcements(sysdb)
+    assert str(row.id) == ident and row.withdrawn_at is not None and row.title is None
+
+
+@pytest.mark.parametrize("url", [
+    "http://countpanda.com/x",
+    "https://countpanda.com.evil.io/",
+    "https://evil.io/?countpanda.com",
+    "https://www.countpanda.com/",
+    "https://user@countpanda.com/",
+    "https://countpanda.com:8443/",
+])
+async def test_link_host_must_match_exactly(wenv, url):
+    client, sysdb = wenv
+    r = await _fire(client, "announcement.published", _ann(link_url=url, link_label="Open"))
+    assert r.status_code == 400
+    assert await _announcements(sysdb) == []
+
+
+@pytest.mark.parametrize("over", [
+    {"title": "x" * 81},
+    {"title": ""},
+    {"body": "x" * 501},
+    {"link_url": "https://countpanda.com/", "link_label": None},
+    {"link_label": "x" * 31, "link_url": "https://countpanda.com/"},
+    {"kind": "news"},
+    {"show_until": "2020-01-01T00:00:00+00:00"},
+    {"id": "not-a-uuid"},
+    {"show_from": "yesterday"},
+])
+async def test_announcement_limits(wenv, over):
+    client, sysdb = wenv
+    r = await _fire(client, "announcement.published", _ann(**over))
+    assert r.status_code == 400
+    assert await _announcements(sysdb) == []
+
+
+async def test_announcement_bad_signature_stores_nothing(wenv):
+    client, sysdb = wenv
+    body, headers = _signed_delivery("announcement.published", _ann(), secret="wrong")
+    assert (await _send(client, body, headers)).status_code == 401
+    assert await _announcements(sysdb) == []
