@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AUDIENCES, publicHref, resolvePublicPath, type Audience } from '../audiences'
-import { SITE, bootGuard, headTags, robotsTxt, sitemapXml } from '../seo'
+import { SITE, articleHead, bootGuard, headTags, robotsTxt, sitemapXml } from '../seo'
+import { ARTICLES } from '@/articles'
+import { CONTACT_EMAIL, OPERATOR } from '@/legal/paths'
 import { isNomineeAddress } from '@/lib/nominee'
 import { startsReady } from '@/lib/boot'
 
@@ -52,6 +54,22 @@ describe('search and sharing tags', () => {
     const data = JSON.parse(json)
     expect(data['@graph'].map((n: { '@type': string }) => n['@type'])).toEqual(['Organization', 'WebSite', 'WebApplication'])
     expect(json).not.toMatch(/aggregateRating|review/i)
+  })
+  it('names Fusion Corporation as the organisation, with the same details as the legal pages', () => {
+    const json = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(headTags('home'))![1]
+    const [org, site, app] = JSON.parse(json)['@graph']
+    expect(org).toMatchObject({ name: 'Fusion Corporation', url: `${SITE}/`, email: CONTACT_EMAIL })
+    expect(org.address).toMatchObject({ '@type': 'PostalAddress', addressLocality: 'Vadodara', addressRegion: 'Gujarat', addressCountry: 'IN' })
+    expect(OPERATOR).toBe(`${org.name}, ${org.address.addressLocality}`)
+    expect(site.publisher).toEqual({ '@id': org['@id'] })
+    expect(app.publisher).toEqual({ '@id': org['@id'] })
+    expect(json).not.toContain('www.')
+  })
+  it('credits articles to Fusion Corporation', () => {
+    const json = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(articleHead(ARTICLES[0]))![1]
+    const data = JSON.parse(json)
+    expect(data.author.name).toBe('Fusion Corporation')
+    expect(data.publisher.name).toBe('Fusion Corporation')
   })
   it('lists every public page in the sitemap, and points robots.txt at it', () => {
     for (const a of pages) expect(sitemapXml()).toContain(`<loc>${SITE}${publicHref(AUDIENCES[a].path)}</loc>`)
