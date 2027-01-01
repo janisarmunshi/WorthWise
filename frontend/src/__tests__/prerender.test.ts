@@ -11,6 +11,17 @@ describe('ready-made pages', () => {
     expect(lang('/nominee')).toBe('en')
     expect(lang('/articles')).toBe('en')
     expect(lang('/privacy')).toBe('en')
+    expect(lang('/hi')).toBe('hi-IN')
+    expect(lang('/hi/nominee')).toBe('hi-IN')
+    expect(lang('/features')).toBe('en')
+  })
+  it('Hindi pages load the Devanagari font sheet and ship no app script; the India page keeps the app', () => {
+    const all = [...pages(), ...articles()]
+    const hi = all.find((p) => p.path === '/hi')!
+    expect(hi.app).toBe(false)
+    expect(hi.head).toContain('href="/fonts/devanagari.css"')
+    expect(all.find((p) => p.path === '/india')!.app).toBe(true)
+    expect(all.find((p) => p.path === '/india')!.head).not.toContain('devanagari')
   })
   it('has a not-found page that search engines are told to skip', () => {
     const nf = [...pages(), ...articles()].find((p) => p.path === '/404')!

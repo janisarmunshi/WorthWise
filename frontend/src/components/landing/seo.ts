@@ -2,15 +2,40 @@
 import { ARTICLES, articleHref } from '@/articles'
 import { CITY, COMPANY, CONTACT_EMAIL, LEGAL_PATHS, LEGAL_UPDATED } from '@/legal/paths'
 import type { Article } from '@/articles/types'
-import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
+import { HINDI_CONTENT } from '@/hi/content'
+import { AUDIENCES, publicHref, type Audience } from './audiences'
+import type { FaqItem } from './Faq'
+import { INDIA } from './india'
 
 export const SITE = 'https://countpanda.com'
 
 const PAGES = Object.keys(AUDIENCES) as Audience[]
-const LANGUAGES: [string, Audience][] = [['x-default', 'home'], ['en-GH', 'ghana'], ['en-NG', 'nigeria'], ['en-IN', 'india']]
+/** The pages that say the same thing for another country or in another language: code → address. */
+const LANGUAGES: [string, string][] = [['x-default', '/'], ['en-GH', '/ghana/'], ['en-NG', '/nigeria/'], ['en-IN', '/india/'], ['hi-IN', '/hi/']]
+/** English pages outside that set that have a Hindi twin. */
+const TWINS: [string, string][] = [['/nominee/', '/hi/nominee/']]
+
+export const publicUrl = (path: string): string => SITE + publicHref(path)
 
 /** The language code of a public page: a country page carries its country, the rest are plain English. */
-export const pageLang = (a: Audience): string => LANGUAGES.find(([code, target]) => target === a && code !== 'x-default')?.[0] ?? 'en'
+export const pageLang = (a: Audience): string => LANGUAGES.find(([code, p]) => p === publicHref(AUDIENCES[a].path) && code !== 'x-default')?.[0] ?? 'en'
+
+/** A page's alternatives in other languages, itself included; nothing when it has no twin. */
+export function alternates(path: string): [string, string][] {
+  const href = publicHref(path)
+  if (LANGUAGES.some(([, p]) => p === href)) return LANGUAGES.map(([code, p]) => [code, SITE + p])
+  const pair = TWINS.find(([en, hi]) => en === href || hi === href)
+  return pair ? [['x-default', SITE + pair[0]], ['en', SITE + pair[0]], ['hi-IN', SITE + pair[1]]] : []
+}
+export const alternateTags = (path: string): string[] => alternates(path).map(([lang, href]) => `<link rel="alternate" hreflang="${lang}" href="${href}" />`)
+const alternateXml = (path: string): string => alternates(path).map(([lang, href]) => `<xhtml:link rel="alternate" hreflang="${lang}" href="${href}"/>`).join('')
+
+/** The Hindi page that says the same as an English one, if there is one. */
+export function hindiFor(path: string): string | null {
+  const href = publicHref(path)
+  if (href === '/' || href === '/india/') return '/hi/'
+  return TWINS.find(([en]) => en === href)?.[1] ?? null
+}
 
 /** The price is 0 everywhere; India reads it in rupees, everyone else in dollars. */
 const priceCurrency = (lang: string) => (lang === 'en-IN' || lang.startsWith('hi') ? 'INR' : 'USD')
@@ -45,6 +70,12 @@ export const breadcrumbLd = (trail: [string, string][]) => ld({
 
 const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`
 
+/** The visible questions of a page, for search engines (they rarely show them since 2026; the page text matters more). */
+export const faqLd = (items: FaqItem[]): string => ld({
+  '@context': 'https://schema.org', '@type': 'FAQPage',
+  mainEntity: items.map((i) => ({ '@type': 'Question', name: i.q, acceptedAnswer: { '@type': 'Answer', text: i.a } })),
+})
+
 export function basicTags(page: { title: string; description: string; url: string; image: string; type: 'website' | 'article'; lang?: string }): string[] {
   const { url, lang = 'en' } = page
   const title = esc(page.title)
@@ -70,9 +101,8 @@ export function basicTags(page: { title: string; description: string; url: strin
 /** The tags of one public page's <head>, its title included. */
 export function headTags(a: Audience): string {
   const tags = basicTags({ ...AUDIENCES[a], url: urlOf(a), image: a, type: 'website', lang: pageLang(a) })
-  if (a === 'home' || countryFor(a)) {
-    for (const [lang, target] of LANGUAGES) tags.push(`<link rel="alternate" hreflang="${lang}" href="${urlOf(target)}" />`)
-  }
+  tags.push(...alternateTags(AUDIENCES[a].path))
+  if (a === 'india') tags.push(faqLd(INDIA.faq))
   return tags.join('\n    ')
 }
 
@@ -117,11 +147,11 @@ export function bootGuard(path: string): string {
 
 /** Each page once; the pages that exist in several languages list their alternatives; dated pages say when they changed. */
 export const sitemapXml = (): string => {
-  const alternates = LANGUAGES.map(([lang, target]) => `<xhtml:link rel="alternate" hreflang="${lang}" href="${urlOf(target)}"/>`).join('')
   const entry = (loc: string, extra = '') => `  <url><loc>${loc}</loc>${extra}</url>`
   const dated = (loc: string, day: string) => entry(loc, `<lastmod>${day}</lastmod>`)
   const rows = [
-    ...PAGES.map((a) => entry(urlOf(a), a === 'home' || countryFor(a) ? alternates : '')),
+    ...PAGES.map((a) => entry(urlOf(a), alternateXml(AUDIENCES[a].path))),
+    ...HINDI_CONTENT.map((p) => entry(publicUrl(p.path), alternateXml(p.path))),
     entry(`${SITE}/articles/`),
     ...ARTICLES.map((a) => dated(SITE + articleHref(a.slug), a.updated ?? a.published)),
     ...LEGAL_PATHS.map((p) => dated(`${SITE}${p}/`, LEGAL_UPDATED)),

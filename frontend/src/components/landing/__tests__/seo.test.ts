@@ -44,11 +44,26 @@ describe('search and sharing tags', () => {
       expect(AUDIENCES[a].description.length, a).toBeGreaterThan(70)
     }
   })
-  it('names each country page and the general page as alternatives of each other', () => {
+  it('names each country page, the general page and the Hindi page as alternatives of each other', () => {
     for (const a of ['home', 'ghana', 'nigeria', 'india'] as Audience[]) {
-      for (const lang of ['x-default', 'en-GH', 'en-NG', 'en-IN']) expect(headTags(a)).toContain(`hreflang="${lang}"`)
+      for (const lang of ['x-default', 'en-GH', 'en-NG', 'en-IN', 'hi-IN']) expect(headTags(a)).toContain(`hreflang="${lang}"`)
     }
-    expect(headTags('nominee')).not.toContain('hreflang')
+    expect(headTags('india')).toContain(`<link rel="alternate" hreflang="hi-IN" href="${SITE}/hi/" />`)
+    expect(headTags('family-business')).not.toContain('hreflang')
+  })
+  it('pairs the nominee page with its Hindi twin, both ways', () => {
+    const head = headTags('nominee')
+    expect(head).toContain(`<link rel="alternate" hreflang="en" href="${SITE}/nominee/" />`)
+    expect(head).toContain(`<link rel="alternate" hreflang="hi-IN" href="${SITE}/hi/nominee/" />`)
+    expect(head).toContain(`<link rel="alternate" hreflang="x-default" href="${SITE}/nominee/" />`)
+    expect(head.match(/hreflang=/g)).toHaveLength(3)
+  })
+  it('gives the India page its visible questions as a FAQ description too', () => {
+    const blocks = [...headTags('india').matchAll(/ld\+json">(.*?)<\/script>/gs)].map((m) => JSON.parse(m[1]))
+    const faq = blocks.find((b) => b['@type'] === 'FAQPage')!
+    expect(faq.mainEntity).toHaveLength(7)
+    expect(faq.mainEntity[0].acceptedAnswer.text.length).toBeGreaterThan(20)
+    expect(blocks.find((b) => b['@type'] === 'BreadcrumbList')).toBeUndefined()
   })
   it('describes the app in valid structured data, and claims no ratings', () => {
     const json = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(headTags('home'))![1]
@@ -107,7 +122,11 @@ describe('search and sharing tags', () => {
       expect(entry(u)).toContain(`<xhtml:link rel="alternate" hreflang="en-IN" href="${SITE}/india/"/>`)
       expect(entry(u)).toContain(`<xhtml:link rel="alternate" hreflang="x-default" href="${SITE}/"/>`)
     }
-    expect(entry(`${SITE}/nominee/`)).not.toContain('hreflang')
+    expect(entry(`${SITE}/nominee/`)).toContain(`<xhtml:link rel="alternate" hreflang="hi-IN" href="${SITE}/hi/nominee/"/>`)
+    expect(entry(`${SITE}/hi/`)).toContain(`<xhtml:link rel="alternate" hreflang="en-IN" href="${SITE}/india/"/>`)
+    expect(entry(`${SITE}/hi/ghar-ka-budget/`)).not.toContain('hreflang')
+    expect(entry(`${SITE}/features/`)).not.toContain('hreflang')
+    expect(entry(`${SITE}/family-business/`)).not.toContain('hreflang')
     expect(entry(`${SITE}/nominee/`)).not.toContain('lastmod')
     expect(entry(SITE + publicArticle(ARTICLES[0].slug))).toContain(`<lastmod>${ARTICLES[0].updated ?? ARTICLES[0].published}</lastmod>`)
     expect(entry(`${SITE}/privacy/`)).toContain(`<lastmod>${LEGAL_UPDATED}</lastmod>`)

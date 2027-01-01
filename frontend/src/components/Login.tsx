@@ -1,14 +1,15 @@
 import { Logo } from '@/components/brand/Logo'
 import { useEffect } from 'react'
 import { startLogin } from '@/lib/auth'
-import { wantsAutoSignIn } from '@/lib/profile'
+import { autoSignIn } from '@/lib/profile'
 
 export function Login() {
   // someone arriving from an invitation goes straight to sign-in; the mark is removed so a reload does not repeat it
   useEffect(() => {
-    if (!wantsAutoSignIn(window.location.search)) return
+    const mode = autoSignIn(window.location.search)
+    if (!mode) return
     window.history.replaceState(null, '', window.location.pathname)
-    void startLogin()
+    void startLogin(mode === 'signup' ? { signup: true } : {})
   }, [])
   return (
     <div className="min-h-screen flex items-center justify-center p-4">

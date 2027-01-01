@@ -1,5 +1,5 @@
 // After `vite build`: write each public page as a ready-made file, plus sitemap.xml and robots.txt.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'vite'
@@ -41,6 +41,18 @@ for (const p of [...pages(), ...articles()]) {
   writeFileSync(join(dir, 'index.html'), html)
   console.log(`ready-made ${p.path} (${Math.round(html.length / 1024)} kB)`)
 }
+// the Devanagari font, loaded only by the Hindi pages (see hindiHead): two weights, the Devanagari range only
+const fontsDir = join(dist, 'fonts')
+mkdirSync(fontsDir, { recursive: true })
+const fontSrc = join(root, 'node_modules', '@fontsource', 'noto-sans-devanagari', 'files')
+const RANGE = 'U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+25CC,U+A830-A839,U+A8E0-A8FF'
+let fontCss = ''
+for (const w of [400, 700]) {
+  const name = `noto-sans-devanagari-${w}.woff2`
+  copyFileSync(join(fontSrc, `noto-sans-devanagari-devanagari-${w}-normal.woff2`), join(fontsDir, name))
+  fontCss += `@font-face{font-family:'Noto Sans Devanagari';font-style:normal;font-weight:${w};font-display:swap;src:url(/fonts/${name}) format('woff2');unicode-range:${RANGE}}\n`
+}
+writeFileSync(join(fontsDir, 'devanagari.css'), fontCss)
 writeFileSync(join(dist, 'sitemap.xml'), sitemapXml())
 writeFileSync(join(dist, 'robots.txt'), robotsTxt())
 rmSync(out, { recursive: true, force: true })

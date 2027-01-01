@@ -66,6 +66,22 @@ const cards = {
     headline: 'Sharing a family budget without sharing everything.', title: 'Home, one month',
     rows: [['Daniel puts in', '£1,680'], ['Grace puts in', '£1,120'], ['Spent', '£2,820']], total: ['Everything else', 'stays private'],
   },
+  features: {
+    headline: 'Everything CountPanda does, on one page.', title: 'By area',
+    rows: [['Budgets and spending', 'built'], ['Accounts and currencies', 'built'], ['Loans, deposits, money lent', 'built'], ['Sharing and nominee', 'built']], total: ['Still planned', 'marked as such'],
+  },
+  hi: {
+    lang: 'hi', headline: 'परिवार के खर्च, बजट और पैसों का हिसाब एक जगह।', title: 'शर्मा परिवार, इस महीने',
+    rows: [['सैलरी, रोहन', '₹1,20,000'], ['किराया और स्कूल फीस', '₹38,000'], ['होम लोन EMI', '₹24,500'], ['अमित को उधार', '₹20,000']], total: ['महीने के लिए बचा', '₹16,500'],
+  },
+  'hi-ghar-ka-budget': {
+    lang: 'hi', headline: 'घर का बजट कैसे बनाएं: आसान तरीका और उदाहरण।', title: '₹85,000 महीने का घर',
+    rows: [['किराया या EMI', '₹22,000'], ['राशन, सब्ज़ी, दूध', '₹14,000'], ['स्कूल फीस', '₹6,000'], ['बचत, पहले अलग', '₹15,000']], total: ['हाथ में बचा', '₹10,000'],
+  },
+  'hi-nominee': {
+    lang: 'hi', headline: 'आपके परिवार को पता रहेगा कि पैसा कहाँ है।', title: 'नॉमिनी: सारा',
+    rows: [['जब तक न माँगे', 'कुछ नहीं दिखता'], ['वह माँगती है', 'मुझे ईमेल आता है'], ['मैं मना कर सकती हूँ', 'खुलने से पहले'], ['इंतज़ार', '14 दिन, मेरी पसंद']], total: ['इंतज़ार के बाद', 'सिर्फ़ पढ़ना'],
+  },
   'self-hosting': {
     headline: 'CountPanda on your own server, kept up to date for you.', title: 'Your server',
     rows: [['Your records', 'stay with you'], ['Features', 'every one'], ['Set-up', 'one-time fee']], total: ['Upgrades', 'no extra cost'],
@@ -74,10 +90,14 @@ const cards = {
 
 const row = ([a, b], cls = '') => `<div class="row ${cls}"><span>${a}</span><b>${b}</b></div>`
 const fontUrl = (pkg, file) => pathToFileURL(join(root, 'node_modules', '@fontsource-variable', pkg, 'files', file)).href
+const devanagariUrl = (w) => pathToFileURL(join(root, 'node_modules', '@fontsource', 'noto-sans-devanagari', 'files', `noto-sans-devanagari-devanagari-${w}-normal.woff2`)).href
 const brandUrl = (file) => pathToFileURL(join(root, 'src', 'assets', 'brand', file)).href
 const BRAND = `<img class="mark" src="${brandUrl('mark.png')}" alt=""><img class="word" src="${brandUrl('wordmark.png')}" alt="CountPanda">`
-const html = (c) => `<!doctype html><meta charset="utf-8">
+const html = (c) => `<!doctype html><html lang="${c.lang ?? 'en'}"><meta charset="utf-8">
 <style>
+@font-face{font-family:Devanagari;src:url(${devanagariUrl(400)}) format('woff2');font-weight:400}
+@font-face{font-family:Devanagari;src:url(${devanagariUrl(700)}) format('woff2');font-weight:700}
+[lang=hi] h1,[lang=hi] .book h2,[lang=hi] .total b{font-family:Devanagari,sans-serif;font-weight:700;letter-spacing:0}[lang=hi] h1{font-size:58px;line-height:1.18}[lang=hi] body,[lang=hi] .row{font-family:Devanagari,sans-serif}
 @font-face{font-family:Bricolage;src:url(${fontUrl('bricolage-grotesque', 'bricolage-grotesque-latin-wght-normal.woff2')}) format('woff2');font-weight:200 800}
 @font-face{font-family:Figtree;src:url(${fontUrl('figtree', 'figtree-latin-wght-normal.woff2')}) format('woff2');font-weight:300 900}
 @font-face{font-family:Bricolage;src:url(${fontUrl('bricolage-grotesque', 'bricolage-grotesque-latin-ext-wght-normal.woff2')}) format('woff2');font-weight:200 800;unicode-range:U+0100-02BA,U+20A0-20C0}
@@ -99,7 +119,9 @@ const out = join(root, 'public', 'og')
 mkdirSync(out, { recursive: true })
 const tmp = mkdtempSync(join(tmpdir(), 'ww-og-'))
 try {
-  for (const [name, card] of Object.entries(cards)) {
+  // OG_ONLY=hi,features draws only those; without it every picture is drawn again
+  const only = process.env.OG_ONLY?.split(',')
+  for (const [name, card] of Object.entries(cards).filter(([n]) => !only || only.includes(n))) {
     const file = join(tmp, `${name}.html`)
     writeFileSync(file, html(card))
     execFileSync(browser, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', `--user-data-dir=${join(tmp, 'profile')}`, '--window-size=1200,630', '--virtual-time-budget=6000', `--screenshot=${join(out, `${name}.png`)}`, pathToFileURL(file).href], { stdio: 'ignore', timeout: 40000 })

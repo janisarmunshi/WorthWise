@@ -2,7 +2,7 @@ import type { Country } from './countries'
 
 /** The public pages: the general one at /, one per country (the same page with its country fixed),
  * and the family-business, nominee and self-hosting pages, each with its own message. */
-export type Audience = 'home' | 'ghana' | 'nigeria' | 'india' | 'family-business' | 'nominee' | 'self-hosting'
+export type Audience = 'home' | 'ghana' | 'nigeria' | 'india' | 'family-business' | 'nominee' | 'self-hosting' | 'features'
 
 export interface AudiencePage {
   path: string
@@ -50,8 +50,8 @@ export const AUDIENCES: Record<Audience, AudiencePage> = {
   india: {
     path: '/india',
     label: 'India',
-    title: 'Net worth tracker for Indian families and NRIs: ₹, AED | CountPanda',
-    description: COUNTRY_DESCRIPTION('India and the Gulf', 'savings, FDs, property', '₹, AED and $'),
+    title: 'Free family budget and expense tracker, India | CountPanda',
+    description: "Keep your family's spending, EMIs, FDs and savings in one place. Share with family, keep private money private. Free, no ads, no bank login.",
     primary: 'signup',
   },
   nominee: {
@@ -79,6 +79,13 @@ export const AUDIENCES: Record<Audience, AudiencePage> = {
       { title: 'Statements in, reconciled', text: 'Import bank statement files and tick entries off against the bank balance.' },
       { title: 'A record of every change', text: 'Activity shows who entered, corrected or voided what, and when.' },
     ],
+  },
+  features: {
+    path: '/features',
+    label: 'All features',
+    title: 'All CountPanda features, built and planned | CountPanda',
+    description: 'Every CountPanda feature on one page: budgets, accounts in any currency, loans, deposits, money lent, statement import, sharing and nominee access.',
+    primary: 'signup',
   },
   'self-hosting': {
     path: '/self-hosting',

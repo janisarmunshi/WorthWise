@@ -201,6 +201,8 @@ h1, h2, h3 { font-family: var(--font-heading); }
 /* public landing page (Bamboo pop): Figtree text, Bricolage headings, a visible keyboard focus on light and ink backgrounds */
 .landing { font-family: var(--font-body); }
 .landing-display { font-family: var(--font-heading); font-weight: 800; letter-spacing: -0.025em; }
+[lang|="hi"] .landing, [lang|="hi"] .landing-display { font-family: 'Noto Sans Devanagari', var(--font-body), sans-serif; }
+[lang|="hi"] .landing-display { font-weight: 700; letter-spacing: 0; }
 .landing-figure { font-variant-numeric: tabular-nums; font-weight: 600; }
 /* the family book: a white sticker-like card with an ink outline and a mango offset edge */
 .landing-book { background: #FFFFFF; border: 2px solid #1A1A1A; border-radius: 22px; box-shadow: 0 10px 0 -2px #FFB627, 0 10px 0 0 #1A1A1A; }

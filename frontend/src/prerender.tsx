@@ -5,6 +5,7 @@ import { AUDIENCES, type Audience } from '@/components/landing/audiences'
 import { ARTICLES, articleHref } from '@/articles'
 import { ArticlePage, ArticlesIndex, NotFoundPage } from '@/articles/ArticlePages'
 import { LEGAL_PAGES, legalHead } from '@/legal/pages'
+import { HINDI_PAGES, hindiHead } from '@/hi/pages'
 import { articleHead, articlesHead, bootGuard, headTags, notFoundHead, pageLang, robotsTxt, sitemapXml } from '@/components/landing/seo'
 
 export const pages = () => (Object.keys(AUDIENCES) as Audience[]).map((audience) => ({
@@ -22,6 +23,7 @@ export const articles = () => [
   { picture: 'home', app: false, lang: 'en', path: '/articles', head: articlesHead(), body: renderToString(<ArticlesIndex />) },
   ...ARTICLES.map((a) => ({ picture: a.slug, app: false, lang: 'en', path: articleHref(a.slug), head: articleHead(a), body: renderToString(<ArticlePage article={a} />) })),
   ...LEGAL_PAGES.map((p) => ({ picture: 'home', app: false, lang: 'en', path: p.path, head: legalHead(p), body: renderToString(<p.Page />) })),
+  ...HINDI_PAGES.map((p) => ({ picture: p.picture, app: false, lang: p.lang, path: p.path, head: hindiHead(p), body: renderToString(<p.Page />) })),
   // written as dist/404.html, which the server shows for an address that does not exist
   { picture: 'home', app: false, lang: 'en', path: '/404', head: notFoundHead(), body: renderToString(<NotFoundPage />) },
 ]

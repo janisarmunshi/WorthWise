@@ -12,4 +12,9 @@ export function passwordChangeUrl(env: { passwordUrl?: string; consoleUrl?: stri
 export const displayName = (c: { name: string | null; email: string | null; sub: string } | null): string => c?.name || c?.email || c?.sub || ''
 
 /** True when the address asks for sign-in to start by itself (the link that follows joining by invitation). */
-export const wantsAutoSignIn = (search: string): boolean => new URLSearchParams(search).get('signin') === '1'
+/** A link that should start sign-in or sign-up at once: invitations (?signin=1) and the Hindi pages (?signup=1). */
+export function autoSignIn(search: string): 'signin' | 'signup' | null {
+  const q = new URLSearchParams(search)
+  return q.get('signup') === '1' ? 'signup' : q.get('signin') === '1' ? 'signin' : null
+}
+export const wantsAutoSignIn = (search: string): boolean => autoSignIn(search) != null

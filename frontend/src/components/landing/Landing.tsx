@@ -15,6 +15,8 @@ import { BusinessQuote } from './FamilyBusinessPage'
 import { HomeArticles } from './HomeArticles'
 import { Logo } from '@/components/brand/Logo'
 import { AUDIENCES, countryFor, publicHref, type Audience } from './audiences'
+import { IndiaPage } from './IndiaPage'
+import { hindiFor } from './seo'
 
 const selfHostMail = () =>
   `mailto:${links.contact_email}?subject=${encodeURIComponent('CountPanda on my own server')}`
@@ -26,7 +28,10 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
   const fixed = countryFor(audience)
   const [picked, setPicked] = useState<Country>(() => fixed ?? country ?? chosenCountry())
   const set = COUNTRY_SETS[fixed ?? picked]
-  const passbookPage = audience === 'home' || fixed != null
+  const passbookPage = audience === 'home' || (fixed != null && audience !== 'india')
+  // the Hindi page that says the same: always for the India pages, on the general page once India is chosen
+  const hindi = hindiFor(page.path)
+  const showHindi = hindi != null && (audience !== 'home' || (fixed ?? picked) === 'in')
   // a country page is its own address; elsewhere the choice changes the sample family in place
   const pickCountry = (c: Country) => {
     rememberCountry(c)
@@ -63,6 +68,9 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
             <a href="#features" className="landing-focus hidden whitespace-nowrap rounded-full px-2 py-2 text-sm text-[#1A1A1A]/75 hover:text-[#1A1A1A] md:inline">Features</a>
             <span className="hidden md:inline"><InstallButton tone="public" /></span>
             <span className="hidden md:inline"><CountrySwitcher value={fixed ?? picked} onChange={pickCountry} /></span>
+            {showHindi && (
+              <a href={hindi} hrefLang="hi-IN" lang="hi" className="landing-focus whitespace-nowrap rounded-full px-1.5 py-2 text-[13px] font-medium text-[#1A1A1A] hover:underline sm:px-3 sm:text-sm">हिन्दी</a>
+            )}
             <button onClick={() => void startLogin()} className="landing-focus whitespace-nowrap rounded-full px-1.5 py-2 text-[13px] font-medium sm:text-sm text-[#1A1A1A] hover:underline sm:px-3">Sign in</button>
             <button onClick={() => void startLogin({ signup: true })} className="landing-focus whitespace-nowrap rounded-full bg-[#0E8250] px-2.5 py-2 text-[13px] font-semibold sm:text-sm text-white hover:bg-[#0B6E43] sm:px-4">
               Create free account
@@ -85,8 +93,19 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
             <NomineeBlock set={set} />
             <SharingBlock set={set} />
           </>
+        ) : audience === 'india' ? (
+          <IndiaPage set={set} />
         ) : audience === 'nominee' ? (
           <NomineePage set={set} />
+        ) : audience === 'features' ? (
+          <section className="bg-[#F4FBF6]">
+            <div className="mx-auto max-w-6xl px-5 py-14 md:px-8 md:py-20">
+              <h1 className="landing-display max-w-2xl text-[2.6rem] leading-[1.06] sm:text-5xl">Everything CountPanda does</h1>
+              <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#4A5550]">
+                Every feature, by area, with what is built and what is still planned. Nothing here is promised before it works.
+              </p>
+            </div>
+          </section>
         ) : (
           <>
             <Hero page={page} set={set} />
@@ -111,7 +130,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
         )}
 
         {passbookPage && <FamilyFeatures set={set} />}
-        <FeatureBoard renderDemo={(id) => <TileDemo id={id} />} showStrip={!passbookPage} forBusiness={passbookPage} />
+        {audience !== 'india' && <FeatureBoard renderDemo={(id) => <TileDemo id={id} />} showStrip={!passbookPage} forBusiness={passbookPage} />}
 
 
         <section>
@@ -151,7 +170,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
           </div>
         </section>
 
-        {passbookPage && <HomeArticles countryPath={set.path} />}
+        {(passbookPage || audience === 'india') && <HomeArticles countryPath={set.path} />}
 
         <section className="bg-[#1A1A1A] text-[#F4FBF6]">
           <div className="mx-auto max-w-6xl px-5 py-20 md:px-8">
@@ -187,6 +206,7 @@ export function Landing({ audience = 'home', country }: { audience?: Audience; c
                 <a key={a} href={publicHref(AUDIENCES[a].path)} className="landing-focus-light rounded text-[#F4FBF6] hover:underline">{AUDIENCES[a].label}</a>
               ))}
               <a href="/articles/" className="landing-focus-light rounded text-[#F4FBF6] hover:underline">Articles</a>
+              <a href="/hi/" hrefLang="hi-IN" lang="hi" className="landing-focus-light rounded text-[#F4FBF6] hover:underline">हिन्दी</a>
             </p>
             <p>Sign-in and access control are provided by authYantra, MarketYantra&apos;s identity and access management service.</p>
             <LegalLinks />
