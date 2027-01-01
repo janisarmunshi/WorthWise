@@ -81,6 +81,9 @@ describe('privacy notice and terms', () => {
     for (const must of ['every night', '14 days', '6 months']) expect(privacy).toContain(must)
   })
 
+  it('every legal page carries the maker and app description for search engines', () => {
+    for (const p of LEGAL_PAGES) expect(legalHead(p)).toContain('"@type":"Organization"')
+  })
   it('every public page footer links to both', () => {
     const footer = renderToStaticMarkup(createElement(ArticlesIndex))
     expect(footer).toContain('href="/privacy/"')

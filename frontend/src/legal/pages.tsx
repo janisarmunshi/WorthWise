@@ -2,9 +2,9 @@
  * Every statement here must match what the app does today. When the app changes how it handles data, change
  * this text and its date in the same release. */
 import type { ComponentType, ReactNode } from 'react'
-import { Shell, day } from '@/articles/ArticlePages'
-import { SITE, basicTags } from '@/components/landing/seo'
-import { CONTACT_EMAIL, OPERATOR, PRIVACY_PATH, TERMS_PATH } from './paths'
+import { Breadcrumb, Shell, day } from '@/articles/ArticlePages'
+import { SITE, basicTags, breadcrumbLd } from '@/components/landing/seo'
+import { CONTACT_EMAIL, LEGAL_UPDATED, OPERATOR, PRIVACY_PATH, TERMS_PATH } from './paths'
 
 export interface LegalPage {
   path: string
@@ -16,13 +16,14 @@ export interface LegalPage {
   Page: ComponentType
 }
 
-const UPDATED = '2026-12-28'
+const UPDATED = LEGAL_UPDATED
 const mail = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
 
 function Legal({ heading, children }: { heading: string; children: ReactNode }) {
   return (
     <Shell>
       <article className="mx-auto max-w-[42rem] px-5 py-12 md:py-16">
+        <Breadcrumb trail={[['CountPanda', '/'], [heading, '']]} />
         <h1 className="landing-display text-[2.3rem] leading-[1.1] md:text-5xl">{heading}</h1>
         <p className="mt-5 text-sm text-[#4A5550]">Last updated <time dateTime={UPDATED}>{day(UPDATED)}</time>.</p>
         <div className="article-body mt-8">{children}</div>
@@ -199,5 +200,7 @@ export const LEGAL_PAGES: LegalPage[] = [
   },
 ]
 
-export const legalHead = (p: LegalPage): string =>
-  basicTags({ title: p.title, description: p.description, url: `${SITE}${p.path}/`, image: 'home', type: 'website' }).join('\n    ')
+export const legalHead = (p: LegalPage): string => [
+  ...basicTags({ title: p.title, description: p.description, url: `${SITE}${p.path}/`, image: 'home', type: 'website' }),
+  breadcrumbLd([['CountPanda', `${SITE}/`], [p.heading, `${SITE}${p.path}/`]]),
+].join('\n    ')

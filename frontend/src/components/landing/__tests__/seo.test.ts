@@ -2,8 +2,9 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AUDIENCES, publicHref, resolvePublicPath, type Audience } from '../audiences'
-import { SITE, articleHead, bootGuard, headTags, robotsTxt, sitemapXml } from '../seo'
-import { ARTICLES } from '@/articles'
+import { SITE, articleHead, articlesHead, bootGuard, headTags, pageLang, robotsTxt, sitemapXml } from '../seo'
+import { LEGAL_UPDATED } from '@/legal/paths'
+import { ARTICLES, articleHref as publicArticle } from '@/articles'
 import { CONTACT_EMAIL, OPERATOR } from '@/legal/paths'
 import { isNomineeAddress } from '@/lib/nominee'
 import { startsReady } from '@/lib/boot'
@@ -67,10 +68,49 @@ describe('search and sharing tags', () => {
     expect(json).not.toContain('www.')
   })
   it('credits articles to Fusion Corporation', () => {
-    const json = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(articleHead(ARTICLES[0]))![1]
-    const data = JSON.parse(json)
+    const blocks = [...articleHead(ARTICLES[0]).matchAll(/ld\+json">(.*?)<\/script>/gs)].map((m) => JSON.parse(m[1]))
+    const data = blocks.find((b) => b['@type'] === 'Article')!
     expect(data.author.name).toBe('Fusion Corporation')
     expect(data.publisher.name).toBe('Fusion Corporation')
+  })
+  it('gives each country page its own language code', () => {
+    expect(pageLang('india')).toBe('en-IN')
+    expect(pageLang('ghana')).toBe('en-GH')
+    expect(pageLang('nigeria')).toBe('en-NG')
+    expect(pageLang('home')).toBe('en')
+    expect(pageLang('nominee')).toBe('en')
+  })
+  it('describes the maker and the app on every public page, in that page\'s language and currency', () => {
+    const graph = (head: string) => JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(head)![1])['@graph']
+    for (const a of pages) {
+      const g = graph(headTags(a))
+      expect(g.map((n: { '@type': string }) => n['@type'])).toEqual(['Organization', 'WebSite', 'WebApplication'])
+      expect(g[2].inLanguage).toBe(pageLang(a))
+      expect(g[2].offers.priceCurrency).toBe(a === 'india' ? 'INR' : 'USD')
+    }
+    expect(graph(articlesHead())[0]['@type']).toBe('Organization')
+    expect(graph(articleHead(ARTICLES[0]))[0]['@type']).toBe('Organization')
+  })
+  it('gives an article a breadcrumb trail: home, articles, the article', () => {
+    const head = articleHead(ARTICLES[0])
+    const scripts = [...head.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map((m) => JSON.parse(m[1]))
+    const crumbs = scripts.find((d) => d['@type'] === 'BreadcrumbList')!
+    expect(crumbs.itemListElement.map((i: { position: number; name: string; item: string }) => [i.position, i.name, i.item])).toEqual([
+      [1, 'CountPanda', `${SITE}/`], [2, 'Articles', `${SITE}/articles/`], [3, ARTICLES[0].heading, SITE + publicArticle(ARTICLES[0].slug)],
+    ])
+  })
+  it('tells search engines in the sitemap which pages are the same in another language, and when articles and legal pages changed', () => {
+    const xml = sitemapXml()
+    expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"')
+    const entry = (u: string) => new RegExp(`<url><loc>${u.replace(/[.]/g, '\\.')}</loc>(.*?)</url>`, 's').exec(xml)![1]
+    for (const u of [`${SITE}/`, `${SITE}/india/`]) {
+      expect(entry(u)).toContain(`<xhtml:link rel="alternate" hreflang="en-IN" href="${SITE}/india/"/>`)
+      expect(entry(u)).toContain(`<xhtml:link rel="alternate" hreflang="x-default" href="${SITE}/"/>`)
+    }
+    expect(entry(`${SITE}/nominee/`)).not.toContain('hreflang')
+    expect(entry(`${SITE}/nominee/`)).not.toContain('lastmod')
+    expect(entry(SITE + publicArticle(ARTICLES[0].slug))).toContain(`<lastmod>${ARTICLES[0].updated ?? ARTICLES[0].published}</lastmod>`)
+    expect(entry(`${SITE}/privacy/`)).toContain(`<lastmod>${LEGAL_UPDATED}</lastmod>`)
   })
   it('lists every public page in the sitemap, and points robots.txt at it', () => {
     for (const a of pages) expect(sitemapXml()).toContain(`<loc>${SITE}${publicHref(AUDIENCES[a].path)}</loc>`)

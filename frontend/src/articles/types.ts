@@ -13,6 +13,8 @@ export interface ArticleMeta {
   summary: string
   /** YYYY-MM-DD */
   published: string
+  /** YYYY-MM-DD, when the text was changed after publishing; the sitemap tells search engines. */
+  updated?: string
   minutes: number
   /** The line above the closing button. */
   closing: string

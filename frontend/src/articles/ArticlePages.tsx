@@ -35,11 +35,46 @@ export function Shell({ children }: { children: ReactNode }) {
   )
 }
 
+/** Where an inner page sits: CountPanda › Articles › this page. The last step is the page itself and has no link. */
+export function Breadcrumb({ trail }: { trail: [string, string][] }) {
+  return (
+    <nav aria-label="Breadcrumb" className="mb-6 text-sm text-[#4A5550]">
+      <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {trail.map(([name, href], i) => (
+          <li key={i} className="flex items-center gap-x-2">
+            {i > 0 && <span aria-hidden="true">›</span>}
+            {i < trail.length - 1 ? <a href={href} className="landing-focus rounded underline">{name}</a> : <span aria-current="page">{name}</span>}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  )
+}
+
+/** Shown for an address that does not exist (dist/404.html). */
+export function NotFoundPage() {
+  return (
+    <Shell>
+      <div className="mx-auto max-w-[42rem] px-5 py-12 md:py-16">
+        <h1 className="landing-display text-[2.3rem] leading-[1.1] md:text-5xl">This page does not exist</h1>
+        <p className="mt-5 text-lg">The address may have a typo, or the page has moved. These do exist:</p>
+        <ul className="mt-6 list-disc space-y-2 pl-6 text-lg">
+          <li><a href="/" className="landing-focus rounded underline">CountPanda home</a></li>
+          <li><a href="/articles/" className="landing-focus rounded underline">Articles</a></li>
+          <li><a href="/nominee/" className="landing-focus rounded underline">Nominee access</a></li>
+          <li><a href="/family-business/" className="landing-focus rounded underline">Family business</a></li>
+        </ul>
+      </div>
+    </Shell>
+  )
+}
+
 export function ArticlePage({ article }: { article: Article }) {
   const { Body } = article
   return (
     <Shell>
       <article className="mx-auto max-w-[42rem] px-5 py-12 md:py-16">
+        <Breadcrumb trail={[['CountPanda', '/'], ['Articles', '/articles/'], [article.heading, '']]} />
         <h1 className="landing-display text-[2.3rem] leading-[1.1] md:text-5xl">{article.heading}</h1>
         <p className="mt-5 text-sm text-[#4A5550]">
           CountPanda, <time dateTime={article.published}>{day(article.published)}</time>. {article.minutes} minute read.

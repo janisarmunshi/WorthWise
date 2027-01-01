@@ -24,7 +24,8 @@ describe('articles', () => {
     expect(a.description.length).toBeLessThanOrEqual(160)
     expect(existsSync(resolve(__dirname, `../../public/og/${a.slug}.png`))).toBe(true)
     expect(sitemapXml()).toContain(`<loc>${SITE}${articleHref(a.slug)}</loc>`)
-    const data = JSON.parse(/ld\+json">(.*?)<\/script>/s.exec(articleHead(a))![1])
+    const blocks = [...articleHead(a).matchAll(/ld\+json">(.*?)<\/script>/gs)].map((m) => JSON.parse(m[1]))
+    const data = blocks.find((b) => b['@type'] === 'Article')
     expect(data).toMatchObject({ '@type': 'Article', headline: a.heading, datePublished: a.published })
     // the closing button opens a real public page, and tells us which article brought the visitor
     const next = new URL(a.next.path, SITE)
