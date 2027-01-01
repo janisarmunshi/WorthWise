@@ -151,8 +151,17 @@ $1
     }
 
     error_page 404 /404.html;
-    location = /404.html { internal; add_header Cache-Control "no-cache"; }
-    location = /site.webmanifest { default_type application/manifest+json; add_header Cache-Control "no-cache"; }
+    location = /404.html {
+        internal;
+        add_header Cache-Control "no-cache";
+$1
+    }
+
+    location = /site.webmanifest {
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+$1
+    }
     location = /families { return 301 /ghana/; }
     location = /business { return 301 /family-business/; }
 EOF

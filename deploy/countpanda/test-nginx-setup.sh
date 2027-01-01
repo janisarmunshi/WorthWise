@@ -41,8 +41,8 @@ run notfound || bad "notfound runs"
 S="$A/countpanda-com"
 grep -q 'try_files \$uri \$uri/ @app;' "$S" && ! grep -q 'try_files \$uri \$uri/ /index.html;' "$S" \
   && ok "unknown addresses no longer fall back to the home page" || bad "location / must send unknown addresses to @app"
-[ "$(grep -c 'include /etc/nginx/snippets/security-headers.conf;' "$S")" = 2 ] \
-  && ok "the security headers stay on both the pages and the app shell" || bad "security-headers include must appear in location / and @app"
+[ "$(grep -c 'include /etc/nginx/snippets/security-headers.conf;' "$S")" = 4 ] \
+  && ok "the security headers stay on the pages, the app shell, the 404 page and the manifest" || bad "security-headers include must appear in location /, @app, 404.html and the manifest"
 grep -q 'error_page 404 /404.html;' "$S" && grep -q 'X-Robots-Tag "noindex" always' "$S" \
   && ok "404 page and noindex on the app shell" || bad "404 page and noindex on the app shell"
 grep -q 'location /api/ {' "$S" && grep -q 'location /assets/ {' "$S" && grep -q 'server_name www.countpanda.com;' "$S" \
