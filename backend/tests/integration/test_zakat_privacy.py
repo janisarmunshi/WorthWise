@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 
-import pytest
 from sqlalchemy import func, select
 
 from app.models.user import AppUser
@@ -12,7 +11,12 @@ from app.models.zakat import ZakatAudit, ZakatCard, ZakatSettings
 from tests.integration import helpers
 from tests.integration.helpers import API, book, make_org
 from tests.integration.test_account_deletion import _token
-from tests.integration.test_todos import _acting, _open_nominee, _world, mails  # noqa: F401  (fixture)
+from tests.integration.test_todos import (  # noqa: F401  (fixture)
+    _acting,
+    _open_nominee,
+    _world,
+    mails,
+)
 from tests.integration.test_webhook_receiver import _fire, wenv  # noqa: F401  (fixture)
 from tests.integration.test_zakat_tables import _me
 
