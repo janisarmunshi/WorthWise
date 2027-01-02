@@ -3,7 +3,7 @@ export const PRIVACY_PATH = '/privacy'
 export const TERMS_PATH = '/terms'
 export const LEGAL_PATHS = [PRIVACY_PATH, TERMS_PATH]
 /** When the privacy notice and terms last changed (YYYY-MM-DD): shown on the pages and in the sitemap. */
-export const LEGAL_UPDATED = '2027-01-01'
+export const LEGAL_UPDATED = '2027-01-02'
 
 /** Who runs CountPanda and how to reach them: the same on both pages. */
 export const COMPANY = 'Fusion Corporation'
