@@ -11,18 +11,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, attach_line_key
 from app.core import db as core_db
 from app.core.config import settings
+from app.models.holding import DepositEvent, Holding
 from app.models.household import Household
+from app.models.loan import Loan, LoanInstallment
 from app.models.recurring_entry import RecurringEntry
 from app.models.user import AppUser
-from app.models.holding import DepositEvent, Holding
-from app.models.loan import Loan, LoanInstallment
 from app.services.deposit_posting import post_due_instalments
 from app.services.loans import post_due as post_due_installments
 from app.services.recurring import generate_due
@@ -124,49 +124,63 @@ async def refresh_rates(today: date | None = None) -> int:
             return await rate_feed.store(session, day, rates)
 
 
+async def run_passes(now: datetime | None = None) -> None:
+    """One round of every background pass. A failing pass is logged, emails the owner (once a day per
+    pass, see ops_alert) and never stops the others."""
+    from app.services import ops_alert
+
+    async def failed(job: str, exc: Exception) -> None:
+        await ops_alert.job_failed(job, exc, now)
+
+    try:
+        made = await run_once()
+        if made:
+            log.info("recurring entries made: %s", made)
+        if settings.rate_feed_enabled:
+            added = await refresh_rates()
+            if added:
+                log.info("exchange rates fetched: %s", added)
+        if settings.price_feed_enabled:
+            from app.services import price_feed
+
+            priced = await price_feed.run_daily()
+            if priced:
+                log.info("holding prices fetched: %s", priced)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.exception("recurring entries pass failed")
+        await failed("recurring entries and prices", exc)
+    try:
+        from app.services.nominees import run_due
+
+        changed = await run_due()
+        if changed:
+            log.info("nominee access updates: %s", changed)
+        from app.services.reminders import run_reminders
+
+        sent = await run_reminders()
+        if sent:
+            log.info("reminder emails sent: %s", sent)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.exception("nominee pass failed")
+        await failed("nominee access and reminder emails", exc)
+    try:
+        from app.services.notifications import run_notifications
+
+        delivered = await run_notifications()
+        if delivered:
+            log.info("notifications sent: %s", delivered)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.exception("notifications pass failed")
+        await failed("notifications", exc)
+
+
 async def run_forever() -> None:
     while True:
-        try:
-            made = await run_once()
-            if made:
-                log.info("recurring entries made: %s", made)
-            if settings.rate_feed_enabled:
-                added = await refresh_rates()
-                if added:
-                    log.info("exchange rates fetched: %s", added)
-            if settings.price_feed_enabled:
-                from app.services import price_feed
-
-                priced = await price_feed.run_daily()
-                if priced:
-                    log.info("holding prices fetched: %s", priced)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001
-            log.exception("recurring entries pass failed")
-        try:
-            from app.services.nominees import run_due
-
-            changed = await run_due()
-            if changed:
-                log.info("nominee access updates: %s", changed)
-            from app.services.reminders import run_reminders
-
-            sent = await run_reminders()
-            if sent:
-                log.info("reminder emails sent: %s", sent)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001
-            log.exception("nominee pass failed")
-        try:
-            from app.services.notifications import run_notifications
-
-            delivered = await run_notifications()
-            if delivered:
-                log.info("notifications sent: %s", delivered)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001
-            log.exception("notifications pass failed")
+        await run_passes()
         await asyncio.sleep(settings.recurring_interval_seconds)

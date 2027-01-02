@@ -13,7 +13,12 @@ fails on the server (the debt reminder scan did exactly that, from 29 Dec 2026 t
 from __future__ import annotations
 
 from sqlalchemy import event, text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from tests.integration.helpers import TEST_DB_URL
 

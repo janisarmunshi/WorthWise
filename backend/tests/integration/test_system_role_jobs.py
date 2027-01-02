@@ -9,9 +9,12 @@ import pytest
 from app.core import db as core_db
 from app.services import notification_kinds  # noqa: F401 - registers the kinds
 from app.services.notifications import KINDS, purge_old, run_notifications, send_due
+from tests.integration import test_debt_reminders as debt_tests
 from tests.integration.helpers import TEST_DB_URL
 from tests.integration.system_role import production_system_sessions
-from tests.integration.test_debt_reminders import RENT_DUE, _rent, at, mails  # noqa: F401 (fixture)
+from tests.integration.test_debt_reminders import RENT_DUE, _rent, at
+
+mails = debt_tests.mails  # the fixture that records reminder emails
 
 pytestmark = pytest.mark.skipif(not TEST_DB_URL, reason="set WW_TEST_DATABASE_URL to run integration tests")
 

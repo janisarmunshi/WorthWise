@@ -326,24 +326,29 @@ async def run_notifications(now: datetime | None = None) -> int:
 
     from app.services import notification_kinds  # noqa: F401 - registers the kinds
 
+    from app.services import ops_alert
+
     now = now or datetime.now(UTC)
     for kind in list(KINDS.values()):
         try:
             queued = await kind.produce(now)
             if queued:
                 log.info("notifications queued (%s): %s", kind.name, queued)
-        except Exception:  # noqa: BLE001 - one kind must not stop the others
+        except Exception as exc:  # noqa: BLE001 - one kind must not stop the others
             log.exception("notification producer %s failed", kind.name)
+            await ops_alert.job_failed(f"notifications: {kind.name}", exc, now)
     sent = await send_due(now)
     try:
         await purge_old(now)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         log.exception("old notifications could not be removed")
+        await ops_alert.job_failed("clean-up: notifications", exc, now)
     for kind in list(KINDS.values()):
         if kind.purge is None:
             continue
         try:
             await kind.purge(now)
-        except Exception:  # noqa: BLE001 - one kind must not stop the others
+        except Exception as exc:  # noqa: BLE001 - one kind must not stop the others
             log.exception("old %s records could not be removed", kind.name)
+            await ops_alert.job_failed(f"clean-up: {kind.name}", exc, now)
     return sent

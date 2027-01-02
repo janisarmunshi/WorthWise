@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_ssl: bool = True
+    # File holding the owner's address for "a background job failed" emails (the backup's alert-to).
+    ops_alert_to_file: str = "/home/worker/backups/alert-to"
     # Most automatic reminder emails to borrowers one organization may send a day (UTC day).
     borrower_emails_per_day: int = 50
 
