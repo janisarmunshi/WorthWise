@@ -61,6 +61,10 @@ class ZakatSettingsIn(BaseModel):
         return self
 
 
+class DeleteAllIn(BaseModel):
+    confirm: Literal["DELETE"]
+
+
 class HijriYear(BaseModel):
     year: int
     month_lengths: list[int]

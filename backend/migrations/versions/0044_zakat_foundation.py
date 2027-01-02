@@ -8,7 +8,8 @@
 * ``zakat_audit``: that person's own append-only history of Zakat changes (not the shared ``audit_log``).
 
 All three are household-scoped with FORCE RLS; privacy between people is enforced in the app (a nominee's
-RLS user is the owner). ``ww_system`` reads settings and cards (account deletion now, reminders later).
+RLS user is the owner). ``ww_system`` reads all three (to find a deleted account's rows in every organization,
+audit-only ones included; reminders later).
 
 Revision ID: 0044_zakat_foundation
 Revises: 0043_notification_centre
@@ -172,7 +173,7 @@ def upgrade() -> None:
                 GRANT SELECT, INSERT, UPDATE, DELETE ON zakat_settings, zakat_card, zakat_audit TO ww_app;
             END IF;
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ww_system') THEN
-                GRANT SELECT ON zakat_settings, zakat_card TO ww_system;
+                GRANT SELECT ON zakat_settings, zakat_card, zakat_audit TO ww_system;
             END IF;
         END
         $$;

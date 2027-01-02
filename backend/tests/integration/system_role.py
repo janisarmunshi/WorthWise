@@ -32,7 +32,7 @@ PRODUCTION_SYSTEM_GRANTS: dict[str, frozenset[str]] = {
         "lending_reminder", "loan", "loan_installment", "member_project_access", "nominee",
         "nominee_project", "notification", "plan_line", "plan_month", "plan_override", "project",
         "recurring_entry", "reminder_pref", "todo", "todo_folder", "todo_pref", "transaction",
-        "zakat_card", "zakat_settings",
+        "zakat_audit", "zakat_card", "zakat_settings",
     )
 } | {"statement_layout": frozenset({"SELECT", "INSERT", "UPDATE"})}
 

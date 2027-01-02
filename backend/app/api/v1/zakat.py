@@ -15,6 +15,7 @@ from app.models.zakat import ZakatCard, ZakatSettings
 from app.schemas.zakat import (
     Anniversary,
     CalendarName,
+    DeleteAllIn,
     HijriYear,
     ZakatCardIn,
     ZakatCardRead,
@@ -23,8 +24,8 @@ from app.schemas.zakat import (
     ZakatStatus,
 )
 from app.services.currencies import assert_known_currency
-from app.services.zakat import cards, hijri
-from app.services.zakat.access import require_zakat
+from app.services.zakat import cards, forget, hijri
+from app.services.zakat.access import require_person, require_zakat
 from app.services.zakat.audit import record
 
 router = APIRouter(prefix="/zakat", tags=["zakat"])
@@ -181,3 +182,17 @@ async def delete_card(card_id: uuid.UUID, ctx: RequestContext = Depends(get_cont
     await ctx.db.delete(card)
     await ctx.db.flush()
     await record(ctx, "card", card_id, "delete", before, None)
+
+
+# ---- delete everything --------------------------------------------------------------------------------
+
+@router.delete("/data", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_all(body: DeleteAllIn, ctx: RequestContext = Depends(get_context)) -> None:
+    """Delete your Zakat settings, cards and history in this organization (works with the switch off).
+
+    One history row is kept saying that you did, with nothing else in it.
+    """
+    require_person(ctx)
+    await forget.delete_rows(ctx.db, ctx.household_id, ctx.user.id)
+    await ctx.db.flush()
+    await record(ctx, "all", None, "delete_all", None, None)
