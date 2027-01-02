@@ -6,6 +6,7 @@ import { displayName, passwordChangeUrl } from '@/lib/profile'
 import { InviteLink } from '@/components/InviteLink'
 import { Nominees } from '@/components/Nominees'
 import { Nominations } from '@/components/Nominations'
+import { OptionalFeatures } from '@/components/OptionalFeatures'
 import { ReminderSetting } from '@/components/ReminderSetting'
 import { NotificationSettings } from '@/components/NotificationSettings'
 import { DeleteAccount } from '@/components/DeleteAccount'
@@ -35,6 +36,7 @@ export function Profile() {
         </dl>
       </section>
       {flash && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3" role="status">{flash}</p>}
+      <OptionalFeatures />
       <ReminderSetting />
       <NotificationSettings />
       <Nominations />

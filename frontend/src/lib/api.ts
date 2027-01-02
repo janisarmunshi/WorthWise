@@ -51,6 +51,66 @@ export interface Me {
   phone?: string | null
   /** IANA zone alerts use (9 am there); empty until saved */
   time_zone?: string | null
+  /** Zakat Manager switched on (Profile > Optional features); off by default */
+  zakat_enabled?: boolean
+}
+/** Features each person switches on for themselves. */
+export interface OptionalFeatures {
+  zakat_manager: boolean
+}
+export type ZakatRuleSet = 'hanafi' | 'maliki' | 'shafii' | 'hanbali' | 'custom'
+export type ZakatCalendar = 'umm_al_qura' | 'tabular'
+/** Your own Zakat settings in this organization, with the next anniversary worked out. */
+export interface ZakatSettings {
+  rule_set: ZakatRuleSet | null
+  calendar: ZakatCalendar
+  day_offset: number
+  anniversary_month: number | null
+  anniversary_day: number | null
+  currency: string | null
+  /** the next time the Hijri anniversary falls; shortened = day 30 in a 29-day month this year */
+  anniversary: { hijri: string; gregorian: string; shortened: boolean; approximate: boolean } | null
+  today_hijri: string
+}
+export type ZakatSettingsUpdate = Partial<Pick<ZakatSettings, 'rule_set' | 'calendar' | 'day_offset' | 'anniversary_month' | 'anniversary_day' | 'currency'>>
+export interface HijriYear {
+  year: number
+  month_lengths: number[]
+  month_names: string[]
+}
+export type ZakatTarget = { holding_id: string } | { account_id: string } | { lending_id: string }
+/** Your private Zakat details on one asset (nobody else sees this). Numbers arrive as strings. */
+export interface ZakatCard {
+  id: string
+  target: { type: 'holding' | 'account' | 'lending'; id: string; name: string }
+  metal: 'gold' | 'silver' | null
+  usage: string | null
+  detail: string | null
+  form: 'jewellery' | 'investment' | 'utensil' | null
+  share_pct: string
+  weight_g: string | null
+  purity: '24K' | '22K' | '21K' | '18K' | 'other' | null
+  purity_fraction: string | null
+  weight_allowance_pct: string
+  treatment_override: 'include' | 'exclude' | null
+  not_mine: boolean
+  confirmed_at: string | null
+  note: string | null
+  updated_at: string
+}
+export type ZakatCardSave = ZakatTarget & {
+  metal?: 'gold' | 'silver' | null
+  usage?: string | null
+  detail?: string | null
+  form?: 'jewellery' | 'investment' | 'utensil' | null
+  share_pct?: number | string
+  weight_g?: number | string | null
+  purity?: '24K' | '22K' | '21K' | '18K' | 'other' | null
+  purity_fraction?: number | string | null
+  weight_allowance_pct?: number | string
+  treatment_override?: 'include' | 'exclude' | null
+  not_mine?: boolean
+  note?: string | null
 }
 /** Your own notification settings (the same in every organization). */
 export interface NotificationSettings {
@@ -1248,6 +1308,17 @@ export const wwApi = {
   deleteMyAccount: () => api.post<{ erase_on: string; grace_days: number }>('/me/delete-account').then((r) => r.data),
   myNotifications: () => api.get<NotificationSettings>('/me/notifications').then((r) => r.data),
   setMyNotifications: (body: NotificationSettingsUpdate) => api.put<NotificationSettings>('/me/notifications', body).then((r) => r.data),
+  getOptionalFeatures: () => api.get<OptionalFeatures>('/me/optional-features').then((r) => r.data),
+  setOptionalFeatures: (body: OptionalFeatures) => api.put<OptionalFeatures>('/me/optional-features', body).then((r) => r.data),
+  getZakatSettings: () => api.get<ZakatSettings>('/zakat/settings').then((r) => r.data),
+  saveZakatSettings: (body: ZakatSettingsUpdate) => api.put<ZakatSettings>('/zakat/settings', body).then((r) => r.data),
+  getZakatCalendar: (year: number, calendar: ZakatCalendar, offset = 0) =>
+    api.get<HijriYear>('/zakat/calendar', { params: { year, calendar, offset } }).then((r) => r.data),
+  listZakatCards: () => api.get<ZakatCard[]>('/zakat/cards').then((r) => r.data),
+  getZakatCard: (target: ZakatTarget) => api.get<ZakatCard | null>('/zakat/cards', { params: target }).then((r) => r.data),
+  saveZakatCard: (body: ZakatCardSave) => api.put<ZakatCard>('/zakat/cards', body).then((r) => r.data),
+  deleteZakatCard: (id: string) => api.delete(`/zakat/cards/${id}`).then(() => undefined),
+  deleteAllZakatData: () => api.delete('/zakat/data', { data: { confirm: 'DELETE' } }).then(() => undefined),
   inbox: (before?: string) => api.get<InboxPage>('/me/inbox', { params: before ? { before } : {} }).then((r) => r.data),
   inboxCount: () => api.get<{ unread: number }>('/me/inbox/count').then((r) => r.data),
   markInboxRead: (body: InboxReadBody) => api.post('/me/inbox/read', body).then(() => undefined),
