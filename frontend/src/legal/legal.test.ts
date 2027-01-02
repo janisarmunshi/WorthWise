@@ -42,6 +42,16 @@ describe('privacy notice and terms', () => {
     }
   })
 
+  it('the privacy notice says visits are counted with Umami on our own server, without cookies or IP addresses', () => {
+    const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
+    for (const must of ['Umami', "CountPanda's own server", 'sets no cookies', 'keeps no IP address', 'Do Not Track', 'nothing after a ? or #']) {
+      expect(privacy).toContain(must)
+    }
+    expect(privacy).not.toContain('no trackers or analytics')
+    const page = LEGAL_PAGES.find((p) => p.path === '/privacy')!
+    expect(page.description).toContain('no third-party trackers')
+  })
+
   it('the privacy notice covers statement layouts as they work today', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
     for (const must of ['Statement layouts you offer', 'never holds amounts', 'label words']) expect(privacy).toContain(must)

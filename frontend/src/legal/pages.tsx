@@ -82,8 +82,15 @@ function Privacy() {
 
       <h2>Your browser</h2>
       <p>
-        CountPanda sets no cookies and uses no trackers or analytics. It uses your browser&apos;s own storage to keep you
-        signed in and to remember settings such as the theme and your last project.
+        CountPanda sets no cookies. It uses your browser&apos;s own storage to keep you signed in and to remember
+        settings such as the theme and your last project.
+      </p>
+      <p>
+        To see which pages are used, we count visits with Umami, open-source software running on CountPanda&apos;s own
+        server. For each page you open it records the page&apos;s address (nothing after a ? or #), the site you came
+        from, your browser, device type, screen size and language, and your country when it can be worked out. It sets
+        no cookies and keeps no IP address, nothing is shared with anyone else, and no ads or advertising companies are
+        involved. If your browser asks sites not to track you (Do Not Track), nothing is counted.
       </p>
 
       <h2>How long we keep it, and deleting it</h2>
@@ -195,7 +202,7 @@ function Terms() {
 export const LEGAL_PAGES: LegalPage[] = [
   {
     path: PRIVACY_PATH, title: 'Privacy notice | CountPanda', heading: 'Privacy notice', updated: UPDATED, Page: Privacy,
-    description: 'What CountPanda keeps about you, why, who can see it, and how to have it removed. No ads, no trackers, no data sold.',
+    description: 'What CountPanda keeps about you, why, who can see it, and how to have it removed. No ads, no third-party trackers, no data sold.',
   },
   {
     path: TERMS_PATH, title: 'Terms of service | CountPanda', heading: 'Terms of service', updated: UPDATED, Page: Terms,
