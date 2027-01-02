@@ -215,6 +215,8 @@ async def _revoke(session: AsyncSession, sub: str, org_id: uuid.UUID, now: datet
 async def _delete_member(
     session: AsyncSession, household_id: uuid.UUID, user_id: uuid.UUID
 ) -> None:
+    from app.services.zakat import forget as zakat_forget
+
     await set_rls_context(session, household_id=str(household_id), user_id=None)
     await session.execute(
         delete(HouseholdMember).where(
@@ -222,6 +224,8 @@ async def _delete_member(
             HouseholdMember.user_id == user_id,
         )
     )
+    # their private Zakat records there: they can no longer open it to delete them, and nobody else may see them
+    await zakat_forget.delete_rows(session, household_id, user_id)
 
 
 async def _deactivate_household(

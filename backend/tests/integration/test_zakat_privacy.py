@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from sqlalchemy import func, select
 
 from app.models.user import AppUser
@@ -122,6 +123,31 @@ async def test_account_deletion_forgets_zakat(wenv):  # noqa: F811
     assert all(n > 0 for n in await _counts(sysdb, uid))
     assert (await _fire(client, "user.deleted", {"user_id": "del-zakat"})).status_code == 204
     assert await _counts(sysdb, uid) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("event", ["member.removed", "user.blocked"])
+async def test_leaving_an_organization_removes_zakat_there(wenv, event):  # noqa: F811
+    """A removed (or blocked) member can no longer reach "delete all" there, so their Zakat rows go with them."""
+    client, sysdb = wenv
+    org = uuid.uuid4()
+    tag = uuid.uuid4().hex[:6]
+    own = _token(f"own-{tag}", org)
+    await helpers.set_org_currency(client, own, "INR")
+    b = await book(client, own)
+    _card, gold = await _fill(client, own, b["project"])
+    mem = _token(f"mem-{tag}", org, role="editor", perms=["transaction.create", "report.view"])
+    assert (await client.get(f"{API}/me", headers=mem)).status_code == 200
+    await _on(client, mem)
+    assert (await client.put(f"{API}/zakat/settings", json={"day_offset": 1}, headers=mem)).status_code == 200
+    async with sysdb() as s:
+        owner_id, member_id = [(await s.execute(select(AppUser.id).where(AppUser.auth_subject == sub))).scalar_one()
+                               for sub in (f"own-{tag}", f"mem-{tag}")]
+    owner_before = await _counts(sysdb, owner_id)
+    assert (await _counts(sysdb, member_id))[0] == 1
+    data = {"org_id": str(org), "user_id": f"mem-{tag}"} if event == "member.removed" else {"user_id": f"mem-{tag}"}
+    assert (await _fire(client, event, data)).status_code == 204
+    assert await _counts(sysdb, member_id) == (0, 0, 0)
+    assert await _counts(sysdb, owner_id) == owner_before
 
 
 async def test_forget_person_finds_audit_only_households(env):

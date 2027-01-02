@@ -43,6 +43,14 @@ describe('Umami visit counter tag', () => {
     expect(send('event', { url: '/investments', referrer: '/zakat' })).toEqual({ url: '/investments', referrer: '' })
     expect(send('event', { url: '/investments', referrer: 'https://www.google.com/' })).toEqual({ url: '/investments', referrer: 'https://www.google.com/' })
     expect(send('event', null)).toBe(null)
+    // the live tracker sends the page as a full address (new URL(href).toString()), same-site referrers as paths
+    expect(send('event', { url: 'https://countpanda.com/zakat' })).toBe(false)
+    expect(send('event', { url: 'https://countpanda.com/zakat/settings' })).toBe(false)
+    expect(send('event', { url: 'https://countpanda.com/zakatx' })).toEqual({ url: 'https://countpanda.com/zakatx' })
+    expect(send('event', { url: 'https://countpanda.com/investments', referrer: 'https://countpanda.com/zakat' }))
+      .toEqual({ url: 'https://countpanda.com/investments', referrer: '' })
+    expect(send('event', { url: 'https://countpanda.com/', referrer: 'https://www.google.com/search' }))
+      .toEqual({ url: 'https://countpanda.com/', referrer: 'https://www.google.com/search' })
   })
 
   it('refuses anything but a website id, so a bad setting cannot put markup in every page', () => {

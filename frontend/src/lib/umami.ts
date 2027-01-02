@@ -10,12 +10,16 @@
  */
 const WEBSITE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+// The tracker sends the page as a full address (https://countpanda.com/zakat) and a same-site referrer as a path
+// (/zakat), so both are compared on their path.
 const BEFORE_SEND =
   'window.cpUmamiBeforeSend=function(type,payload){' +
-  'var z=/^\\/zakat(\\/|$|\\?)/;' +
+  'var z=function(x){if(typeof x!==\'string\'||!x)return false;' +
+  "var p=x;try{p=new URL(x,'https://countpanda.com').pathname}catch(e){}" +
+  'return /^\\/zakat(\\/|$|\\?)/.test(p)};' +
   'if(!payload)return payload;' +
-  "if(typeof payload.url==='string'&&z.test(payload.url))return false;" +
-  "if(typeof payload.referrer==='string'&&z.test(payload.referrer))payload.referrer='';" +
+  'if(z(payload.url))return false;' +
+  "if(z(payload.referrer))payload.referrer='';" +
   'return payload};'
 
 export function umamiTag(websiteId: string | undefined): string {

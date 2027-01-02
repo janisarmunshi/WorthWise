@@ -55,7 +55,7 @@ describe('privacy notice and terms', () => {
   it('the privacy notice covers Zakat Manager as it works today, and never claims a scholar checked it', () => {
     const privacy = text(renderToStaticMarkup(createElement(LEGAL_PAGES.find((p) => p.path === '/privacy')!.Page)))
     for (const must of ['Zakat Manager, only if you switch it on', 'not in the family backup', 'not counted by the visit counter',
-      'never shown to anyone else', 'Delete my Zakat data']) {
+      'never shown to anyone else', 'Delete my Zakat data', 'If you leave an organisation or are removed from it, your Zakat records there are deleted']) {
       expect(privacy).toContain(must)
     }
     for (const p of LEGAL_PAGES) {

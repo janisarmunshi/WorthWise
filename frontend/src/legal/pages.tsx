@@ -104,7 +104,7 @@ function Privacy() {
         <li>Organisations where you were the only member are erased, with their files.</li>
         <li>In books you shared, your name, email and phone are removed, but entries you made stay, because they are part of other people&apos;s records.</li>
         <li>Your sign-in account is closed, and its details are anonymised after 7 days.</li>
-        <li>Your Zakat Manager records are deleted in every organisation. Delete my Zakat data deletes them sooner; it keeps one line saying that you did, with nothing else in it.</li>
+        <li>Your Zakat Manager records are deleted in every organisation. Delete my Zakat data deletes them sooner; it keeps one line saying that you did, with nothing else in it. If you leave an organisation or are removed from it, your Zakat records there are deleted.</li>
         <li>A copy of the database and attached files is made every night on the same server. Nightly copies are kept for 14 days and one copy a month for 6 months, so deleted data can remain in them until they are removed.</li>
         <li>Copies of the database we take before updating the service can still hold deleted data until those copies are removed.</li>
       </ul>
