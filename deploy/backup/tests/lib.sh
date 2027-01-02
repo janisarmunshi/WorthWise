@@ -17,11 +17,13 @@ setup() {
   printf '#!/usr/bin/env bash\necho "pg_restore $*" >> "$STUB_LOG"\nfor a; do f="$a"; done\n[ -n "${BAD_LIST:-}" ] && [ "$1" = "--list" ] && exit 1\nif [ "$1" = "--list" ]; then grep -q PGDMP "$f"; else cat "$f"; fi\n' > "$T/bin/pg_restore"
   printf '#!/usr/bin/env bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x 50000000 1 ${FREE_KB:-9999999} 1%% /"\n' > "$T/bin/df"
   printf '#!/usr/bin/env bash\n[ -n "${LOCKED:-}" ] && exit 1\nexit 0\n' > "$T/bin/flock"
+  # psql -tAc "<query naming a database>": prints 1 when a database in EXISTING_DBS is named
+  printf '#!/usr/bin/env bash\necho "psql $*" >> "$STUB_LOG"\nfor db in ${EXISTING_DBS:-}; do case "$*" in *"$db"*) echo 1;; esac; done\n' > "$T/bin/psql"
   printf '#!/usr/bin/env bash\necho "ALERT $1 | $2" >> "$STUB_LOG"\n' > "$T/bin/alert"
   chmod +x "$T/bin/"*
   : > "$STUB_LOG"
 }
-teardown() { rm -rf "$T"; unset BACKUP_TODAY FAIL_DUMP BAD_LIST FREE_KB LOCKED; }
+teardown() { rm -rf "$T"; unset BACKUP_TODAY FAIL_DUMP BAD_LIST FREE_KB LOCKED EXISTING_DBS; }
 
 ok() { PASSES=$((PASSES+1)); }
 no() { FAILS=$((FAILS+1)); echo "  FAIL: $1"; }

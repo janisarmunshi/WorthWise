@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Nightly copies of the CountPanda and authYantra databases and CountPanda's attached files, kept on the
+# Nightly copies of the CountPanda and authYantra databases (and Umami's visit counts once installed) and
+# CountPanda's attached files, kept on the
 # server: 14 days of nightly copies, the first complete copy of each month for 6 months, and pre-update copies
 # (backup-YYYYMMDD-*) for 30 days. Runs from the worker's crontab (see crontab.txt). No root needed: it
 # uses only `sudo -n -u postgres pg_dump`. Never copies .env or the master key.
@@ -13,6 +14,7 @@ ROOT=${BACKUP_ROOT:-/home/worker/backups}
 TODAY=${BACKUP_TODAY:-$(date -u +%Y%m%d)}
 ATTACHMENTS=${BACKUP_ATTACHMENTS:-/opt/worthwise/data/attachments}
 DBS=${BACKUP_DBS:-"worthwise authyantra_prod"}
+OPTIONAL_DBS=${BACKUP_OPTIONAL_DBS:-umami}   # copied only when they exist (umami: visit counts, see deploy/countpanda/umami-setup.sh)
 PREUPDATE_DIRS=${BACKUP_PREUPDATE_DIRS:-"/opt/worthwise /opt/authyantra"}
 ALERT=${BACKUP_ALERT:-"$ROOT/bin/alert.sh"}
 KEEP_DAYS=14
@@ -41,7 +43,14 @@ work="$ROOT/nightly/.$TODAY.partial"
 rm -rf "$ROOT"/nightly/.[0-9]*.partial
 mkdir -p "$work" && chmod 700 "$ROOT/nightly" "$work" || fail "cannot create $work"
 
-for db in $DBS; do
+present=""
+for db in $OPTIONAL_DBS; do
+  [[ $db =~ ^[a-z_][a-z0-9_]*$ ]] || fail "optional database name '$db' is not allowed"
+  if [ "$(sudo -n -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'")" = 1 ]; then
+    present="$present $db"
+  fi
+done
+for db in $DBS $present; do
   sudo -n -u postgres pg_dump -Fc "$db" > "$work/$db.dump" || fail "the dump of $db failed"
   pg_restore --list "$work/$db.dump" > /dev/null 2>&1 || fail "the dump of $db cannot be read"
 done

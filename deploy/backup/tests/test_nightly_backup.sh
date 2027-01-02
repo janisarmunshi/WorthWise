@@ -119,4 +119,18 @@ check "exit not zero" '[ "$code" -ne 0 ]'
 check "error in the log" 'grep -q "could not be sent: refused" "$BACKUP_ROOT/backup.log"'
 teardown
 
+echo "an optional database (Umami's visit counts) is copied when it exists"
+setup; export BACKUP_TODAY=20270115 EXISTING_DBS=umami; run
+D="$BACKUP_ROOT/nightly/20270115"
+check "umami dump written" '[ -s "$D/umami.dump" ] && grep -q "PGDMP umami" "$D/umami.dump"'
+check "complete, no alert" '[ -f "$D/COMPLETE" ] && ! alerted'
+teardown
+
+echo "an optional database that does not exist yet is skipped"
+setup; export BACKUP_TODAY=20270115; run
+D="$BACKUP_ROOT/nightly/20270115"
+check "no umami dump" '[ ! -e "$D/umami.dump" ]'
+check "the night is still complete, no alert" '[ -f "$D/COMPLETE" ] && ! alerted'
+teardown
+
 finish
