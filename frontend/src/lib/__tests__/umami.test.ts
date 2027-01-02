@@ -25,6 +25,26 @@ describe('Umami visit counter tag', () => {
     expect(tag).toContain('data-do-not-track="true"')
   })
 
+  it('never counts a Zakat page, nor names one as where a visit came from', () => {
+    const tag = umamiTag(ID)
+    expect(tag).toContain('data-before-send="cpUmamiBeforeSend"')
+    // the hook is defined before the tracker loads
+    const inline = /<script>([\s\S]*?)<\/script>/.exec(tag)
+    expect(inline).not.toBeNull()
+    expect(tag.indexOf('<script>')).toBeLessThan(tag.indexOf('src="/u/script.js"'))
+    const win: { cpUmamiBeforeSend?: (type: string, p: Record<string, unknown> | null) => unknown } = {}
+    new Function('window', inline![1])(win)
+    const send = win.cpUmamiBeforeSend!
+    expect(send('event', { url: '/zakat' })).toBe(false)
+    expect(send('event', { url: '/zakat/settings' })).toBe(false)
+    expect(send('event', { url: '/zakat?x=1' })).toBe(false)
+    expect(send('event', { url: '/zakatx', referrer: '' })).toEqual({ url: '/zakatx', referrer: '' })
+    expect(send('event', { url: '/' })).toEqual({ url: '/' })
+    expect(send('event', { url: '/investments', referrer: '/zakat' })).toEqual({ url: '/investments', referrer: '' })
+    expect(send('event', { url: '/investments', referrer: 'https://www.google.com/' })).toEqual({ url: '/investments', referrer: 'https://www.google.com/' })
+    expect(send('event', null)).toBe(null)
+  })
+
   it('refuses anything but a website id, so a bad setting cannot put markup in every page', () => {
     expect(() => umamiTag('"><script>alert(1)</script>')).toThrow(/website id/)
     expect(() => umamiTag('not-an-id')).toThrow(/website id/)

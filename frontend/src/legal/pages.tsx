@@ -48,6 +48,7 @@ function Privacy() {
         <li><strong>People who owe you.</strong> For an account you choose to send reminders from: the person&apos;s name, email and WhatsApp number, whether they agreed to WhatsApp, and when they asked to stop. Every reminder carries a link the person can use to stop them.</li>
         <li><strong>Notifications sent.</strong> A record of each to-do alert, subscription alert and automatic reminder to someone who owes you: what it was about, when, and the email address or number it went to, never the message itself. Kept for 13 months.</li>
         <li><strong>Your in-app messages.</strong> The alerts shown in your bell, which of them and which messages from CountPanda you have read, and whether you switched off offers. This is kept for you alone: nobody else in your organisation sees it. Your time zone is used so alerts arrive at 9 am where you are; if you have not chosen one, the app saves your browser&apos;s, and you can change it in your Profile.</li>
+        <li><strong>Zakat Manager, only if you switch it on.</strong> Your Zakat settings and anniversary, and the Zakat details you add to your assets (how each is used, your share, weight and purity), with a history of your changes. Only you can see them: family members, nominees and the CountPanda administrator&apos;s read-only support view cannot, and they are not in the family backup. Switching off hides them; you can delete them at any time with Delete my Zakat data in your Profile.</li>
       </ul>
 
       <h2>Why we use it</h2>
@@ -61,7 +62,7 @@ function Privacy() {
 
       <h2>Who else can see it</h2>
       <ul>
-        <li><strong>People you share with.</strong> Members of your organisation see what their role and project access allow, and nominees see what you chose, read only. Private amounts are hidden from anyone you have not allowed to see them.</li>
+        <li><strong>People you share with.</strong> Members of your organisation see what their role and project access allow, and nominees see what you chose, read only. Private amounts are hidden from anyone you have not allowed to see them. Your Zakat Manager records are never shown to anyone else.</li>
         <li><strong>The CountPanda administrator.</strong> To fix a problem, the administrator can open an organisation&apos;s books read-only: they can&apos;t change anything, export the organisation&apos;s data or download an account&apos;s ledger. They can open its reports and attached receipts. Each opening is recorded in the log.</li>
         <li><strong>Statement layouts you offer.</strong> If you offer a statement layout to everyone, the CountPanda administrator sees its name, bank and label words; once shared, every CountPanda user can pick it. A layout never holds amounts from your statements.</li>
         <li><strong>authYantra.</strong> Messages from CountPanda to everyone (service notices and offers) are written in authYantra&apos;s console and sent to CountPanda, which shows them in your bell. authYantra sends general messages but never sees who read them.</li>
@@ -90,7 +91,8 @@ function Privacy() {
         server. For each page you open it records the page&apos;s address (nothing after a ? or #), the site you came
         from, your browser, device type, screen size and language, and your country when it can be worked out. It sets
         no cookies and keeps no IP address, nothing is shared with anyone else, and no ads or advertising companies are
-        involved. If your browser asks sites not to track you (Do Not Track), nothing is counted.
+        involved. If your browser asks sites not to track you (Do Not Track), nothing is counted. Zakat pages are not
+        counted by the visit counter, and a page you open after one does not name it as where you came from.
       </p>
 
       <h2>How long we keep it, and deleting it</h2>
@@ -102,6 +104,7 @@ function Privacy() {
         <li>Organisations where you were the only member are erased, with their files.</li>
         <li>In books you shared, your name, email and phone are removed, but entries you made stay, because they are part of other people&apos;s records.</li>
         <li>Your sign-in account is closed, and its details are anonymised after 7 days.</li>
+        <li>Your Zakat Manager records are deleted in every organisation. Delete my Zakat data deletes them sooner; it keeps one line saying that you did, with nothing else in it.</li>
         <li>A copy of the database and attached files is made every night on the same server. Nightly copies are kept for 14 days and one copy a month for 6 months, so deleted data can remain in them until they are removed.</li>
         <li>Copies of the database we take before updating the service can still hold deleted data until those copies are removed.</li>
       </ul>

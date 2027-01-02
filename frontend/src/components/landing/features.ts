@@ -119,6 +119,7 @@ export const FEATURES: Feature[] = [
   f('global-search', 'experience', P, 'Search across the whole app', 'One search box for everything in the app.'),
   f('screen-help', 'experience', P, 'Help on every screen', 'Help would be there on whichever screen you are on.'),
   f('notifications', 'experience', B, 'A notifications centre', 'A bell with your alerts and notices from CountPanda in one place.'),
+  f('zakat', 'experience', B, 'Zakat Manager', 'Optional and free: your Zakat settings, Hijri anniversary and private Zakat details on your assets. More parts are coming.'),
   f('formats', 'experience', P, 'Date and number formats of your choice', 'Dates and numbers shown the way you like them.'),
 ]
 
