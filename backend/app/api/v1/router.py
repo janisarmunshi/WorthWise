@@ -38,6 +38,7 @@ from app.api.v1 import (
     todos,
     transactions,
     vaults,
+    zakat,
 )
 
 api_router = APIRouter()
@@ -75,3 +76,4 @@ api_router.include_router(borrower.router)
 api_router.include_router(todos.router)
 api_router.include_router(debt_reminders.router)
 api_router.include_router(debt_reminders.accounts_router)
+api_router.include_router(zakat.router)

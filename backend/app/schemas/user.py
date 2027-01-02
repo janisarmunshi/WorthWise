@@ -21,6 +21,13 @@ class UserRead(ORMModel):
     locale: str | None
     time_zone: str | None
     enter_as_tab: bool
+    zakat_enabled: bool = False
+
+
+class OptionalFeatures(BaseModel):
+    """Features each person switches on for themselves (Profile > Optional features)."""
+
+    zakat_manager: bool
 
 
 class PreferencesUpdate(BaseModel):

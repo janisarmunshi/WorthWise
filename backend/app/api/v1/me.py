@@ -12,7 +12,13 @@ from app.api.deps import (
     require_fresh_sign_in,
     require_household,
 )
-from app.schemas.user import NotificationSettings, NotificationSettingsIn, PreferencesUpdate, UserRead
+from app.schemas.user import (
+    NotificationSettings,
+    NotificationSettingsIn,
+    OptionalFeatures,
+    PreferencesUpdate,
+    UserRead,
+)
 from app.services.authyantra_client import (
     AuthYantraClient,
     AuthYantraError,
@@ -284,3 +290,24 @@ async def set_my_notifications(body: NotificationSettingsIn, ctx: RequestContext
         user.promo_off_at = datetime.now(UTC)
     await ctx.db.flush()
     return _notification_settings(user)
+
+
+@router.get("/me/optional-features", response_model=OptionalFeatures)
+async def my_optional_features(ctx: RequestContext = Depends(get_context)) -> OptionalFeatures:
+    """The features you have switched on for yourself (each is off until you do)."""
+    return OptionalFeatures(zakat_manager=ctx.user.zakat_enabled)
+
+
+@router.put("/me/optional-features", response_model=OptionalFeatures)
+async def set_my_optional_features(body: OptionalFeatures, ctx: RequestContext = Depends(get_context)) -> OptionalFeatures:
+    """Switching Zakat Manager off hides it and keeps your records; switching it on again shows them as they were."""
+    from datetime import UTC, datetime
+
+    if ctx.acting_as or ctx.nominee:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="only you can change your optional features")
+    user = ctx.user
+    user.zakat_enabled = body.zakat_manager
+    if body.zakat_manager and user.zakat_enabled_at is None:
+        user.zakat_enabled_at = datetime.now(UTC)
+    await ctx.db.flush()
+    return OptionalFeatures(zakat_manager=user.zakat_enabled)
