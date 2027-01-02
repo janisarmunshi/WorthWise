@@ -17,6 +17,7 @@ import { AddDepositDetails, DepositFields, DepositPanel } from '@/components/Dep
 import { emptyDeposit, holdingValue, isDepositKind, showsUnits, toDepositIn, validateDeposit } from '@/lib/deposits'
 import { accountLabel } from '@/lib/accounts'
 import { scrollToRecord, useOpenRecord } from '@/lib/openRecord'
+import { HoldingZakatCard, ZakatCardFields, emptyZakatDraft, toCardSave, useZakatOn } from '@/components/zakat/ZakatCardFields'
 
 const field = 'text-sm border border-slate-300 rounded-lg px-2 py-1.5'
 const primary = 'px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm rounded-lg'
@@ -51,9 +52,22 @@ export function Investments() {
 
   const refresh = () => { for (const key of ['holdings', 'holding', 'portfolio', 'portfolio-history', 'gains', 'accounts', 'transactions', 'deposits']) void qc.invalidateQueries({ queryKey: k(key) }) }
   const fail = (e: unknown) => setError(errorText(e, 'That did not work.'))
+  // your private Zakat details: only while Zakat Manager is on, saved after the holding, only if filled in
+  const zakatOn = useZakatOn()
+  const [zakat, setZakat] = useState(() => emptyZakatDraft('stock'))
+  const [zakatTouched, setZakatTouched] = useState(false)
+  const [zakatError, setZakatError] = useState<string | null>(null)
   const create = useMutation({
     mutationFn: () => wwApi.createHolding({ name: name.trim(), kind, project_id: projectId, currency: currency || projects.data?.find((p) => p.id === projectId)?.base_currency || '', ...(isDeposit ? { deposit: toDepositIn(kind, dep) } : {}) }),
-    onSuccess: (h) => { setError(null); setAdding(false); setName(''); setDep(emptyDeposit(localToday())); setOpen(h.id); refresh() },
+    onSuccess: (h) => {
+      setError(null); setAdding(false); setName(''); setDep(emptyDeposit(localToday())); setOpen(h.id); refresh()
+      setZakatError(null)
+      if (zakatOn && zakatTouched) {
+        wwApi.saveZakatCard(toCardSave(zakat, kind, h.id)).catch((e: unknown) =>
+          setZakatError(`The holding was saved. Your Zakat details were not: ${errorText(e, 'please try again')}. Open the holding to add them.`))
+      }
+      setZakat(emptyZakatDraft('stock')); setZakatTouched(false)
+    },
     onError: fail,
   })
   const p = pf.data
@@ -69,6 +83,7 @@ export function Investments() {
         {canRecord && !adding && <button type="button" className={primary} onClick={() => { setAdding(true); setError(null) }}>Add a holding</button>}
       </div>
       {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
+      {zakatError && <p className="text-sm text-rose-600" role="alert">{zakatError}</p>}
 
       {p && (
         <section className={`${card} space-y-3`} aria-label="Portfolio">
@@ -106,6 +121,12 @@ export function Investments() {
             <CurrencySelect value={currency} onChange={setCurrency} title="Holding currency" />
           </div>
           {isDeposit && <DepositFields kind={kind} value={dep} onChange={setDep} accounts={accounts.data ?? []} today={localToday()} />}
+          {zakatOn && (
+            <details className="border-t border-slate-100 pt-2">
+              <summary className="cursor-pointer text-xs text-slate-600">Zakat details (only you see this)</summary>
+              <ZakatCardFields kind={kind} value={zakat} onChange={(d) => { setZakat(d); setZakatTouched(true) }} />
+            </details>
+          )}
           <div className="flex justify-end gap-2">
             <button type="button" className="text-sm px-3 py-1.5 text-slate-500" onClick={() => setAdding(false)}>Cancel</button>
             <button type="button" className={primary} disabled={!name.trim() || !projectId || !currency || !depositReady || create.isPending} onClick={() => create.mutate()}>Save</button>
@@ -150,6 +171,7 @@ function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: str
   const k = useOrgKey()
   const detail = useQuery({ queryKey: k('holding', id), queryFn: () => wwApi.getHolding(id) })
   const accounts = useQuery({ queryKey: k('accounts'), queryFn: wwApi.listAccounts })
+  const zakatOn = useZakatOn()
   const [t, setT] = useState<TradeForm>({ kind: 'buy', on: localToday(), units: '', amount: '', payAccountId: '' })
   const [priceDate, setPriceDate] = useState(localToday())
   const [price, setPrice] = useState('')
@@ -163,6 +185,7 @@ function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: str
       <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
         <DepositPanel d={d} accounts={accounts.data ?? []} canRecord={canRecord} onChanged={onChanged} onError={onError} />
         {canRecord ? <HoldingSettingsForm d={d} onSaved={onChanged} onError={onError} /> : <HoldingFacts d={d} />}
+        {zakatOn && <HoldingZakatCard holdingId={d.id} kind={d.kind} />}
         <Documents d={d} canRecord={canRecord} onChanged={onChanged} onError={onError} />
       </div>
     )
@@ -195,6 +218,7 @@ function HoldingPanel({ id, currency, canRecord, onChanged, onError }: { id: str
       </div>
       <HoldingSettingsForm d={d} onSaved={onChanged} onError={onError} />
       </> : <HoldingFacts d={d} />}
+      {zakatOn && <HoldingZakatCard holdingId={d.id} kind={d.kind} />}
       <Documents d={d} canRecord={canRecord} onChanged={onChanged} onError={onError} />
       <table className="w-full text-xs">
         <thead><tr className="text-left text-slate-400"><th className="p-1">Date</th><th className="p-1">What</th><th className="p-1 text-right">Units</th><th className="p-1 text-right">Amount</th><th className="p-1 text-right">Gain</th></tr></thead>
