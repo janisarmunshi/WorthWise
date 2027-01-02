@@ -153,3 +153,33 @@ Check from outside: `curl -I https://countpanda.com/nonexistent/` → `404`;
 | 4b–4c WorthWise | owner copies `/root/env-backups/worthwise.env.20261225` back, restore backend tgz and `web.tgz`, stop/start |
 
 Rolling back 4a without 4b (or the other way round) breaks sign-in: undo both together.
+
+## 9. Visit counts with Umami (added 2027-01-02; the dashboard is reachable only through an SSH tunnel)
+
+Umami runs in a container on the server, uses its own `umami` database in the existing Postgres, and listens on
+127.0.0.1:3002 only. nginx passes on exactly two addresses, `/u/script.js` and `/u/api/send`; everything else under
+`/u/` is 404. Secrets are generated on the server into `/etc/umami/umami.env` (root only) and never printed.
+
+1. Owner, on the server, from the repo copy (with the phone hotspot):
+   ```bash
+   sudo bash deploy/countpanda/umami-setup.sh install
+   sudo bash deploy/countpanda/umami-setup.sh status
+   curl -sI https://countpanda.com/u/script.js | head -1     # 200
+   curl -sI https://countpanda.com/u/login | head -1         # 404: the dashboard is not public
+   ```
+2. Owner, on your own computer: open the tunnel and keep that window open while you use the dashboard.
+   ```bash
+   ssh -i ~/.ssh/worthwise_deploy -L 3002:127.0.0.1:3002 worker@200.97.160.153
+   ```
+   Then open http://localhost:3002. First login is `admin` / `umami`; choose a new password when asked (only you
+   know it). Add a website: name CountPanda, domain `countpanda.com`. Copy its website ID (not secret) and send it
+   to Claude.
+3. Claude: put the ID in `frontend/.env.production` as `VITE_UMAMI_WEBSITE_ID`, release the web build together
+   with the privacy notice that describes Umami (`LEGAL_UPDATED` = release date), then check that one visit shows
+   in the dashboard and that a browser with Do Not Track on is not counted.
+
+Nightly backups pick up the `umami` database by themselves once it exists (`BACKUP_OPTIONAL_DBS`).
+
+Undo: `sudo bash deploy/countpanda/umami-setup.sh remove` stops the container and unhooks nginx; the visit counts
+stay in the `umami` database. Release a web build without `VITE_UMAMI_WEBSITE_ID` (and the notice back) to drop
+the tag. Deleting the counts too cannot be undone: `sudo -u postgres dropdb umami`.
