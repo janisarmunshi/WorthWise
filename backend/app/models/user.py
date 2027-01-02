@@ -65,3 +65,6 @@ class AppUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     subscription_alert_inapp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     # when they switched off promotional messages in the bell; empty means offers show
     promo_off_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Zakat Manager: off until the person switches it on; when they first did
+    zakat_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    zakat_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

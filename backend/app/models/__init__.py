@@ -37,8 +37,12 @@ from app.models.transaction import Transaction, TransactionLine
 from app.models.transaction_template import TransactionTemplate
 from app.models.user import AppUser
 from app.models.vault import Vault
+from app.models.zakat import ZakatAudit, ZakatCard, ZakatSettings
 
 __all__ = [
+    "ZakatAudit",
+    "ZakatCard",
+    "ZakatSettings",
     "Base",
     "Account",
     "AccountProjectVisibility",

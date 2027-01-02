@@ -63,6 +63,9 @@ HOUSEHOLD_SCOPED_TABLES = [
     "notification",
     "debtor",
     "debt_reminder_settings",
+    "zakat_settings",
+    "zakat_card",
+    "zakat_audit",
 ]
 
 # Tables whose ``household_id`` may be NULL (global/system rows) and must stay visible/writable.
