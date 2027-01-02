@@ -1,6 +1,8 @@
 import { InfoButton } from '@/components/InfoButton'
 import type { InfoId } from '@/lib/info'
 import { Suspense, lazy, useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { showZakatTab } from '@/lib/zakat'
 import { InstallButton } from '@/components/InstallButton'
 import { Logo } from '@/components/brand/Logo'
 import { Menu, Monitor, Moon, Sun, X } from 'lucide-react'
@@ -38,6 +40,7 @@ const Reconcile = lazy(() => import('@/components/Reconcile').then((m) => ({ def
 const Loans = lazy(() => import('@/components/Loans').then((m) => ({ default: m.Loans })))
 const Todos = lazy(() => import('@/components/Todos').then((m) => ({ default: m.Todos })))
 const Investments = lazy(() => import('@/components/Investments').then((m) => ({ default: m.Investments })))
+const Zakat = lazy(() => import('@/components/zakat/Zakat').then((m) => ({ default: m.Zakat })))
 const Plan = lazy(() => import('@/components/Plan').then((m) => ({ default: m.Plan })))
 const Activity = lazy(() => import('@/components/Activity').then((m) => ({ default: m.Activity })))
 const Profile = lazy(() => import('@/components/Profile').then((m) => ({ default: m.Profile })))
@@ -55,6 +58,8 @@ const TABS = [
   { key: 'recurring', label: 'Recurring', Component: Recurring },
   { key: 'loans', label: 'Loans', Component: Loans },
   { key: 'investments', label: 'Investments', Component: Investments },
+  // only for someone who switched Zakat Manager on (Profile > Optional features)
+  { key: 'zakat', label: 'Zakat', Component: Zakat },
   { key: 'plan', label: 'Plan', Component: Plan },
   { key: 'accounts', label: 'Accounts', Component: Accounts },
   { key: 'reconcile', label: 'Reconcile', Component: Reconcile },
@@ -91,6 +96,8 @@ export default function App() {
   const themeMode = useTheme((s) => s.mode)
   const setThemeMode = useTheme((s) => s.set)
   const { claims, orgId, permissions, setClaims, productAdmin, viewingAs } = useSession()
+  // who you are decides the tabs that are yours alone (Zakat); the same query Profile uses
+  const me = useQuery({ queryKey: ['me', claims?.sub], queryFn: wwApi.me, enabled: claims != null && orgId != null && viewingAs == null })
   const [tab, setTabState] = useState<TabKey>(() => (tabFromPath(window.location.pathname, TABS.map((t) => t.key)) as TabKey | null) ?? 'dashboard')
   const [menuOpen, setMenuOpen] = useState(false)
   const setTab = (key: TabKey) => {
@@ -214,7 +221,8 @@ export default function App() {
   }
 
   // nominees never see to-dos
-  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions) && (t.key !== 'signups' || productAdmin) && (t.key !== 'todos' || viewingAs == null))
+  const visibleTabs = TABS.filter((t) => canSeeTab(t.key, permissions) && (t.key !== 'signups' || productAdmin) && (t.key !== 'todos' || viewingAs == null)
+    && (t.key !== 'zakat' || showZakatTab(me.data, viewingAs)))
   const current = visibleTabs.find((t) => t.key === tab) ?? visibleTabs[0]
   const Active = current?.Component ?? Dashboard
   // entry needs room for the line columns beside the list

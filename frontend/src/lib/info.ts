@@ -202,6 +202,16 @@ const ENTRIES = {
     example: 'Treasury bills of GHS 20,000 at 25% maturing in 91 days.',
     guide: 'investments',
   },
+  'zakat.screen': {
+    title: 'Zakat',
+    what: 'Your own Zakat records, by the Hijri calendar. Only you see them, and only while Zakat Manager is switched on in Profile.',
+    how: [
+      'Set your Zakat date: the Hijri day you first had nisab, or a fixed date you choose.',
+      'Pick a calendar, and a local adjustment if the month starts a day or two later where you live.',
+      'Switching it off in Profile hides this tab and keeps your records.',
+    ],
+    example: 'A Zakat date of 1 Ramadan, with the Umm al-Qura calendar and a one-day local adjustment.',
+  },
   'accounts.screen': {
     title: 'Accounts',
     what: 'Your chart of accounts: bank accounts, cards, loans, and the income and spending categories.',

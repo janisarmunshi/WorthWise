@@ -132,7 +132,7 @@ EOF
 
 # The app's own screens (frontend/src/App.tsx tabs), the borrower's page and the sign-in return address: the app
 # shell answers these, marked noindex. frontend/src/__tests__/nginxRoutes.test.ts keeps this list equal to the app's.
-APP_PATHS="todos|transactions|recurring|loans|investments|plan|accounts|reconcile|budgets|rules|reports|import|instruments|vaults|projects|activity|members|signups|profile|borrower|callback"
+APP_PATHS="todos|transactions|recurring|loans|investments|zakat|plan|accounts|reconcile|budgets|rules|reports|import|instruments|vaults|projects|activity|members|signups|profile|borrower|callback"
 
 notfound_locations() { # $1 = lines to keep from the old "location /" (the security-headers include)
 cat <<EOF
