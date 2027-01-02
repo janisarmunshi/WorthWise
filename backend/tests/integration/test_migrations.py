@@ -1392,3 +1392,23 @@ def test_notification_centre_tables_and_downgrade(db_url):
         command.upgrade(cfg, "head")
     finally:
         eng.dispose()
+
+
+def test_production_system_grants_match_the_migrations(db_url):
+    """tests/integration/system_role.py copies what ww_system may touch; it must stay what the migrations grant."""
+    from tests.integration.system_role import GRANTED_AT_SERVER_SETUP, PRODUCTION_SYSTEM_GRANTS
+
+    _ensure_ww_system(db_url)
+    command.upgrade(_cfg(), "head")
+    eng = create_engine(db_url)
+    try:
+        with eng.connect() as c:
+            rows = c.execute(text(
+                "SELECT table_name, privilege_type FROM information_schema.role_table_grants "
+                "WHERE grantee = 'ww_system' AND table_schema = 'public'")).all()
+    finally:
+        eng.dispose()
+    granted: dict[str, set[str]] = {}
+    for table, privilege in rows:
+        granted.setdefault(table, set()).add(privilege)
+    assert granted == {t: set(p) for t, p in PRODUCTION_SYSTEM_GRANTS.items() if t not in GRANTED_AT_SERVER_SETUP}

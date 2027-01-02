@@ -254,16 +254,16 @@ async def produce(now: datetime) -> int:
     """Queue today's step for every switched-on setup, once per channel; nothing is sent here."""
     from app.services.nominees import scoped_session
 
+    # The system role may not read accounts (names, balances): the archived-account check happens in
+    # the household's own session, in _state. Joining account here failed on the server from 0042 on.
     async with core_db.system_session() as s:
         candidates = (
             await s.execute(
                 select(Debtor.id, Debtor.household_id, Household.owner_user_id)
                 .join(Household, Household.id == Debtor.household_id)
-                .join(Account, Account.id == Debtor.account_id)
                 .where(
                     Debtor.enabled.is_(True),
                     Household.is_active.is_(True),
-                    Account.is_active.is_(True),  # an archived account is never reminded
                     _contact_candidate(),
                 )
                 .order_by(Debtor.household_id, Debtor.created_at, Debtor.id)
