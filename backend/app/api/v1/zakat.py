@@ -2,25 +2,28 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.api.deps import RequestContext, get_context
 from app.models.household import Household
-from app.models.zakat import ZakatSettings
+from app.models.zakat import ZakatCard, ZakatSettings
 from app.schemas.zakat import (
     Anniversary,
     CalendarName,
     HijriYear,
+    ZakatCardIn,
+    ZakatCardRead,
     ZakatSettingsIn,
     ZakatSettingsRead,
     ZakatStatus,
 )
 from app.services.currencies import assert_known_currency
-from app.services.zakat import hijri
+from app.services.zakat import cards, hijri
 from app.services.zakat.access import require_zakat
 from app.services.zakat.audit import record
 
@@ -123,3 +126,58 @@ async def get_calendar(
         month_lengths=[hijri.month_length(year, m, calendar) for m in range(1, 13)],
         month_names=list(hijri.MONTH_NAMES),
     )
+
+
+# ---- private asset cards -------------------------------------------------------------------------------
+
+@router.get("/cards", response_model=list[ZakatCardRead] | ZakatCardRead | None)
+async def get_cards(
+    holding_id: uuid.UUID | None = None,
+    account_id: uuid.UUID | None = None,
+    lending_id: uuid.UUID | None = None,
+    ctx: RequestContext = Depends(get_context),
+) -> list[ZakatCardRead] | ZakatCardRead | None:
+    """Your cards on what you can still see; with one target id, your card on it (or null)."""
+    require_zakat(ctx)
+    named = [x for x in (holding_id, account_id, lending_id) if x is not None]
+    if not named:
+        return [cards.to_read(c, t) for c, t in await cards.visible_cards(ctx)]
+    if len(named) > 1:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "name one holding, account or Money lent record")
+    t = await cards.resolve(ctx, holding_id, account_id, lending_id)
+    card = await cards.own_card(ctx, t)
+    return cards.to_read(card, t) if card else None
+
+
+@router.put("/cards", response_model=ZakatCardRead)
+async def put_card(body: ZakatCardIn, ctx: RequestContext = Depends(get_context)) -> ZakatCardRead:
+    """Save your card on one asset (answering "Is this yours?" marks it confirmed now)."""
+    require_zakat(ctx)
+    t = await cards.resolve(ctx, body.holding_id, body.account_id, body.lending_id)
+    values = cards.checked_values(body, t)
+    card = await cards.own_card(ctx, t)
+    before = cards.snapshot(card) if card else None
+    if card is None:
+        card = ZakatCard(household_id=ctx.household_id, user_id=ctx.user.id, **{t.column(): t.id})
+        ctx.db.add(card)
+    for field, value in values.items():
+        setattr(card, field, value)
+    card.confirmed_at = cards.now()
+    await ctx.db.flush()
+    await ctx.db.refresh(card)
+    await record(ctx, "card", card.id, "create" if before is None else "update", before, cards.snapshot(card))
+    return cards.to_read(card, t)
+
+
+@router.delete("/cards/{card_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_card(card_id: uuid.UUID, ctx: RequestContext = Depends(get_context)) -> None:
+    require_zakat(ctx)
+    card = (await ctx.db.execute(select(ZakatCard).where(
+        ZakatCard.id == card_id, ZakatCard.household_id == ctx.household_id, ZakatCard.user_id == ctx.user.id,
+    ))).scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not found")
+    before = cards.snapshot(card)
+    await ctx.db.delete(card)
+    await ctx.db.flush()
+    await record(ctx, "card", card_id, "delete", before, None)

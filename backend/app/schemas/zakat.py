@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -63,3 +65,63 @@ class HijriYear(BaseModel):
     year: int
     month_lengths: list[int]
     month_names: list[str]
+
+
+# ---- private asset cards -------------------------------------------------------------------------------
+
+Metal = Literal["gold", "silver"]
+Usage = Literal["personal", "investment", "business", "resale", "other"]
+Detail = Literal["residence", "rental", "resale", "investment", "under_construction", "agricultural", "land_personal", "other"]
+Form = Literal["jewellery", "investment", "utensil"]
+Purity = Literal["24K", "22K", "21K", "18K", "other"]
+
+
+class ZakatCardIn(BaseModel):
+    """The whole card, saved as one (fields left out go back to their defaults). Exactly one target."""
+
+    holding_id: uuid.UUID | None = None
+    account_id: uuid.UUID | None = None
+    lending_id: uuid.UUID | None = None
+    metal: Metal | None = None
+    usage: Usage | None = None
+    detail: Detail | None = None
+    form: Form | None = None
+    share_pct: Decimal = Field(default=Decimal(100), ge=0, le=100, max_digits=5, decimal_places=2)
+    weight_g: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    purity: Purity | None = None
+    purity_fraction: Decimal | None = Field(default=None, gt=0, le=1, max_digits=5, decimal_places=4)
+    weight_allowance_pct: Decimal = Field(default=Decimal(0), ge=0, le=100, max_digits=5, decimal_places=2)
+    treatment_override: Literal["include", "exclude"] | None = None
+    not_mine: bool = False
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _one_target(self) -> ZakatCardIn:
+        if sum(x is not None for x in (self.holding_id, self.account_id, self.lending_id)) != 1:
+            raise ValueError("choose exactly one holding, account or Money lent record")
+        return self
+
+
+class CardTarget(BaseModel):
+    type: Literal["holding", "account", "lending"]
+    id: uuid.UUID
+    name: str
+
+
+class ZakatCardRead(BaseModel):
+    id: uuid.UUID
+    target: CardTarget
+    metal: str | None
+    usage: str | None
+    detail: str | None
+    form: str | None
+    share_pct: Decimal
+    weight_g: Decimal | None
+    purity: str | None
+    purity_fraction: Decimal | None
+    weight_allowance_pct: Decimal
+    treatment_override: str | None
+    not_mine: bool
+    confirmed_at: datetime | None
+    note: str | None
+    updated_at: datetime
